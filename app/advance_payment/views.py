@@ -349,6 +349,7 @@ def _borrowing_passthrough_validation_message():
 
 from .pdf_utils import (
     generate_fnar02_pdf,
+    generate_fnar02_docx,
     _get_leave_approver_signatures,
     build_reminder_letter,
     generate_overdue_reminders_pdf,
@@ -5647,6 +5648,15 @@ def export_ticket_pdf(ticket_id):
             )
             for account_id in approver_ids
         ]
+
+    if request.method == "POST" and request.form.get("document_format") == "docx":
+        document_bytes = generate_fnar02_docx(ticket, approver_signatures=approver_signatures)
+        response = current_app.response_class(
+            document_bytes,
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        response.headers['Content-Disposition'] = f'attachment; filename=FNAR02_Ticket_{ticket_id}.docx'
+        return response
 
     pdf_bytes = generate_fnar02_pdf(ticket, approver_signatures=approver_signatures)
 
