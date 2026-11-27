@@ -9389,8 +9389,12 @@ def petty_cash_claim_history():
     claim_proofed_count = sum(
         claim.status_id == _status_id("petty_cash_claim", code="APPROVED")
         for claim in claim_details
+    )
+    proofed_count = sum(
+        claim.status_id == _status_id("petty_cash_claim", code=CASH_TRANSFER_CODE)
+        for claim in claim_details
     ) + sum(
-        record.status_id in _status_ids("parcel_return", {"DOCUMENT_RECEIVED", PARCEL_RETURN_CONFIRMED_CODE})
+        record.status_id == _status_id("parcel_return", code=CASH_TRANSFER_CODE)
         for record in parcel_records
     )
     pending_review_count = sum(
@@ -9400,8 +9404,6 @@ def petty_cash_claim_history():
         record.status_id in _status_ids("parcel_return", {"PENDING", "IN_PROGRESS"})
         for record in parcel_records
     )
-    proofed_count = claim_proofed_count
-
     pending_interest_departments, pending_interest_count, current_interest_period = _get_interest_tracker_data()
 
     return render_template(
