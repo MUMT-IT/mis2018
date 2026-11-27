@@ -3232,6 +3232,8 @@ def cancel_closing_doc(closing_doc_id):
 
     if not selected_links:
         return _validation_error_response("กรุณาเลือกรายการที่ต้องการยกเลิก")
+    if any(link.record.status_id == _status_id_for_record(link.record, "SETTLED") for link in selected_links):
+        return _validation_error_response("ไม่สามารถยกเลิกรายการที่ล้างลูกหนี้แล้วได้")
 
     doc_number = closing_doc.document_number
     event_time = datetime.now(ZoneInfo("Asia/Bangkok"))
@@ -10219,6 +10221,103 @@ def api_petty_cash_options():
     ]
     return jsonify(results)
 
+def _closing_document_result(searched_doc, *, include_details=True):
+    """Prepare totals and historical links for one closing document."""
+    doc_returns = [
+        link.ticket_return for link in searched_doc.links
+        if link.ticket_return is not None and link.ticket_return.status_id != _status_id_for_record(link.ticket_return, "DRAFT")
+    ]
+    doc_parcel_returns = [
+        link.parcel_return for link in searched_doc.links
+        if link.parcel_return is not None and link.parcel_return.status_id != _status_id_for_record(link.parcel_return, "DRAFT")
+    ]
+    doc_petty_cash = [
+        link.claim for link in searched_doc.links
+        if link.claim is not None and link.claim.status_id != _status_id_for_record(link.claim, "DRAFT")
+    ]
+
+    if include_details:
+        for petty in doc_petty_cash:
+            related_claim = _attach_petty_cash_claim_context(petty)
+            petty.amount = _money_decimal(petty.total_amount)
+            petty.department_name = (
+                petty.setting.department_name
+                if petty.setting
+                else (petty.user.department if petty.user else "ไม่ระบุ")
+            )
+            petty.requester_name = "-"
+            petty.display_claim_number = "-"
+            if related_claim:
+                fund_request = related_claim.fund_request
+                petty.requester_name = _fund_request_requester_name(fund_request, getattr(related_claim.user, "name", petty.requester_name)) if fund_request else (related_claim.user.name if related_claim.user else petty.requester_name)
+                petty.display_claim_number = (
+                    related_claim.claim_number
+                    or (fund_request.ticket_number if fund_request and fund_request.ticket_number else None)
+                    or f"PC-{related_claim.id}"
+                )
+                petty.name = petty.requester_name
+
+        for ret in doc_returns:
+            if not hasattr(ret, 'borrowing_ticket') or ret.borrowing_ticket is None:
+                ret.borrowing_ticket = db.session.query(BorrowingTicket).filter_by(id=ret.ticket_id).first()
+
+        for pr in doc_parcel_returns:
+            _attach_parcel_return_context(pr)
+
+    # Reopened documents use their new active total. Partly cancelled older
+    # documents retain their original total until they are fully cancelled.
+    current_links = [link for link in searched_doc.links if link.is_active]
+    def category_totals(links):
+        return _closing_document_category_totals(
+            [link.ticket_return for link in links if link.ticket_return is not None],
+            [link.parcel_return for link in links if link.parcel_return is not None],
+            [link.claim for link in links if link.claim is not None],
+        )
+    current_totals = category_totals(current_links)
+    petty_cash_total, loan_total = (
+        current_totals
+        if searched_doc.is_active and sum(current_totals) == searched_doc.total_amount
+        else category_totals(searched_doc.links)
+    )
+    return {
+        "doc": searched_doc,
+        "can_edit": _closing_document_can_edit(searched_doc),
+        "returns": doc_returns,
+        "parcel_returns": doc_parcel_returns,
+        "petty_cash": doc_petty_cash,
+        "historical_return_ids": {link.ticket_return_id for link in searched_doc.links if not link.is_active},
+        "historical_parcel_ids": {link.parcel_return_id for link in searched_doc.links if not link.is_active},
+        "historical_claim_ids": {link.claim_id for link in searched_doc.links if not link.is_active},
+        "petty_cash_total": petty_cash_total,
+        "loan_total": loan_total,
+    }
+
+
+def _closing_document_can_edit(closing_doc):
+    """A closing document can change until any current item has been settled."""
+    return not closing_doc.is_settled and not any(
+        link.is_active and (
+            link.record.status_id == _status_id_for_record(link.record, "SETTLED")
+            or link.record.settled_at is not None
+        )
+        for link in closing_doc.links
+    )
+
+
+@bp.route("/finance/closing-documents/<int:closing_doc_id>", methods=["GET"])
+@module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
+def closing_document_detail(closing_doc_id):
+    closing_doc = db.session.get(ClosingDocument, closing_doc_id)
+    if closing_doc is None:
+        abort(404)
+    return render_template(
+        "closing_document_detail.html",
+        result=_closing_document_result(closing_doc),
+        search_closing_number=request.args.get("search_closing_number", "").strip(),
+        closing_page=max(request.args.get("page", 1, type=int), 1),
+    )
+
+
 @bp.route("/finance/closing-management", methods=["GET", "POST"])
 @module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
 def closing_management(_render_after_post=False, _forced_search_closing_number=None):
@@ -10228,78 +10327,51 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         else request.args.get("search_closing_number", "").strip()
     )
     searched_closing_results = []
-    searched_returns = []
-    searched_parcel_returns = []
-    searched_petty_cash = []
+    show_closing_list = bool(search_closing_number) or request.args.get("view") == "documents"
+    closing_page = max(request.args.get("page", 1, type=int), 1)
+    closing_page_size = 25
+    closing_total = 0
+    edit_closing_doc = None
+    edit_return_ids, edit_parcel_ids, edit_claim_ids = set(), set(), set()
+    if request.method == "GET" and "edit_closing_doc_id" in request.args:
+        edit_doc_id = request.args.get("edit_closing_doc_id", type=int)
+        if edit_doc_id is None:
+            abort(404)
+        edit_closing_doc = db.session.get(ClosingDocument, edit_doc_id)
+        if edit_closing_doc is None:
+            abort(404)
+        if not _closing_document_can_edit(edit_closing_doc):
+            return _validation_error_response("ไม่สามารถแก้ไขฎีกาที่มีรายการล้างลูกหนี้แล้ว")
+        edit_return_ids = {link.ticket_return_id for link in edit_closing_doc.links if link.is_active and link.ticket_return_id is not None}
+        edit_parcel_ids = {link.parcel_return_id for link in edit_closing_doc.links if link.is_active and link.parcel_return_id is not None}
+        edit_claim_ids = {link.claim_id for link in edit_closing_doc.links if link.is_active and link.claim_id is not None}
 
-    if search_closing_number:
+    # The successful POST renders this view again; load the list then as well,
+    # so switching to the documents tab shows the newly created document.
+    if request.method == "GET" or show_closing_list or _render_after_post:
+        closing_query = db.session.query(ClosingDocument)
+        if search_closing_number:
+            closing_query = closing_query.filter(ClosingDocument.document_number.contains(search_closing_number))
+        closing_total = closing_query.count()
+        closing_page = min(closing_page, max(1, (closing_total + closing_page_size - 1) // closing_page_size))
         searched_docs = (
-            db.session.query(ClosingDocument)
-            .filter(ClosingDocument.document_number.contains(search_closing_number))
-            .order_by(ClosingDocument.filing_date.desc(), ClosingDocument.id.desc())
+            closing_query.order_by(ClosingDocument.filing_date.desc(), ClosingDocument.id.desc())
+            .offset((closing_page - 1) * closing_page_size)
+            .limit(closing_page_size)
             .all()
         )
 
         for searched_doc in searched_docs:
-            doc_returns = [
-                link.ticket_return for link in searched_doc.links
-                if link.ticket_return is not None and link.ticket_return.status_id != _status_id_for_record(link.ticket_return, "DRAFT")
-            ]
-            doc_parcel_returns = [
-                link.parcel_return for link in searched_doc.links
-                if link.parcel_return is not None and link.parcel_return.status_id != _status_id_for_record(link.parcel_return, "DRAFT")
-            ]
-            doc_petty_cash = [
-                link.claim for link in searched_doc.links
-                if link.claim is not None and link.claim.status_id != _status_id_for_record(link.claim, "DRAFT")
-            ]
-
-            for petty in doc_petty_cash:
-                related_claim = _attach_petty_cash_claim_context(petty)
-                petty.amount = _money_decimal(petty.total_amount)
-                petty.department_name = (
-                    petty.setting.department_name
-                    if petty.setting
-                    else (petty.user.department if petty.user else "ไม่ระบุ")
-                )
-                petty.requester_name = "-"
-                petty.display_claim_number = "-"
-                if related_claim:
-                    fund_request = related_claim.fund_request
-                    petty.requester_name = _fund_request_requester_name(fund_request, getattr(related_claim.user, "name", petty.requester_name)) if fund_request else (related_claim.user.name if related_claim.user else petty.requester_name)
-                    petty.display_claim_number = (
-                        related_claim.claim_number
-                        or (fund_request.ticket_number if fund_request and fund_request.ticket_number else None)
-                        or f"PC-{related_claim.id}"
-                    )
-                    petty.name = petty.requester_name
-
-            for ret in doc_returns:
-                if not hasattr(ret, 'borrowing_ticket') or ret.borrowing_ticket is None:
-                    ret.borrowing_ticket = db.session.query(BorrowingTicket).filter_by(id=ret.ticket_id).first()
-
-            for pr in doc_parcel_returns:
-                _attach_parcel_return_context(pr)
-
-            petty_cash_total, loan_total = _closing_document_category_totals(
-                doc_returns,
-                doc_parcel_returns,
-                doc_petty_cash,
-            )
-            searched_closing_results.append({
-                "doc": searched_doc,
-                "returns": doc_returns,
-                "parcel_returns": doc_parcel_returns,
-                "petty_cash": doc_petty_cash,
-                "historical_return_ids": {link.ticket_return_id for link in searched_doc.links if not link.is_active},
-                "historical_parcel_ids": {link.parcel_return_id for link in searched_doc.links if not link.is_active},
-                "historical_claim_ids": {link.claim_id for link in searched_doc.links if not link.is_active},
-                "petty_cash_total": petty_cash_total,
-                "loan_total": loan_total,
-            })
+            searched_closing_results.append(_closing_document_result(searched_doc, include_details=False))
 
     if request.method == "POST" and not _render_after_post:
         document_number = request.form.get("document_number", "").strip()
+        edit_doc_id = request.form.get("edit_closing_doc_id", type=int)
+        edit_doc = None
+        if edit_doc_id is not None:
+            edit_doc = db.session.query(ClosingDocument).filter_by(id=edit_doc_id).with_for_update().first()
+            if edit_doc is None or not _closing_document_can_edit(edit_doc):
+                return _validation_error_response("ฎีกานี้ไม่อยู่ในสถานะที่แก้ไขได้")
         try:
             filing_date = parse_date(request.form.get("filing_date", ""))
             selections = [
@@ -10309,16 +10381,22 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
             ]
         except (ValueError, TypeError):
             return _validation_error_response("วันที่หรือรายการตั้งฎีกาไม่ถูกต้อง")
-        if not document_number or len(document_number) > 255 or not any(ids for _, ids in selections):
-            return _validation_error_response("กรุณาระบุเลขที่ฎีกาและเลือกรายการตั้งฎีกา")
-        if db.session.query(ClosingDocument).filter_by(document_number=document_number).first():
-            return _validation_error_response("เลขที่ฎีกานี้มีอยู่แล้ว กรุณาใช้เลขที่ใหม่")
+        if not document_number or len(document_number) > 255:
+            return _validation_error_response("กรุณาระบุเลขที่ฎีกาให้ถูกต้อง")
+        if edit_doc is None and not any(ids for _, ids in selections):
+            return _validation_error_response("กรุณาเลือกรายการตั้งฎีกา")
+        if edit_doc is not None and not any(ids for _, ids in selections) and request.form.get("confirm_empty_edit") != "1":
+            return _validation_error_response("กรุณายืนยันการแก้ไขฎีกาให้เหลือ 0 รายการ")
+        if edit_doc is not None and document_number != edit_doc.document_number:
+            return _validation_error_response("การแก้ไขฎีกาต้องใช้เลขฎีกาเดิม")
+        if edit_doc is None and db.session.query(ClosingDocument).filter_by(document_number=document_number).first():
+            return _validation_error_response("ในระบบมีเลขที่ฎีกานี้อยู่แล้ว กรุณาตรวจสอบข้อมูลอีกครั้ง")
 
         selected_records = []
         for model, ids in selections:
             records = db.session.query(model).filter(model.id.in_(ids)).with_for_update().all()
             invalid_status = any(
-                (
+                not (edit_doc is not None and record.closing_document is edit_doc) and (
                     not _parcel_return_ready_for_closing(record)
                     if isinstance(record, ParcelReturnDetail)
                     else record.status_id != _status_id_for_record(
@@ -10331,7 +10409,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
                 for record in records
             )
             if len(records) != len(ids) or invalid_status or any(
-                record.closing_document is not None for record in records
+                record.closing_document is not None and record.closing_document is not edit_doc
+                for record in records
             ):
                 db.session.rollback()
                 return _validation_error_response("มีรายการที่ไม่พร้อมตั้งฎีกาหรือผูกกับฎีกาอื่นแล้ว กรุณาตรวจสอบอีกครั้ง")
@@ -10340,12 +10419,46 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         total_amount = sum((record.total_amount if isinstance(record, PettyCashClaimDetail)
                             else record.closing_amount if isinstance(record, ReturnDetail)
                             else record.amount_spent) or Decimal("0") for record in selected_records)
-        new_closing_doc = ClosingDocument(
-            document_number=document_number, filing_date=filing_date,
-            total_amount=total_amount, created_at=datetime.now(),
-        )
-        db.session.add(new_closing_doc)
         updated_ticket_ids = set()
+        updated_fund_request_ids = set()
+        if edit_doc is not None:
+            selected_ids_by_type = {
+                ReturnDetail: selections[0][1],
+                ParcelReturnDetail: selections[1][1],
+                PettyCashClaimDetail: selections[2][1],
+            }
+            for link in edit_doc.links:
+                if not link.is_active:
+                    continue
+                record = link.record
+                if record.id in selected_ids_by_type[type(record)]:
+                    continue
+                # Editing corrects a mistaken selection. Remove the link so it
+                # does not become history; cancellation keeps its inactive link.
+                link.is_active = False
+                db.session.delete(link)
+                record.settled_at = None
+                if link.ticket_return_id is not None:
+                    record.status_id = _status_id_for_record(record, "APPROVED")
+                    updated_ticket_ids.update(_return_ticket_ids(record))
+                elif link.parcel_return_id is not None:
+                    record.status_id = _status_id_for_record(record, _parcel_return_status_after_closing_cancel(record))
+                    updated_ticket_ids.update(_parcel_return_ticket_ids(record))
+                    if record.fund_request_id:
+                        updated_fund_request_ids.add(record.fund_request_id)
+                else:
+                    record.status_id = _status_id_for_record(record, CASH_TRANSFER_CODE)
+            new_closing_doc = edit_doc
+            new_closing_doc.filing_date = filing_date
+            new_closing_doc.total_amount = total_amount
+            new_closing_doc.is_active = bool(selected_records)
+            new_closing_doc.settled_at = None
+        else:
+            new_closing_doc = ClosingDocument(
+                document_number=document_number, filing_date=filing_date,
+                total_amount=total_amount, created_at=datetime.now(),
+            )
+            db.session.add(new_closing_doc)
         for record in selected_records:
             if not isinstance(record, PettyCashClaimDetail):
                 record.status_id = _status_id_for_record(record, "CLOSING")
@@ -10355,6 +10468,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
                 updated_ticket_ids.update(_return_ticket_ids(record))
             elif isinstance(record, ParcelReturnDetail):
                 updated_ticket_ids.update(_parcel_return_ticket_ids(record))
+        for fund_request_id in updated_fund_request_ids:
+            _recalculate_fund_request_submission_status(fund_request_id)
         for ticket_id in updated_ticket_ids:
             _recalculate_borrowing_ticket_status(
                 ticket_id,
@@ -10364,8 +10479,15 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
             )
         _recalculate_borrowing_ticket_settlement(updated_ticket_ids)
         db.session.commit()
-        flash(f"บันทึกเอกสารตั้งฎีกาเลขที่ {document_number} ยอดรวม {total_amount:,.2f} บาท สำเร็จ")
-        return closing_management(_render_after_post=True)
+        if edit_doc is not None and not selected_records:
+            flash(f"ยกเลิกการใช้ฎีกาเลขที่ {document_number} เรียบร้อยแล้ว")
+        else:
+            action = "แก้ไขฎีกา" if edit_doc is not None else "บันทึกเอกสารตั้งฎีกา"
+            flash(f"{action}เลขที่ {document_number} ยอดรวม {total_amount:,.2f} บาท สำเร็จ")
+        return closing_management(
+            _render_after_post=True,
+            _forced_search_closing_number=document_number if edit_doc is not None else None,
+        )
 
     # --- ส่วนการดึงข้อมูลเพื่อแสดงผล (GET) ---
     proofed_records = (
@@ -10386,6 +10508,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         )
         .all()
     )
+    if edit_closing_doc is not None:
+        proofed_records.extend(link.ticket_return for link in edit_closing_doc.links if link.is_active and link.ticket_return is not None)
     processed_records = []
     for record in proofed_records:
         closing_amount = record.closing_amount
@@ -10430,6 +10554,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         )
         .all()
     )
+    if edit_closing_doc is not None:
+        proofed_parcels.extend(link.parcel_return for link in edit_closing_doc.links if link.is_active and link.parcel_return is not None)
     processed_parcels = []
     for pr in proofed_parcels:
         _attach_parcel_return_context(pr)
@@ -10474,6 +10600,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         PettyCashClaimDetail.status_id == _status_id("petty_cash_claim", code=CASH_TRANSFER_CODE),
         ~PettyCashClaimDetail.closing_links.any(is_active=True),
     ).all()
+    if edit_closing_doc is not None:
+        transferred_petty_claims.extend(link.claim for link in edit_closing_doc.links if link.is_active and link.claim is not None)
     for petty in transferred_petty_claims:
         _attach_petty_cash_claim_context(petty)
 
@@ -10482,15 +10610,20 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
     return render_template(
         "closing_management.html",
         search_closing_number=search_closing_number,
+        show_closing_list=show_closing_list,
+        closing_page=closing_page,
+        closing_page_size=closing_page_size,
+        closing_total=closing_total,
         searched_closing_results=searched_closing_results,
-        searched_returns=searched_returns,
-        searched_parcel_returns=searched_parcel_returns,
-        searched_petty_cash=searched_petty_cash,
         records=processed_records,
         parcel_records=processed_parcels,
         transferred_petty_claims=transferred_petty_claims,
         pending_last_edit_records=[*proofed_records, *proofed_parcels, *transferred_petty_claims],
-        all_petty_settings=all_petty_settings
+        all_petty_settings=all_petty_settings,
+        edit_closing_doc=edit_closing_doc,
+        edit_return_ids=edit_return_ids,
+        edit_parcel_ids=edit_parcel_ids,
+        edit_claim_ids=edit_claim_ids,
     )
 
 @bp.route("/finance/returns/<int:return_id>/update-closing-doc", methods=["POST"])
