@@ -3,7 +3,7 @@
   {% set return_total_budget = isolated_return_totals.get('budget', borrowing_ticket.required_budget or 0) %}
   {% set return_submitted_total = isolated_return_totals.get('submitted_total', borrowing_ticket.submitted_return_total or 0) %}
   {% set return_remaining = isolated_return_totals.get('remaining', borrowing_ticket.ticket_remaining or 0) %}
-  {% if not return_edit_detail|default(none) and (return_submitted_total or 0)|float >= (return_total_budget or 0)|float %}
+  {% if not return_edit_detail|default(none) and not return_allow_fully_spent_primary|default(false) and (return_submitted_total or 0)|float >= (return_total_budget or 0)|float %}
     <div class="card p-4 mb-4 border rounded-4 shadow-sm">
       <p class="text-success mb-0 text-center fw-bold">ได้ทำการส่งเอกสารเบิกครบแล้ว รอการตรวจสอบจากฝ่ายการเงิน</p>
     </div>
@@ -59,7 +59,7 @@
                     type="button" data-bs-toggle="collapse" data-bs-target="#returnSectionCollapse_{{ borrowing_ticket.id }}"
                     aria-expanded="true" aria-controls="returnSectionCollapse_{{ borrowing_ticket.id }}">
               <i class="bi bi-receipt-cutoff me-2 text-primary"></i>
-              รายการส่งใช้เงินยืมทดรองจ่าย
+              รายการส่งใช้เงินยืมทดรองจ่าย (เช่น ค่าอาหาร ค่าเดินทาง)
               <i class="bi bi-chevron-down ms-auto text-muted"></i>
             </button>
           </h3>
@@ -127,7 +127,7 @@
           </section>
 
           <section class="mt-3" aria-labelledby="returnFinanceItemsHeading_{{ borrowing_ticket.id }}">
-          <h4 class="h6 fw-semibold text-dark mb-2" id="returnFinanceItemsHeading_{{ borrowing_ticket.id }}"><i class="bi bi-receipt me-2 text-primary"></i>รายการส่งฝ่ายการเงิน</h4>
+          <h4 class="h6 fw-semibold text-dark mb-2" id="returnFinanceItemsHeading_{{ borrowing_ticket.id }}"></h4>
           <div class="table-responsive">
             <table class="table table-bordered align-middle mb-0" id="receiptTable_{{ borrowing_ticket.id }}">
               <thead class="table-light small fw-bold">
@@ -280,7 +280,7 @@
                     type="button" data-bs-toggle="collapse" data-bs-target="#returnParcelCollapse_{{ borrowing_ticket.id }}"
                     aria-expanded="{{ 'true' if parcel_draft else 'false' }}" aria-controls="returnParcelCollapse_{{ borrowing_ticket.id }}">
               <i class="bi bi-box-seam me-2 text-primary"></i>
-              รายการที่ส่งไปฝ่ายพัสดุ
+              รายการที่ส่งไปฝ่ายพัสดุ (เช่น ค่าวัสดุอุปกรณ์ ค่าจ้างเหมาบริการ ค่าเช่า ค่าซ่อม)
               <i class="bi bi-chevron-down ms-auto text-muted"></i>
             </button>
           </h3>

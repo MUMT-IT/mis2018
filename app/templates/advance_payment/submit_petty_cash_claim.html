@@ -358,7 +358,7 @@
                    aria-expanded="{{ 'true' if cash_mng_finance_open else 'false' }}"
                    aria-controls="claimSectionCollapse">
             <i class="bi bi-receipt-cutoff me-2 text-primary"></i>
-            รายการส่งเบิกเงินสดย่อย
+            รายการส่งเบิกเงินสดย่อย (เช่น ค่าอาหาร ค่าเดินทาง)
             {% if not cash_mng_finance_open %}
             <span class="small text-danger ms-auto me-2">ไม่สามารถส่งรายการได้เนื่องจากอยู่ในช่วงปิดปีงบประมาณ</span>
             {% endif %}
@@ -469,7 +469,7 @@
         </div>
       </section>
       <section class="mt-3" aria-labelledby="financeItemsHeading">
-      <h4 class="h6 fw-semibold text-dark mb-2" id="financeItemsHeading"><i class="bi bi-receipt me-2 text-primary"></i>รายการส่งฝ่ายการเงิน</h4>
+      <h4 class="h6 fw-semibold text-dark mb-2" id="financeItemsHeading"></h4>
       {% set claim_form_items = claim_detail.items if claim_detail else (selected_fund_request.items if selected_fund_request else []) %}
       {% set claim_form_items_from_fund_request = not claim_detail and selected_fund_request and selected_fund_request.items %}
       <div class="table-responsive">
@@ -672,7 +672,7 @@
                   type="button"{% if cash_mng_finance_open %} data-bs-toggle="collapse" data-bs-target="#claimParcelCollapse"{% else %} disabled aria-disabled="true"{% endif %}
                    aria-expanded="{{ 'true' if parcel_draft else 'false' }}" aria-controls="claimParcelCollapse">
             <i class="bi bi-box-seam me-2 text-primary"></i>
-            รายการที่ส่งไปฝ่ายพัสดุ
+            รายการที่ส่งไปฝ่ายพัสดุ (เช่น ค่าวัสดุอุปกรณ์ ค่าจ้างเหมาบริการ ค่าเช่า ค่าซ่อม)
             {% if not cash_mng_finance_open %}
             <span class="small text-danger ms-auto me-2">ไม่สามารถส่งรายการได้เนื่องจากอยู่ในช่วงปิดปีงบประมาณ</span>
             {% endif %}
