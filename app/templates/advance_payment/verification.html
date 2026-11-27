@@ -313,7 +313,7 @@
       <form method="post" action="{{ url_for('advance_payment.coordinator_ticket_pdf', ticket_id=borrowing_ticket.id) }}" target="_blank">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="modal-header">
-          <h5 class="modal-title" id="borrowingTicketPdfModalTitle">ผู้อนุมัติในเอกสารนำ</h5>
+          <h5 class="modal-title" id="borrowingTicketPdfModalTitle">ผู้อนุมัติหนังสือขออนุมัติยืมเงิน</h5>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
         </div>
         <div class="modal-body">
