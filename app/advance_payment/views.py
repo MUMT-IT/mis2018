@@ -4702,7 +4702,6 @@ def can_download_return_detail(return_detail, role=None):
     return bool(
         return_detail
         and role != FINANCE_SYSTEM
-        and (getattr(return_detail, "status", None) or "").lower() == "ผ่านการตรวจสอบ"
         and not _return_detail_is_cash(return_detail)
     )
 
@@ -7198,6 +7197,8 @@ def verification_view(ticket_id):
             .order_by(BorrowingTicket.id.asc())
             .all()
         ),
+        pdf_reference_options=_pdf_reference_options(),
+        pdf_fiscal_year_default=convert_to_fiscal_year(datetime.now().date()),
         circular_return_reference_document=_get_circular_return_reference_document(),
     )
 
