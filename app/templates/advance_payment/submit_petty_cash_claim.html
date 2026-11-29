@@ -22,7 +22,10 @@
         <div class="d-flex flex-column align-items-md-end gap-2 flex-wrap">
           <div class="text-md-end">
             {% if verification_fund_request and verification_fund_request.form_type == 'interest' and verification_fund_request.withdrawal_proof_reference %}
-              <a href="{{ verification_fund_request.withdrawal_proof_reference|advance_payment_file_url }}" class="btn btn-outline-primary btn-sm fw-bold" target="_blank">
+              {% set withdrawal_proof_url = (url_for('advance_payment.view_fund_request_withdrawal_proof', request_id=verification_fund_request.id)
+                if verification_fund_request.withdrawal_proof_reference.startswith('uploads/fund_requests/')
+                else verification_fund_request.withdrawal_proof_reference|advance_payment_file_url) %}
+              <a href="{{ withdrawal_proof_url }}" class="btn btn-outline-primary btn-sm fw-bold" target="_blank" rel="noopener">
                 <i class="bi bi-paperclip me-1"></i>ไฟล์หลักฐานการเบิก
               </a>
             {% endif %}
@@ -84,6 +87,13 @@
       </div>
     </div>
   </div>
+  {% if verification_fund_request and verification_fund_request.form_type == 'petty_cash' and verification_fund_request.estimate_proof_reference %}
+    <div class="d-flex justify-content-end mt-3">
+      <a href="{{ verification_fund_request.estimate_proof_reference|advance_payment_file_url }}" class="btn btn-outline-primary btn-sm fw-bold" target="_blank" rel="noopener" title="{{ verification_fund_request.estimate_proof_filename or 'หลักฐานประกอบการประมาณยอดเงิน' }}">
+        <i class="bi bi-paperclip me-1"></i>หลักฐานประกอบการประมาณยอดเงิน
+      </a>
+    </div>
+  {% endif %}
   {% if fund_request_total_info is defined and verification_fund_request and verification_fund_request.approved_at %}
   <hr class="my-4">
   <div class="row row-cols-2 row-cols-md-4 g-3 text-start">

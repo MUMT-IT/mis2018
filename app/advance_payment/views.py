@@ -1,4 +1,5 @@
 import os
+import mimetypes
 import uuid
 from calendar import monthrange
 from io import BytesIO
@@ -23,6 +24,7 @@ from flask import (
     request,
     session,
     send_file,
+    send_from_directory,
     url_for,
 )
 from flask_login import current_user, login_required as flask_login_required
@@ -1392,11 +1394,9 @@ def _can_view_petty_cash_claim(user, claim, setting):
 
 
 def _can_download_petty_cash_claim_pdf(user, claim, setting):
-    """Allow claim managers and the linked fund request's requester to export PDF."""
+    """Allow authorized users to export a non-cash claim after it is created."""
     if not user or not claim or not setting or not getattr(setting, "id", None):
         return False
-    # if not getattr(claim, "approved_at", None): # allow user to download without approval
-    #     return False
     if getattr(claim, "petty_cash_setting_id", None) != setting.id:
         return False
     claim_items = getattr(claim, "items", None) or []
@@ -4699,7 +4699,7 @@ def _return_detail_is_cash(return_detail):
 
 
 def can_download_return_detail(return_detail, role=None):
-    """Allow an approved non-cash return PDF in the advance-payment system."""
+    """Allow a non-cash return PDF after creation in the advance-payment system."""
     role = _current_module_role() if role is None else role
     return bool(
         return_detail
@@ -10670,6 +10670,24 @@ def update_return_closing_doc(return_id):
     flash(f"อัปเดตเลขฎีกาเป็น {new_doc_number} เรียบร้อยแล้ว", "success")
     return redirect(request.referrer)
 
+@bp.route("/returns/<int:return_id>/return-number", methods=["POST"])
+@module_system_required(ADVANCE_PAYMENT_SYSTEM)
+def update_return_number(return_id):
+    return_detail = db.session.get(ReturnDetail, return_id)
+    if return_detail is None:
+        abort(404)
+    if not _can_access_return_detail(_current_user_id(), return_detail):
+        abort(403)
+
+    return_number = request.form.get("return_number", "").strip()
+    if len(return_number) > 255:
+        abort(400, description="เลขอว. ขออนุมัติเบิกจ่ายต้องไม่เกิน 255 ตัวอักษร")
+    return_detail.return_number = return_number or None
+    db.session.commit()
+    flash("บันทึกเลขอว. ขออนุมัติเบิกจ่ายเรียบร้อยแล้ว", "success")
+    return redirect(url_for("advance_payment.return_proof_detail", return_id=return_id))
+
+
 @bp.route("/finance/returns/<int:return_id>/proof")
 @bp.route("/finance/returns/<int:return_id>/proof", endpoint="return_proof_detail")
 @module_system_required({ADVANCE_PAYMENT_SYSTEM, FINANCE_SYSTEM})
@@ -10753,6 +10771,12 @@ def view_return_proof_detail(return_id):
         can_edit_return_detail=(
             _selected_system() == ADVANCE_PAYMENT_SYSTEM
             and _can_edit_return_detail(
+                _current_user_id(), return_detail, borrowing_ticket
+            )
+        ),
+        can_edit_return_number=(
+            _selected_system() == ADVANCE_PAYMENT_SYSTEM
+            and _can_access_return_detail(
                 _current_user_id(), return_detail, borrowing_ticket
             )
         ),
@@ -11036,6 +11060,20 @@ def staff_fund_request():
                     "ไม่สามารถเปลี่ยนประเภทแบบฟอร์มขณะแก้ไขรายการได้",
                     form_url(editing_request.form_type),
                 )
+            estimate_file = request.files.get("estimate_proof_file") if form_type == FUND_REQUEST_FORM_PETTY_CASH else None
+            estimate_filename = None
+            if estimate_file and estimate_file.filename:
+                estimate_filename = os.path.basename(estimate_file.filename.replace("\\", "/"))
+                if (
+                    not estimate_filename
+                    or len(estimate_filename) > 255
+                    or os.path.splitext(estimate_filename)[1].lower()
+                    not in {".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif"}
+                ):
+                    return _validation_redirect_response(
+                        "ไฟล์หลักฐานประมาณยอดต้องเป็น PDF หรือรูปภาพ (JPG, PNG, HEIC, HEIF) และชื่อไฟล์ไม่เกิน 255 ตัวอักษร",
+                        form_url(form_type),
+                    )
             selected_borrowing_ticket = None
             requester_id = user.id
             available_budget = _money_decimal(ledger_running_balance)
@@ -11256,6 +11294,12 @@ def staff_fund_request():
                 period_year_val = _normalize_interest_period_value(selected_period)
 
                 new_request.period_year = period_year_val
+
+            if estimate_filename:
+                new_request.estimate_proof_reference = _store_uploaded_file(
+                    estimate_file, f"fund_requests/{user.id}"
+                )
+                new_request.estimate_proof_filename = estimate_filename
 
             _sync_fund_request_approval_status(new_request)
             if not is_editing:
@@ -12021,6 +12065,30 @@ def export_fund_request_pdf(request_id):
         filename = f"FundRequest_Form{fund_req.form_type}_{request_id}.pdf"
     response.headers['Content-Disposition'] = f'attachment; filename={filename}'
     return response
+
+
+@bp.route("/staff/fund-request/<int:request_id>/withdrawal-proof")
+@module_system_required(PETTY_CASH_SYSTEM)
+def view_fund_request_withdrawal_proof(request_id):
+    fund_req = db.session.get(FundRequest, request_id)
+    if fund_req is None or fund_req.form_type != FUND_REQUEST_FORM_INTEREST:
+        abort(404)
+    if not _can_download_fund_request_pdf(current_user, fund_req):
+        abort(403)
+
+    reference = fund_req.withdrawal_proof_reference or ""
+    filename = os.path.basename(
+        (fund_req.withdrawal_proof_filename or "").replace("\\", "/")
+    ) or "withdrawal_proof"
+    if reference.startswith("uploads/fund_requests/"):
+        return send_from_directory(
+            _upload_root(),
+            reference.removeprefix("uploads/"),
+            as_attachment=False,
+            download_name=filename,
+            mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        )
+    abort(404)
 
 
 def _pdf_reference_options():

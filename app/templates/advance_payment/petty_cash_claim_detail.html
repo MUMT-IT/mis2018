@@ -21,9 +21,9 @@
 
 <!-- Card แสดงข้อมูลสรุปของ PettyCashClaimDetail -->
 <section class="p-4 border rounded-4 bg-white shadow-sm mb-4 text-start">
-  <div class="row align-items-center g-3">
-    <div class="col-md-12">
-      <div class="row g-2">
+  <div class="row align-items-start g-3">
+    <div class="col-12">
+      <div class="row g-2 row-cols-lg-6">
         {% set cash_return_total = namespace(amount=0) %}
         {% for item in claim_detail.items %}
           {% if item.category_type|string == '6' %}
@@ -32,20 +32,18 @@
         {% endfor %}
 
         <!-- เลขที่ใบเบิก -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">เลขที่ใบเบิก</span>
-          <strong class="text-dark">
-            {% if claim_detail.fund_request_id and claim_detail.fund_request and claim_detail.fund_request.ticket_number %}
-              {{ claim_detail.fund_request.ticket_number }}
-            {% else %}
-              {{ claim_detail.claim_number or '-' }}
-            {% endif %}
-          </strong>
+          <strong class="text-dark">{{ claim_detail.fund_request.ticket_number if claim_detail.fund_request and claim_detail.fund_request.ticket_number else '-' }}</strong>
+        </div>
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">เลขอว. ขออนุมัติเบิกจ่าย</span>
+          <strong class="text-dark">{{ claim_detail.claim_number or '-' }}</strong>
         </div>
 
         {% if advance_payment_role != 'finance' %}
         <!-- ยอดที่อนุมัติ -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่อนุมัติ</span>
           <strong class="text-dark">
             {{ "{:,.2f}".format(claim_detail.fund_request.amount if claim_detail.fund_request and claim_detail.fund_request.amount else 0) }} บาท
@@ -55,7 +53,7 @@
 
         <!-- ยอดรวมเบิก -->
         {% if not cash_return_total.amount%}
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่ขอเบิก</span>
           <strong class="text-success fs-5">{{ "{:,.2f}".format(claim_detail.total_amount or 0) }} บาท</strong>
         </div>
@@ -63,63 +61,50 @@
 
         {% if advance_payment_role != 'finance' %}
         <!-- ยอดที่คืนเงินสด -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่คืนเงินสด</span>
           <strong class="text-dark">{{ "{:,.2f}".format(cash_return_total.amount) }} บาท</strong>
         </div>
         {% endif %}
 
-        <!-- วันที่ได้รับคืนเงินสดย่อย -->
-        <div class="col-12 col-sm-6 col-lg-2">
-          {% if claim_detail.transferred_at %}
-            <span class="text-muted small d-block">วันที่ได้รับคืนเงินสดย่อย</span>
-            <strong class="text-primary">{{ claim_detail.transferred_at|thai_date }}</strong>
-            {{ last_edit([claim_detail]) }}
-          {% endif %}
-        </div>
-
-        <!-- สถานะปัจจุบัน -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        {% if advance_payment_role != 'finance' %}
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">สถานะปัจจุบัน</span>
-          {% set c_status = claim_detail.status %}
-          
-          {% if claim_detail.status_code in ['PENDING', 'DRAFT'] %}
-            {% set c_status = 'รอตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'IN_PROCESS' %}
-            {% set c_status = 'กำลังตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'APPROVED' %}
-            {% set c_status = 'ผ่านการตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'CASH_TRANSFER_COMPLETED' %}
-            {% set c_status = 'โอนเงินสดย่อยสำเร็จ' %}
-          {% elif claim_detail.status_code == 'CASH_RETURNED' %}
-            {% set c_status = 'โอนคืนเงินสดย่อย' %}
-          {% elif claim_detail.status_code == 'CLOSING' %}
-            {% set c_status = 'เอกสารตั้งฎีกา' %}
-          {% elif claim_detail.status_code == 'REJECTED' %}
-            {% set c_status = 'ปฏิเสธ' %}
-          {% endif %}
-          {% if claim_detail.status_code == 'EDIT_CONFIRMATION_REQUIRED' %}
-            {% set c_status = 'รอยืนยันการแก้ไข' %}
-          {% endif %}
-          
           <span class="badge {{ status_badge_class(claim_detail.status_code) }} mt-1 px-2 py-1">{{ claim_detail.status }}</span>
         </div>
+        {% endif %}
+
+        <!-- วันที่ได้รับคืนเงินสดย่อย -->
+        {% if claim_detail.transferred_at %}
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">วันที่ได้รับคืนเงินสดย่อย</span>
+          <strong class="text-primary">{{ claim_detail.transferred_at|thai_date }}</strong>
+          {{ last_edit([claim_detail]) }}
+        </div>
+        {% endif %}
 
         <!-- วันที่บันทึกข้อมูล -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">วันที่บันทึกข้อมูล</span>
           <strong class="text-dark">{{ claim_detail.created_at|thai_date if claim_detail.created_at else '-' }}</strong>
         </div>
 
         {% if advance_payment_role == 'finance' %}
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">สถานะปัจจุบัน</span>
+          <span class="badge {{ status_badge_class(claim_detail.status_code) }} mt-1 px-2 py-1">{{ claim_detail.status }}</span>
+        </div>
+        {% endif %}
+
+        {% if advance_payment_role == 'finance' %}
         <!-- เลขที่บัญชี -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">เลขที่บัญชี</span>
           <strong class="text-dark">{{ claim_detail.setting.account_number if claim_detail.setting and claim_detail.setting.account_number else '-' }}</strong>
         </div>
 
         <!-- หมายเลขฎีกา -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">หมายเลขฎีกา</span>
           <strong class="text-dark">{{ claim_detail.closing_document_name or '-' }}</strong>
           {% if claim_detail.old_document_number %}
@@ -127,6 +112,8 @@
           {% endif %}
         </div>
         {% endif %}
+      </div>
+    </div>
 
         {% if claim_detail.rejection_comment %}
         <div class="col-12 mt-3">
@@ -134,8 +121,6 @@
             <p style="white-space: pre-line;" class="mb-2 p-3{% if claim_detail.status_code == 'REJECTED' %} rounded border text-dark bg-danger-subtle border-danger-subtle{% else %} text-muted small{% endif %}">{{ claim_detail.rejection_comment|latest_rejection_comment }}</p>
         </div>
         {% endif %}
-      </div>
-    </div>
     
     {% if can_edit_claim %}
     <div class="d-flex gap-2 justify-content-md-end mt-3 flex-wrap">

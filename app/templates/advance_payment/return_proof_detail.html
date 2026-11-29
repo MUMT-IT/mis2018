@@ -17,23 +17,31 @@
 {% endif %}
 
 <section class="p-4 border rounded-4 bg-white shadow-sm mb-4 text-start">
-  <div class="row align-items-center g-3">
-    <div class="col-md-12">
-      <div class="row g-3">
-        <div class="col-6 col-sm-4 col-md-3">
+  <div class="row align-items-start g-3">
+    <div class="col-12">
+      <div class="row g-3 row-cols-lg-5">
+        <div class="col-6 col-sm-4">
+          <span class="text-muted small d-block">เลขที่ บย.</span>
+          <strong class="text-dark">{{ borrowing_ticket.number or '-' }}</strong>
+        </div>
+        <div class="col-6 col-sm-4">
+          <span class="text-muted small d-block">เลขอว. ขออนุมัติเบิกจ่าย</span>
+          <strong class="text-dark">{{ return_detail.return_number or '-' }}</strong>
+        </div>
+        <div class="col-6 col-sm-4">
           <span class="text-muted small d-block">ยอดที่ใช้จ่าย</span>
           <strong class="text-success">{{ "{:,.2f}".format(return_detail.amount_spent or 0) }} บาท</strong>
         </div>
-        <div class="col-6 col-sm-4 col-md-3">
+        <div class="col-6 col-sm-4">
           <span class="text-muted small d-block">วันที่บันทึกข้อมูล</span>
           <strong class="text-dark">{{ return_detail.created_at|thai_date }}</strong>
         </div>
-        <div class="col-6 col-sm-4 col-md-3">
-            <span class="text-muted small d-block">สถานะปัจจุบัน</span>
-            {% set r_status = return_detail.status %}
-            <span class="badge {{ status_badge_class(return_detail.status_code) }} mt-1">{{ return_detail.status }}</span>
+        <div class="col-6 col-sm-4">
+          <span class="text-muted small d-block">สถานะปัจจุบัน</span>
+          {% set r_status = return_detail.status %}
+          <span class="badge {{ status_badge_class(return_detail.status_code) }} mt-1">{{ return_detail.status }}</span>
         </div>
-        <div class="col-6 col-sm-4 col-md-3">
+        <div class="col-6 col-sm-4">
           <span class="text-muted small d-block">หมายเลขฎีกา</span>
           {% if return_detail.closing_document_name %}
             <strong class="text-dark">{{ return_detail.closing_document_name }}</strong>
@@ -44,15 +52,22 @@
             <span class="text-muted small d-block">(เลขเก่า: {{ return_detail.old_document_number }})</span>
           {% endif %}
         </div>
-    
+      </div>
+    </div>
+
         {% if return_detail.rejection_comment %}
         <div class="col-12 mt-3">
             <h6 class="fw-bold text-danger">ข้อเสนอแนะการปฏิเสธล่าสุด:</h6>
             <p style="white-space: pre-line;" class="mb-2 p-2 {% if return_detail.status_code in ['REJECTED', 'CLOSING_REJECTED'] %}rounded border text-dark bg-danger-subtle border-danger-subtle{% else %}text-muted small{% endif %}">{{ return_detail.rejection_comment|latest_rejection_comment }}</p>
         </div>
         {% endif %}
+    {% if can_edit_return_number %}
+      <div class="d-flex gap-2 justify-content-md-end mt-3">
+        <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#returnNumberModal">
+          <i class="bi bi-pencil-square me-1"></i>{{ 'แก้ไขเลขอว. ขออนุมัติเบิกจ่าย' if return_detail.return_number else 'กรอกเลขอว. ขออนุมัติเบิกจ่าย' }}
+        </button>
       </div>
-    </div>
+    {% endif %}
     {% if can_download_return_detail(return_detail) %}
       <div class="d-flex gap-2 justify-content-md-end mt-3">
           <button type="button" class="btn btn-outline-dark btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#pdfReferenceModal">
@@ -204,6 +219,27 @@
     {% endif %}
     </div>
 </section>
+{% if can_edit_return_number %}
+<div class="modal fade text-start" id="returnNumberModal" tabindex="-1" aria-labelledby="returnNumberModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <form method="post" action="{{ url_for('advance_payment.update_return_number', return_id=return_detail.id) }}" class="modal-content">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-header">
+        <h5 class="modal-title" id="returnNumberModalTitle">เลขอว. ขออนุมัติเบิกจ่าย</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+      </div>
+      <div class="modal-body">
+        <label for="returnNumberInput" class="form-label">เลขอว. ขออนุมัติเบิกจ่าย</label>
+        <input type="text" id="returnNumberInput" name="return_number" class="form-control" maxlength="255" value="{{ return_detail.return_number or '' }}">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+        <button type="submit" class="btn btn-primary">บันทึก</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 <section class="p-4 border rounded-4 bg-white shadow-sm mb-5 text-start">
   <h3 class="h5 fw-bold mb-4">รายการไฟล์หลักฐานที่แนบมา</h3>

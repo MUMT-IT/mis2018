@@ -456,6 +456,7 @@ class ReturnDetail(ClosingDocumentRecordMixin, db.Model):
     creator_id = Column(Integer, ForeignKey("staff_account.id"), nullable=True, index=True)
     amount_spent = Column(Numeric(12, 2, asdecimal=True), nullable=False, default=MONEY_DEFAULT)
     proof_reference = Column(String(255), nullable=False, default="")
+    return_number = Column(String(255), nullable=True)
     status_id = Column(Integer, ForeignKey("advance_payment_statuses.id"), nullable=False, index=True)
     status_ref = relationship("AdvancePaymentStatus", foreign_keys=[status_id], lazy="selectin")
 
@@ -1125,6 +1126,8 @@ class FundRequest(FinanceEditMixin, db.Model):
     purpose = Column(String, nullable=True)
     personal_note = Column(String(2000), nullable=True)
     period_year = Column(String(10), nullable=True)
+    estimate_proof_reference = Column(String(500), nullable=True)
+    estimate_proof_filename = Column(String(255), nullable=True)
     withdrawal_proof_reference = Column(String(500), nullable=True)
     withdrawal_proof_filename = Column(String(255), nullable=True)
 
