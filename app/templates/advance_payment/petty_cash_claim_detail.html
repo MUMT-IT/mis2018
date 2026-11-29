@@ -121,6 +121,49 @@
             <p style="white-space: pre-line;" class="mb-2 p-3{% if claim_detail.status_code == 'REJECTED' %} rounded border text-dark bg-danger-subtle border-danger-subtle{% else %} text-muted small{% endif %}">{{ claim_detail.rejection_comment|latest_rejection_comment }}</p>
         </div>
         {% endif %}
+
+        {% if cash_return_excess > 0 %}
+        <div class="col-12 mt-3">
+          <div class="alert alert-warning mb-0">
+            {% if cash_return_excess > (claim_detail.excess_withdrawn_amount or 0) %}
+              <span class="text-danger fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
+            {% else %}
+              <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>ตรวจสอบและถอนคืนครบแล้ว</span>
+            {% endif %}
+            <div>ยอดโอนเกิน {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+            {% if claim_detail.excess_reviewed_at %}
+              <div class="small">ถอนคืน {{ "{:,.2f}".format(claim_detail.excess_withdrawn_amount or 0) }} บาท{% if claim_detail.excess_withdrawn_at %} เมื่อ {{ claim_detail.excess_withdrawn_at|thai_date }}{% endif %}</div>
+              <div class="small text-muted">ตรวจสอบโดย {{ claim_detail.excess_reviewed_by.name if claim_detail.excess_reviewed_by else '-' }} เมื่อ {{ claim_detail.excess_reviewed_at|thai_date }}</div>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if can_review_excess %}
+        <div class="d-flex justify-content-md-end mt-3">
+          <button type="button" class="btn btn-outline-danger btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#excessReviewModal">
+            <i class="bi bi-clipboard-check me-1"></i>ตรวจสอบแล้ว
+          </button>
+        </div>
+        <div class="modal fade" id="excessReviewModal" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content text-start">
+              <form method="post" action="{{ url_for('advance_payment.review_petty_cash_excess', claim_id=claim_detail.id) }}" data-ajax-validation="true">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header"><h5 class="modal-title">บันทึกผลตรวจสอบยอดโอนเกิน</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                  <label class="form-label">จำนวนเงินที่ถอนคืน</label>
+                  <input type="number" class="form-control mb-3" value="{{ cash_return_excess }}" disabled>
+                  <input type="hidden" name="excess_withdrawn_amount" value="{{ cash_return_excess }}">
+                  <label class="form-label">วันที่ถอนคืน</label>
+                  <input type="text" name="excess_withdrawn_at" class="form-control app-date-picker" placeholder="dd/mm/yyyy" required>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button><button type="submit" class="btn btn-danger">บันทึกผลตรวจสอบ</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+        {% endif %}
     
     {% if can_edit_claim %}
     <div class="d-flex gap-2 justify-content-md-end mt-3 flex-wrap">

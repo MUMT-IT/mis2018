@@ -1539,6 +1539,8 @@ def _can_edit_petty_cash_claim(user, claim, setting):
     """Use one authorization/status rule for inline and full-form edits."""
     if not _can_manage_petty_cash_claim(user, claim, setting):
         return False
+    if _money_decimal(getattr(claim, "excess_withdrawn_amount", 0)) > 0:
+        return False
     if claim.status_id not in _status_ids("petty_cash_claim", PETTY_CASH_CLAIM_EDITABLE_CODES):
         return False
     if claim.status_code == "CASH_RETURNED":
@@ -1823,6 +1825,41 @@ def _claim_has_only_category_six(claim):
     """Return true for claims that contain only the internal transfer category."""
     items = getattr(claim, "items", [])
     return bool(items) and all(int(item.category_type or 0) == 6 for item in items)
+
+
+def _category_six_excess(claim):
+    """Allocate the amount above a request to its category-six returns in ID order."""
+    if (not _claim_has_only_category_six(claim) or not claim.fund_request_id
+            or claim.status_code in {"DRAFT", "REJECTED", "CLAIM_CANCELLED"}):
+        return Decimal("0.00")
+    fund_request = claim.fund_request
+    if not fund_request or fund_request.form_type != FUND_REQUEST_FORM_PETTY_CASH:
+        return Decimal("0.00")
+    claims = db.session.query(PettyCashClaimDetail).filter_by(fund_request_id=fund_request.id).all()
+    ordinary_total = Decimal("0.00")
+    cash_returns = []
+    for linked in claims:
+        if linked.status_code in {"DRAFT", "REJECTED", "CLAIM_CANCELLED"}:
+            continue
+        ordinary_total += sum(
+            (_money_decimal(item.amount) for item in linked.items if int(item.category_type or 0) != 6),
+            Decimal("0.00"),
+        )
+        if _claim_has_only_category_six(linked):
+            cash_returns.append(linked)
+    ordinary_total += sum(
+        (_money_decimal(parcel.amount_spent) for parcel in fund_request.parcel_returns
+         if parcel.status_code not in {"DRAFT", "REJECTED"}),
+        Decimal("0.00"),
+    )
+    available = max(_money_decimal(fund_request.amount) - ordinary_total, Decimal("0.00"))
+    for linked in sorted(cash_returns, key=lambda row: row.id):
+        returned = sum((_money_decimal(item.amount) for item in linked.items), Decimal("0.00"))
+        excess = max(returned - available, Decimal("0.00"))
+        if linked.id == claim.id:
+            return excess
+        available = max(available - returned, Decimal("0.00"))
+    return Decimal("0.00")
 
 
 def _petty_cash_category_groups_are_mixed(category_types):
@@ -2199,6 +2236,9 @@ def _calculate_petty_cash_balance_summary(setting, *, user_id=None):
             # cat_6 is money returned directly to the unit on submission.
             if is_transferred or int(item.category_type or 0) == 6:
                 total_claim_incomes += _money_decimal(item.amount)
+
+        if claim.excess_withdrawn_at and convert_to_fiscal_year(claim.excess_withdrawn_at) == current_fiscal_year:
+            total_claim_incomes -= _money_decimal(claim.excess_withdrawn_amount)
 
     running_balance = initial_budget - total_fund_expenses + total_claim_incomes
     remaining_budget = max(Decimal("0.00"), running_balance)
@@ -3763,6 +3803,11 @@ def _petty_cash_dashboard_amounts():
         PettyCashClaimDetail.settled_at.isnot(None),
     )
     total_cash_return_amount = sum_claims(settled_cash_return_claim_ids)
+    total_excess_withdrawn_amount = _money_decimal(
+        db.session.query(func.sum(PettyCashClaimDetail.excess_withdrawn_amount))
+        .filter(PettyCashClaimDetail.id.in_(settled_cash_return_claim_ids))
+        .scalar()
+    )
 
     return {
         "initial_budget_amount": initial_budget_amount,
@@ -3776,6 +3821,7 @@ def _petty_cash_dashboard_amounts():
             + total_closing_document_amount
             - total_received_from_closing_amount
             + total_cash_return_amount
+            - total_excess_withdrawn_amount
         ),
     }
 
@@ -11744,6 +11790,7 @@ def staff_fund_request_history():
             or f"PC-{claim.id}"
         )
         claim.has_rejected_followup = claim.status_id == _status_id_for_record(claim, "REJECTED")
+        claim.cash_return_excess = _category_six_excess(claim) if _claim_has_only_category_six(claim) else Decimal("0.00")
 
     # Include parcel-return records belonging to the same fund requests as the
     # petty-cash claim history shown on this page.
@@ -11788,6 +11835,11 @@ def staff_fund_request_history():
     for fund_request in fund_requests:
         fund_request.has_rejected_followup = (
             fund_request.id in rejected_followup_fund_request_ids
+        )
+        fund_request.has_abnormal_cash_return = any(
+            claim.fund_request_id == fund_request.id
+            and claim.cash_return_excess > _money_decimal(claim.excess_withdrawn_amount)
+            for claim in claim_history
         )
 
     fund_request_total_info = {
@@ -13357,6 +13409,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
             claim.items_description_summary = ", ".join(
                 item.description for item in claim.items if (item.description or "").strip()
             ) or "-"
+            claim.cash_return_excess = _category_six_excess(claim) if _claim_has_only_category_six(claim) else Decimal("0.00")
 
         parcel_return_history = (
             db.session.query(ParcelReturnDetail)
@@ -13764,6 +13817,15 @@ def petty_cash_claim_detail(claim_id):
             setting,
         )
 
+    cash_return_excess = _category_six_excess(claim_detail)
+    can_review_excess = bool(
+        _selected_system() == PETTY_CASH_SYSTEM
+        and setting
+        and _is_petty_cash_custodian(current_user, setting)
+        and cash_return_excess > 0
+        and _money_decimal(claim_detail.excess_withdrawn_amount) == 0
+    )
+
     can_download_claim_pdf = bool(
         _selected_system() == PETTY_CASH_SYSTEM
         and _can_download_petty_cash_claim_pdf(current_user, claim_detail, setting)
@@ -13774,6 +13836,8 @@ def petty_cash_claim_detail(claim_id):
         claim_detail=claim_detail,
         borrowing_ticket=borrowing_ticket,
         can_manage_claim=can_manage_claim,
+        cash_return_excess=cash_return_excess,
+        can_review_excess=can_review_excess,
         can_download_claim_pdf=can_download_claim_pdf,
         can_edit_claim=(
             _selected_system() == PETTY_CASH_SYSTEM
@@ -13784,6 +13848,44 @@ def petty_cash_claim_detail(claim_id):
     )
 
 # 1. เปลี่ยนสถานะเป็น "กำลังตรวจสอบ"
+@bp.route("/petty-claims/<int:claim_id>/excess-review", methods=["POST"])
+@module_system_required(PETTY_CASH_SYSTEM)
+def review_petty_cash_excess(claim_id):
+    claim = db.session.query(PettyCashClaimDetail).filter_by(id=claim_id).with_for_update().first()
+    if claim is None:
+        abort(404)
+    setting = db.session.get(PettyCashSetting, claim.petty_cash_setting_id)
+    if not setting or not _is_petty_cash_custodian(current_user, setting) or not _can_access_petty_cash_setting(current_user, setting):
+        abort(403)
+    excess = _category_six_excess(claim)
+    if excess <= 0 or _money_decimal(claim.excess_withdrawn_amount) > 0:
+        return _validation_error_response("รายการนี้ไม่มียอดเงินโอนเกินให้ตรวจสอบ")
+    try:
+        amount_text = (request.form.get("excess_withdrawn_amount") or "0").strip()
+        withdrawn = Decimal(amount_text)
+    except (InvalidOperation, ValueError):
+        return _validation_error_response("กรุณาระบุจำนวนเงินที่ถอนเป็นตัวเลข")
+    if (not withdrawn.is_finite() or withdrawn <= 0 or withdrawn != excess
+            or withdrawn.as_tuple().exponent < -2):
+        return _validation_error_response("กรุณาบันทึกยอดถอนคืนเต็มจำนวนของยอดโอนเกิน")
+    withdrawn_at_raw = (request.form.get("excess_withdrawn_at") or "").strip()
+    if not withdrawn_at_raw:
+        return _validation_error_response("กรุณาระบุวันที่ถอนเงิน")
+    try:
+        withdrawn_at = parse_date(withdrawn_at_raw) if withdrawn_at_raw else None
+    except ValueError:
+        return _validation_error_response("วันที่ถอนเงินไม่ถูกต้อง")
+    if withdrawn_at and withdrawn_at > datetime.now(ZoneInfo("Asia/Bangkok")).date():
+        return _validation_error_response("วันที่ถอนเงินต้องไม่อยู่ในอนาคต")
+    claim.excess_reviewed_at = datetime.now()
+    claim.excess_reviewed_by_id = current_user.id
+    claim.excess_withdrawn_amount = withdrawn
+    claim.excess_withdrawn_at = withdrawn_at
+    db.session.commit()
+    flash("บันทึกผลการตรวจสอบยอดเงินโอนเกินแล้ว", "success")
+    return redirect(url_for("advance_payment.petty_cash_claim_detail", claim_id=claim_id))
+
+
 @bp.route("/finance/petty-claims/<int:claim_id>/checking", methods=["POST"])
 @module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
 def mark_petty_claim_checking(claim_id):
@@ -14228,6 +14330,19 @@ def _build_petty_cash_ledger(staff, *, selected_month_start=None, balance_only=F
                     is_fund_request=False,
                     sort_order=0,
                 )
+        if _claim_has_only_category_six(claim) and claim.excess_withdrawn_at and _money_decimal(claim.excess_withdrawn_amount) > 0:
+            _append_ledger_row(
+                receipt_date=claim.excess_withdrawn_at,
+                created_at=claim.excess_reviewed_at or claim.created_at,
+                description=f"ถอนคืนยอดโอนเกิน ({claim.fund_request.ticket_number if claim.fund_request else '-'})",
+                doc_number=claim.claim_number or "-",
+                bank_expense=_money_decimal(claim.excess_withdrawn_amount),
+                cat_11=_money_decimal(claim.excess_withdrawn_amount),
+                custom_category="ถอนคืนยอดโอนเกิน",
+                submitted_date=None,
+                is_fund_request=False,
+                sort_order=1,
+            )
 
     # 3. ดึงข้อมูล Claim ที่คณะคืน
     transferred_claims = []

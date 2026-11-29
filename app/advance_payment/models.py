@@ -1284,6 +1284,10 @@ class PettyCashClaimDetail(ClosingDocumentRecordMixin, db.Model):
     note = Column(String(2000), nullable=True)
     transferred_at = Column(Date, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.now, server_default=func.now())
+    excess_reviewed_at = Column(DateTime, nullable=True)
+    excess_reviewed_by_id = Column(Integer, ForeignKey("staff_account.id"), nullable=True)
+    excess_withdrawn_amount = Column(Numeric(12, 2, asdecimal=True), nullable=False, default=MONEY_DEFAULT, server_default=text("0"))
+    excess_withdrawn_at = Column(Date, nullable=True)
     reference_number = Column(String(255), nullable=True)
     reference_date = Column(String, nullable=True)
     product_code_id = Column(String(12), ForeignKey("product_codes.id"), nullable=True)
@@ -1297,6 +1301,7 @@ class PettyCashClaimDetail(ClosingDocumentRecordMixin, db.Model):
         StaffAccount,
         foreign_keys=[user_id],
     )
+    excess_reviewed_by = relationship(StaffAccount, foreign_keys=[excess_reviewed_by_id])
     petty_cash_setting = relationship(
         "PettyCashSetting",
         foreign_keys=[petty_cash_setting_id],

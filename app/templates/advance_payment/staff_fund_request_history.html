@@ -153,6 +153,7 @@
                 <div class="d-inline-flex flex-column align-items-center gap-1">
                   <span class="badge {{ status_badge_class(request.status_code) }} fw-bold px-3 py-2">{{ request.status }}</span>
                   {% if request.has_rejected_followup %}<span class="text-danger small fw-semibold rejected-followup-message">มีรายการรอการแก้ไข</span>{% endif %}
+                  {% if request.has_abnormal_cash_return %}<span class="text-danger small fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>{% endif %}
                 </div>
                 {# Legacy per-form status rendering removed: the catalog-backed badge above is the single source of truth.
                   {% if request.status_code == 'PENDING' %}
@@ -373,6 +374,11 @@
                     <span class="badge {{ status_badge_class(claim.status_code) }}">{{ claim.status }}</span>
                     {% if claim.has_rejected_followup %}
                       <span class="text-danger small fw-semibold rejected-followup-message">มีรายการรอการแก้ไข</span>
+                    {% endif %}
+                    {% if claim.cash_return_excess > (claim.excess_withdrawn_amount or 0) %}
+                      <span class="text-danger small fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
+                    {% elif claim.cash_return_excess > 0 %}
+                      <span class="text-success small fw-semibold">ตรวจสอบและถอนคืนครบแล้ว</span>
                     {% endif %}
                   </div>
                 </td>
