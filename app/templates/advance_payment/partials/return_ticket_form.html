@@ -576,6 +576,26 @@
       form?.querySelector('.circular-type-invalid-feedback')?.classList.add('d-none');
     });
 
+    function confirmOverLimitReceipts(form) {
+      const overLimitRows = Array.from(form.querySelectorAll('input[name="amount[]"]'))
+        .map((input, index) => ({
+          number: index + 1,
+          amount: parseFloat(input.value.replace(/,/g, '')),
+        }))
+        .filter(item => item.amount > 100000);
+      if (!overLimitRows.length) return false;
+
+      const numbers = overLimitRows.map(item => item.number).join(', ');
+      window.openAppPopup({
+        title: 'ยืนยันการบันทึกข้อมูล',
+        message: `รายการที่ ${numbers} มียอดเงินต่อใบเสร็จเกิน 100,000 บาท ยืนยันการบันทึกข้อมูลหรือไม่?`,
+        targetFormId: form.id,
+        confirmText: 'ยืนยันการบันทึก',
+        confirmClass: 'btn-warning',
+      });
+      return true;
+    }
+
     async function submitFormWithAction(ticketId, type) {
       const form = document.getElementById(`returnForm_${ticketId}`);
       document.getElementById(`action_${ticketId}`).value = type;
@@ -607,6 +627,7 @@
         form.querySelectorAll(".item-amount-input").forEach(input => {
           input.value = input.value.replace(/,/g, "");
         });
+        if (confirmOverLimitReceipts(form)) return;
         form.requestSubmit();
         return;
       }
@@ -712,6 +733,7 @@
         form.querySelectorAll(".item-amount-input, .parcel-amount-input, .circular-amount-input, .cash-return-amount-input").forEach(input => {
           input.value = input.value.replace(/,/g, "");
         });
+        if (confirmOverLimitReceipts(form)) return;
         form.requestSubmit();
       } else {
         const firstInvalidField = form.querySelector('.is-invalid, :invalid');

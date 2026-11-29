@@ -4388,7 +4388,9 @@ def _calculate_return_form_group_totals(
     excluded_statuses = {"DRAFT", "REJECTED"}
 
     return_query = db.session.query(ReturnDetail).filter(
-        ReturnDetail.status_id.notin_(_status_ids("return_detail", excluded_statuses)),
+        ReturnDetail.status_id.notin_(
+            _status_ids("return_detail", excluded_statuses | {RETURN_DETAIL_BOUNCED_CODE})
+        ),
         or_(
             ReturnDetail.ticket_id.in_(ticket_ids),
             ReturnDetail.id.in_(
@@ -8442,7 +8444,7 @@ def submit_return_details():
 
     if not is_draft and old_receipt_count > 0:
         flash(
-            f"พบ {old_receipt_count} รายการที่มีใบเสร็จเกิน 10 วัน กรุณาเตรียมเอกสารเพิ่มเติมประกอบการยื่น แต่ยังสามารถส่งได้",
+            f"พบ {old_receipt_count} รายการที่มีใบเสร็จเกิน 10 วัน กรุณาเตรียมเอกสารขออนุมัติเบิกจ่ายล่าช้า",
             "warning",
         )
 
