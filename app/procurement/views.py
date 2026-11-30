@@ -619,6 +619,26 @@ def procurement_planning_landing():
         }
         for index in range(len(status_order))
     ]
+    milestone_fields = (
+        ('principle_approval_date', 'tor_completed_date'),
+        ('tor_completed_date', 'quotation_submission_date'),
+        ('quotation_submission_date', 'contract_signed_date'),
+        ('contract_signed_date', 'inspection_date'),
+    )
+    stage_duration_summary = []
+    for start_field, end_field in milestone_fields:
+        durations = []
+        for plan in plans:
+            start_date = getattr(plan, start_field)
+            end_date = getattr(plan, end_field)
+            if start_date and end_date and end_date >= start_date:
+                durations.append((end_date - start_date).days)
+        stage_duration_summary.append({
+            'start_field': start_field,
+            'end_field': end_field,
+            'average_days': (sum(durations) / len(durations)) if durations else None,
+            'plan_count': len(durations),
+        })
     funding_summary = {}
     for plan in plans:
         label = plan.funding_source_label
@@ -643,6 +663,7 @@ def procurement_planning_landing():
         status_summary=status_summary,
         progress_stages=progress_stages,
         progress_flows=progress_flows,
+        stage_duration_summary=stage_duration_summary,
         funding_summary=sorted(funding_summary.values(), key=lambda item: item['amount'], reverse=True),
     )
 
