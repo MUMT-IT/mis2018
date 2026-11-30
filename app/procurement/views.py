@@ -687,12 +687,12 @@ def procurement_planning_landing():
         })
     stage_duration_boxplots = []
     for stage_index, stage in enumerate(duration_stages):
-        distributions = []
-        for category_index, category in enumerate(stage_duration_series):
-            durations = sorted(category['stage_values'][stage_index])
-            if not durations:
-                continue
-
+        durations = sorted(
+            value
+            for category in stage_duration_series
+            for value in category['stage_values'][stage_index]
+        )
+        if durations:
             def percentile(sorted_values, fraction):
                 if len(sorted_values) == 1:
                     return float(sorted_values[0])
@@ -702,9 +702,7 @@ def procurement_planning_landing():
                 weight = position - lower
                 return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
 
-            distributions.append({
-                'category_index': category_index,
-                'category_label': category['label'],
+            distributions = [{
                 'count': len(durations),
                 'minimum': durations[0],
                 'q1': percentile(durations, 0.25),
@@ -712,7 +710,9 @@ def procurement_planning_landing():
                 'q3': percentile(durations, 0.75),
                 'maximum': durations[-1],
                 'values': ', '.join(str(value) for value in durations),
-            })
+            }]
+        else:
+            distributions = []
         stage_duration_boxplots.append({
             'label': stage['label'],
             'distributions': distributions,
