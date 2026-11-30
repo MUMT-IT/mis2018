@@ -9207,7 +9207,7 @@ def interest_tracker():
 
 
 def _get_interest_tracker_data():
-    today = datetime.now().date()
+    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
     current_year_be = today.year + 543
     previous_year_be = current_year_be - 1
 
@@ -9227,10 +9227,15 @@ def _get_interest_tracker_data():
         for period_key in interest_period_keys
     }
     current_interest_period = period_labels[interest_period_keys[-1]]
+    # June belongs to that year's fiscal year; December belongs to the next.
+    period_fiscal_years = {
+        period_key: int(period_key.split("/")[1]) - 543 + int(period_key.startswith("12/"))
+        for period_key in interest_period_keys
+    }
 
     active_settings = db.session.query(PettyCashSetting).filter(
-        PettyCashSetting.valid == True,
-        PettyCashSetting.fiscal_year == _current_petty_cash_fiscal_year(),
+        PettyCashSetting.valid.is_(True),
+        PettyCashSetting.fiscal_year.in_(set(period_fiscal_years.values())),
     ).all()
     for setting in active_settings:
         _attach_petty_cash_setting_people(setting)
@@ -9272,6 +9277,8 @@ def _get_interest_tracker_data():
         requests_for_org = submitted_requests_by_org.get(setting.org_id, {})
 
         for period_key in interest_period_keys:
+            if setting.fiscal_year != period_fiscal_years[period_key]:
+                continue
             submitted_request = requests_for_org.get(period_key)
             is_submitted = submitted_request is not None
             pending_interest_departments.append({
