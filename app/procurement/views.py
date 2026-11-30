@@ -649,15 +649,18 @@ def procurement_planning_landing():
         }
         for index in range(len(status_order))
     ]
+    fiscal_year_start = date(selected_fiscal_year - 543 - 1, 10, 1)
     milestone_fields = (
+        (None, 'principle_approval_date'),
         ('principle_approval_date', 'tor_completed_date'),
         ('tor_completed_date', 'quotation_submission_date'),
         ('quotation_submission_date', 'contract_signed_date'),
         ('contract_signed_date', 'inspection_date'),
     )
     duration_stages = [
-        {'key': '{}_to_{}'.format(start_field, end_field), 'label': label}
+        {'key': '{}_to_{}'.format(start_field or 'fiscal_year_start', end_field), 'label': label}
         for (start_field, end_field), label in zip(milestone_fields, (
+            u'1 ต.ค. → อนุมัติหลักการ',
             u'อนุมัติหลักการ → จัดทำ TOR',
             u'จัดทำ TOR → ยื่นเสนอราคา',
             u'ยื่นเสนอราคา → ลงนามสัญญา',
@@ -672,7 +675,7 @@ def procurement_planning_landing():
             'durations': [[] for _ in milestone_fields],
         })
         for index, (start_field, end_field) in enumerate(milestone_fields):
-            start_date = getattr(plan, start_field)
+            start_date = fiscal_year_start if start_field is None else getattr(plan, start_field)
             end_date = getattr(plan, end_field)
             if start_date and end_date and end_date >= start_date:
                 category['durations'][index].append((end_date - start_date).days)
@@ -680,13 +683,39 @@ def procurement_planning_landing():
     for category in sorted(duration_categories.values(), key=lambda item: item['label']):
         stage_duration_series.append({
             'label': category['label'],
-            'stage_values': [
-                {
-                    'average_days': sum(durations) / len(durations) if durations else None,
-                    'plan_count': len(durations),
-                }
-                for durations in category['durations']
-            ],
+            'stage_values': category['durations'],
+        })
+    stage_duration_boxplots = []
+    for stage_index, stage in enumerate(duration_stages):
+        distributions = []
+        for category_index, category in enumerate(stage_duration_series):
+            durations = sorted(category['stage_values'][stage_index])
+            if not durations:
+                continue
+
+            def percentile(sorted_values, fraction):
+                if len(sorted_values) == 1:
+                    return float(sorted_values[0])
+                position = (len(sorted_values) - 1) * fraction
+                lower = int(position)
+                upper = min(lower + 1, len(sorted_values) - 1)
+                weight = position - lower
+                return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
+
+            distributions.append({
+                'category_index': category_index,
+                'category_label': category['label'],
+                'count': len(durations),
+                'minimum': durations[0],
+                'q1': percentile(durations, 0.25),
+                'median': percentile(durations, 0.5),
+                'q3': percentile(durations, 0.75),
+                'maximum': durations[-1],
+                'values': ', '.join(str(value) for value in durations),
+            })
+        stage_duration_boxplots.append({
+            'label': stage['label'],
+            'distributions': distributions,
         })
     funding_summary = {}
     for plan in plans:
@@ -717,6 +746,7 @@ def procurement_planning_landing():
         progress_flows=progress_flows,
         duration_stages=duration_stages,
         stage_duration_series=stage_duration_series,
+        stage_duration_boxplots=stage_duration_boxplots,
         funding_summary=sorted(funding_summary.values(), key=lambda item: item['amount'], reverse=True),
     )
 
