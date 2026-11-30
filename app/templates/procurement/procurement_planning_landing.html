@@ -112,7 +112,14 @@
         }
 
         .stage-duration-chart {
-            min-height: 300px;
+            overflow-x: auto;
+            width: 100%;
+        }
+
+        .stage-duration-chart svg {
+            display: block;
+            height: auto;
+            min-width: 850px;
             width: 100%;
         }
 
@@ -175,9 +182,51 @@
                     </div>
 
                     <div class="box mt-5">
-                        <h3 class="title is-5">ระยะเวลาเฉลี่ยในแต่ละขั้นตอน</h3>
-                        <p class="is-size-7 has-text-grey mb-4">คำนวณจากจำนวนวันระหว่างวันที่ของขั้นตอนที่ต่อเนื่องกัน เฉพาะแผนที่มีวันที่ครบทั้งสองขั้นตอน</p>
-                        <div id="stage-duration-chart" class="stage-duration-chart" role="img" aria-label="กราฟเปรียบเทียบระยะเวลาเฉลี่ยในแต่ละขั้นตอน แยกตามแหล่งงบประมาณ"></div>
+                        <h3 class="title is-5">การกระจายจำนวนวันในแต่ละขั้นตอน</h3>
+                        <p class="is-size-7 has-text-grey mb-4">กล่องแสดงช่วงเปอร์เซ็นไทล์ที่ 25–75 เส้นกลางคือค่ามัธยฐาน และปลายเส้นคือค่าต่ำสุด–สูงสุด แยกตามแหล่งงบประมาณ</p>
+                        <div class="stage-duration-chart" role="img" aria-label="แผนภาพกล่องแสดงการกระจายจำนวนวันในแต่ละขั้นตอน แยกตามแหล่งงบประมาณ">
+                            <svg viewBox="0 0 1200 {{ 150 + (duration_stages|length * 105) }}" xmlns="http://www.w3.org/2000/svg">
+                                {% set plot_left = 300 %}
+                                {% set plot_right = 1150 %}
+                                {% set max_days = namespace(value=0) %}
+                                {% for stage in stage_duration_boxplots %}
+                                    {% for distribution in stage.distributions %}
+                                        {% if distribution.maximum > max_days.value %}{% set max_days.value = distribution.maximum %}{% endif %}
+                                    {% endfor %}
+                                {% endfor %}
+                                {% set axis_max = ((max_days.value / 10)|round(0, 'ceil')|int * 10) if max_days.value else 10 %}
+                                {% for tick in range(0, 6) %}
+                                    {% set tick_x = plot_left + (plot_right - plot_left) * tick / 5 %}
+                                    <line class="procurement-progress-grid" x1="{{ tick_x }}" y1="35" x2="{{ tick_x }}" y2="{{ 75 + duration_stages|length * 105 }}" />
+                                    <text class="procurement-progress-axis-label" x="{{ tick_x }}" y="25" text-anchor="middle">{{ (axis_max * tick / 5)|round|int }} วัน</text>
+                                {% endfor %}
+                                {% for stage in stage_duration_boxplots %}
+                                    {% set stage_y = 65 + loop.index0 * 105 %}
+                                    <text class="procurement-progress-label" x="15" y="{{ stage_y + 5 }}">{{ stage.label }}</text>
+                                    {% if stage.distributions %}
+                                        {% for distribution in stage.distributions %}
+                                            {% set y = stage_y + (loop.index0 - (stage.distributions|length - 1) / 2) * 20 %}
+                                            {% set min_x = plot_left + distribution.minimum / axis_max * (plot_right - plot_left) %}
+                                            {% set q1_x = plot_left + distribution.q1 / axis_max * (plot_right - plot_left) %}
+                                            {% set median_x = plot_left + distribution.median / axis_max * (plot_right - plot_left) %}
+                                            {% set q3_x = plot_left + distribution.q3 / axis_max * (plot_right - plot_left) %}
+                                            {% set max_x = plot_left + distribution.maximum / axis_max * (plot_right - plot_left) %}
+                                            <g fill="none" stroke-width="2" stroke="{{ ['#122754', '#3273dc', '#23a88c', '#f2b134', '#9656a6', '#e76f51'][distribution.category_index % 6] }}">
+                                                <line x1="{{ min_x }}" y1="{{ y }}" x2="{{ max_x }}" y2="{{ y }}" />
+                                                <line x1="{{ min_x }}" y1="{{ y - 6 }}" x2="{{ min_x }}" y2="{{ y + 6 }}" />
+                                                <line x1="{{ max_x }}" y1="{{ y - 6 }}" x2="{{ max_x }}" y2="{{ y + 6 }}" />
+                                                <rect x="{{ q1_x }}" y="{{ y - 7 }}" width="{{ q3_x - q1_x if q3_x > q1_x else 1 }}" height="14" fill-opacity=".22" />
+                                                <line x1="{{ median_x }}" y1="{{ y - 7 }}" x2="{{ median_x }}" y2="{{ y + 7 }}" stroke-width="3" />
+                                            </g>
+                                            <title>{{ distribution.category_label }} — n={{ distribution.count }}, min={{ distribution.minimum }}, Q1={{ "%.1f"|format(distribution.q1) }}, median={{ "%.1f"|format(distribution.median) }}, Q3={{ "%.1f"|format(distribution.q3) }}, max={{ distribution.maximum }}; days: {{ distribution.values }}</title>
+                                            <text class="procurement-progress-axis-label" x="{{ plot_left }}" y="{{ y + 4 }}" text-anchor="end" dx="-8" fill="{{ ['#122754', '#3273dc', '#23a88c', '#f2b134', '#9656a6', '#e76f51'][distribution.category_index % 6] }}">{{ distribution.category_label }} (n={{ distribution.count }})</text>
+                                        {% endfor %}
+                                    {% else %}
+                                        <text class="procurement-progress-axis-label" x="{{ plot_left }}" y="{{ stage_y + 4 }}">ไม่มีข้อมูลวันที่ครบ</text>
+                                    {% endif %}
+                                {% endfor %}
+                            </svg>
+                        </div>
                     </div>
 
                     <div class="columns is-variable is-5 mt-2">
@@ -284,37 +333,6 @@
                     planCountResizeTimer = setTimeout(drawPlanCountChart, 150);
                 });
 
-                const durationData = new google.visualization.DataTable();
-                durationData.addColumn('string', 'ขั้นตอน');
-                {% for category in stage_duration_series %}
-                    durationData.addColumn('number', {{ category.label | tojson }});
-                    durationData.addColumn({ type: 'string', role: 'tooltip' });
-                {% endfor %}
-                durationData.addRows([
-                    {% for stage in duration_stages %}
-                        [{{ stage.label | tojson }}, {% for category in stage_duration_series %}{% set point = category.stage_values[loop.index0] %}{{ point.average_days | float | tojson if point.average_days is not none else 'null' }}, {% if point.average_days is not none %}{{ (category.label ~ ': เฉลี่ย ' ~ ("%.1f"|format(point.average_days)) ~ ' วัน จาก ' ~ point.plan_count ~ ' แผน') | tojson }}{% else %}{{ (category.label ~ ': ไม่มีข้อมูลวันที่ครบ') | tojson }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}]{% if not loop.last %},{% endif %}
-                    {% endfor %}
-                ]);
-                const durationChart = new google.visualization.ColumnChart(document.getElementById('stage-duration-chart'));
-                function drawDurationChart() {
-                    durationChart.draw(durationData, {
-                        chartArea: { left: 60, top: 20, width: '88%', height: '70%' },
-                        legend: { position: 'bottom', textStyle: { fontSize: 11 } },
-                        isStacked: false,
-                        colors: ['#122754', '#3273dc', '#23a88c', '#f2b134', '#9656a6', '#e76f51'],
-                        vAxis: { title: 'วัน', minValue: 0, viewWindow: { min: 0 }, format: '0' },
-                        hAxis: { textStyle: { fontSize: 12 } },
-                        annotations: { alwaysOutside: true, textStyle: { color: '#122754', bold: true } },
-                        tooltip: { isHtml: false },
-                        fontName: 'sans-serif'
-                    });
-                }
-                drawDurationChart();
-                let durationResizeTimer;
-                window.addEventListener('resize', function () {
-                    clearTimeout(durationResizeTimer);
-                    durationResizeTimer = setTimeout(drawDurationChart, 150);
-                });
             });
         </script>
     {% endif %}
