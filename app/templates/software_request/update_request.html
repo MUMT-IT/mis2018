@@ -118,7 +118,16 @@
                                 <div class="field">
                                     <div class="control">
                                         {% if detail.status not in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ'] %}
-                                            {{ form.created_by(class='js-example-basic-single') }}
+                                            <select id="created_by" name="created_by" class="js-example-basic-single" required>
+                                                <option value="">
+                                                    กรุณาเลือกผู้ส่งคำขอ
+                                                </option>
+                                                {% if detail.created_by and not detail.created_by.is_retired %}
+                                                    <option value="{{ detail.created_by.id }}" selected>
+                                                        {{ detail.created_by.fullname }}
+                                                    </option>
+                                                {% endif %}
+                                            </select>
                                         {% else %}
                                             {{ detail.created_by.fullname }}
                                         {% endif %}
@@ -812,8 +821,41 @@
         }
 
         $(document).ready(function () {
+            const requesterUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
+            const requesterListPromise = $.getJSON(requesterUrl);
+
             $('.js-example-basic-single').select2({
-                placeholder: 'กรุณาเลือกผู้ส่งคำขอ'
+                placeholder: 'กรุณาเลือกผู้ส่งคำขอ',
+                ajax: {
+                    url: requesterUrl,
+                    dataType: 'json',
+                    transport: function (params, success, failure) {
+                        var aborted = false;
+                        requesterListPromise.done(function (staff) {
+                            if (!aborted) success(staff);
+                        }).fail(function (error) {
+                            if (!aborted) failure(error);
+                        });
+                        return {abort: function () { aborted = true; }};
+                    },
+                    processResults: function (staff, params) {
+                        var term = (params.term || '').toLocaleLowerCase();
+                        return {
+                            results: staff
+                                .filter(function (person) {
+                                    var name = (person.fullname || '').toLocaleLowerCase();
+                                    return person.account_id && (name.indexOf(term) !== -1);
+                                })
+                                .map(function (person) {
+                                    return {
+                                        id: person.account_id,
+                                        text: person.fullname
+                                    };
+                                })
+                        };
+                    },
+                    cache: true
+                }
             })
             $('.js-example-basic-multiple').select2({
                 width: '100%',
