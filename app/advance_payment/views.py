@@ -1394,8 +1394,10 @@ def _can_view_petty_cash_claim(user, claim, setting):
 
 
 def _can_download_petty_cash_claim_pdf(user, claim, setting):
-    """Allow authorized users to export a non-cash claim after it is created."""
+    """Allow authorized users to export a non-cash claim before approval."""
     if not user or not claim or not setting or not getattr(setting, "id", None):
+        return False
+    if getattr(claim, "approved_at", None) is not None:
         return False
     if getattr(claim, "petty_cash_setting_id", None) != setting.id:
         return False
@@ -4747,11 +4749,12 @@ def _return_detail_is_cash(return_detail):
 
 
 def can_download_return_detail(return_detail, role=None):
-    """Allow a non-cash return PDF after creation in the advance-payment system."""
+    """Allow a non-cash return PDF before approval in the advance-payment system."""
     role = _current_module_role() if role is None else role
     return bool(
         return_detail
         and role != FINANCE_SYSTEM
+        and return_detail.approved_at is None
         and not _return_detail_is_cash(return_detail)
     )
 
@@ -12276,13 +12279,11 @@ def export_ticket_return_pdf(return_id):
     return_detail = db.session.query(ReturnDetail).get(return_id)
     if not return_detail:
         abort(404)
+    if return_detail.approved_at is not None:
+        abort(403)
     if _selected_system() == FINANCE_SYSTEM and return_detail.status_id == _status_id_for_record(return_detail, "DRAFT"):
         abort(404)
-    if _selected_system() == FINANCE_SYSTEM:
-        can_download = bool(return_detail.approved_at)
-    else:
-        can_download = can_download_return_detail(return_detail)
-    if not can_download:
+    if not can_download_return_detail(return_detail):
         abort(403)
 
     borrowing_ticket = db.session.query(BorrowingTicket).get(return_detail.ticket_id)
