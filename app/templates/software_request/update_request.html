@@ -65,6 +65,7 @@
             .software-detail-card .select2-container { max-width: none; width: 100% !important; }
             .software-detail-card .field-body .field.is-grouped { align-items: flex-start; }
         }
+        #created_by + .select2-container { width: 50% !important; }
     </style>
 {% endblock %}
 {% include "nav.html" %}
@@ -132,7 +133,7 @@
                                             {{ detail.created_by.fullname }}
                                         {% endif %}
                                         {% if detail.created_by %}
-                                            ({{ detail.created_by.personal_info.org }})
+                                            <span id="requester-org">({{ detail.created_by.personal_info.org }})</span>
                                         {% endif %}
                                     </div>
                                 </div>
@@ -849,14 +850,19 @@
                                 .map(function (person) {
                                     return {
                                         id: person.account_id,
-                                        text: person.fullname
+                                        text: person.fullname,
+                                        org: person.org
                                     };
                                 })
                         };
                     },
                     cache: true
                 }
-            })
+            });
+            $('#created_by').on('select2:select', function (event) {
+                var org = event.params.data.org || '';
+                $('#requester-org').text(org ? '(' + org + ')' : '');
+            });
             $('.js-example-basic-multiple').select2({
                 width: '100%',
                 placeholder: 'กรุณาเลือกผู้รับผิดชอบ'
