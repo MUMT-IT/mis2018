@@ -1528,17 +1528,20 @@ def update_request(detail_id):
         file_url = None
     appointment_date = form.appointment_date.data.astimezone(localtz) if form.appointment_date.data else None
     if form.validate_on_submit():
-        form.populate_obj(detail)
-        if not form.created_by.data or not detail.created_by:
+        created_by_id = request.form.get('created_by', type=int)
+        created_by = StaffAccount.query.get(created_by_id) if created_by_id else None
+        if detail.status not in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ'] and not created_by:
             flash('กรุณาเลือกผู้ส่งคำขอ', 'danger')
             return render_template('software_request/update_request.html', form=form, tab=tab, detail=detail,
                                    file_url=file_url, appointment_date=appointment_date)
+        form.populate_obj(detail)
         if 'staffs' not in request.form:
             detail.staffs = old_staffs
         detail.updated_date = arrow.now('Asia/Bangkok').datetime
         detail.approver_id = current_user.id
         detail.appointment_date = arrow.get(form.appointment_date.data, 'Asia/Bangkok').datetime if form.appointment_date.data else None
         detail.status = form.status.data if form.status.data else status
+        detail.created_by = created_by if created_by else None
         if form.status.data in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ']:
             if detail.timelines:
                 for timeline in detail.timelines:
@@ -1558,7 +1561,6 @@ def update_request(detail_id):
         scheme = 'http' if current_app.debug else 'https'
         link = url_for("software_request.view_request", detail_id=detail_id, _external=True, _scheme=scheme)
 
-        # Consolidate notifications so submit does not block on multiple synchronous mail sends.
         message_sections = []
         if old_created_by != detail.created_by:
             message_sections.append(
@@ -1588,9 +1590,12 @@ def update_request(detail_id):
             message += f'''ขอบคุณค่ะ\n'''
             message += f'''ระบบขอรับบริการพัฒนา Software\n'''
             message += f'''คณะเทคนิคการแพทย์'''
-            send_mail([detail.created_by.email + '@mahidol.ac.th'], title, message)
 
-        # PRG avoids re-running the heavy page setup on POST and prevents duplicate submits on refresh.
+            if not current_app.debug:
+                send_mail([detail.created_by.email + '@mahidol.ac.th'], title, message)
+            else:
+                print('message', message, 'email', detail.created_by.email)
+
         if form.status.data:
             flash('อัพเดตสถานะสำเร็จ', 'success')
         else:
