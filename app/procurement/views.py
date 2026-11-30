@@ -590,6 +590,36 @@ def procurement_planning_landing():
         ('contract_signed', u'ลงนามสัญญาแล้ว'),
         ('completed', u'ตรวจรับแล้ว'),
     )
+    plan_count_stages = [
+        {'key': 'planned', 'label': u'แผนทั้งหมด', 'date_field': None},
+        {'key': 'principle_approved', 'label': u'อนุมัติหลักการแล้ว', 'date_field': 'principle_approval_date'},
+        {'key': 'tor_completed', 'label': u'จัดทำ TOR แล้ว', 'date_field': 'tor_completed_date'},
+        {'key': 'quotation_submitted', 'label': u'ยื่นเสนอราคาแล้ว', 'date_field': 'quotation_submission_date'},
+        {'key': 'contract_signed', 'label': u'ลงนามสัญญาแล้ว', 'date_field': 'contract_signed_date'},
+        {'key': 'completed', 'label': u'ตรวจรับแล้ว', 'date_field': 'inspection_date'},
+    ]
+    plan_count_categories = {}
+    for plan in plans:
+        category_label = plan.funding_source_label
+        category = plan_count_categories.setdefault(category_label, {
+            'label': category_label,
+            'counts': [0 for _ in plan_count_stages],
+        })
+        category['counts'][0] += 1
+        for index, stage in enumerate(plan_count_stages[1:], start=1):
+            if getattr(plan, stage['date_field']):
+                category['counts'][index] += 1
+    plan_count_series = [
+        {'label': category['label'], 'counts': category['counts']}
+        for category in sorted(plan_count_categories.values(), key=lambda item: item['label'])
+    ]
+    plan_count_chart_rows = [
+        {
+            'label': stage['label'],
+            'counts': [category['counts'][stage_index] for category in plan_count_series],
+        }
+        for stage_index, stage in enumerate(plan_count_stages)
+    ]
     status_summary = [
         {
             'key': status,
@@ -625,19 +655,38 @@ def procurement_planning_landing():
         ('quotation_submission_date', 'contract_signed_date'),
         ('contract_signed_date', 'inspection_date'),
     )
-    stage_duration_summary = []
-    for start_field, end_field in milestone_fields:
-        durations = []
-        for plan in plans:
+    duration_stages = [
+        {'key': '{}_to_{}'.format(start_field, end_field), 'label': label}
+        for (start_field, end_field), label in zip(milestone_fields, (
+            u'อนุมัติหลักการ → จัดทำ TOR',
+            u'จัดทำ TOR → ยื่นเสนอราคา',
+            u'ยื่นเสนอราคา → ลงนามสัญญา',
+            u'ลงนามสัญญา → ตรวจรับ',
+        ))
+    ]
+    duration_categories = {}
+    for plan in plans:
+        category_label = plan.funding_source_label
+        category = duration_categories.setdefault(category_label, {
+            'label': category_label,
+            'durations': [[] for _ in milestone_fields],
+        })
+        for index, (start_field, end_field) in enumerate(milestone_fields):
             start_date = getattr(plan, start_field)
             end_date = getattr(plan, end_field)
             if start_date and end_date and end_date >= start_date:
-                durations.append((end_date - start_date).days)
-        stage_duration_summary.append({
-            'start_field': start_field,
-            'end_field': end_field,
-            'average_days': (sum(durations) / len(durations)) if durations else None,
-            'plan_count': len(durations),
+                category['durations'][index].append((end_date - start_date).days)
+    stage_duration_series = []
+    for category in sorted(duration_categories.values(), key=lambda item: item['label']):
+        stage_duration_series.append({
+            'label': category['label'],
+            'stage_values': [
+                {
+                    'average_days': sum(durations) / len(durations) if durations else None,
+                    'plan_count': len(durations),
+                }
+                for durations in category['durations']
+            ],
         })
     funding_summary = {}
     for plan in plans:
@@ -661,9 +710,13 @@ def procurement_planning_landing():
         pending_tor_percentage=pending_tor_percentage,
         overdue_tor_count=overdue_tor_count,
         status_summary=status_summary,
+        plan_count_stages=plan_count_stages,
+        plan_count_series=plan_count_series,
+        plan_count_chart_rows=plan_count_chart_rows,
         progress_stages=progress_stages,
         progress_flows=progress_flows,
-        stage_duration_summary=stage_duration_summary,
+        duration_stages=duration_stages,
+        stage_duration_series=stage_duration_series,
         funding_summary=sorted(funding_summary.values(), key=lambda item: item['amount'], reverse=True),
     )
 
