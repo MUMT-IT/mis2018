@@ -1191,7 +1191,7 @@ def new_record(topic_id, room=None, procurement=None):
                                                              complaint_link)
                    )
             title = f'''แจ้งคำร้องขอใหม่ของ{record.topic.topic}'''
-            message = (f'มีผู้แจ้งเรื่องเข้ามาใหม่ในส่วนของ{topic.category} หัวข้อ{record.topic.topic} '
+            message = (f'มีผู้แจ้งเรื่องเข้ามาใหม่ในส่วนของ{record.topic.category} หัวข้อ{record.topic.topic} '
                        f'เมื่อวันที่ {record.created_at.astimezone(localtz).strftime("%d/%m/%Y")} '
                        f'เวลา {record.created_at.astimezone(localtz).strftime("%H:%M")} ' 
                        f'โดยมีรายละเอียดดังนี้ {record.desc}\n\n' 
@@ -1345,11 +1345,12 @@ def edit_record_admin(record_id):
             db.session.add(record)
             db.session.commit()
             flash(u'บันทึกข้อมูลเรียบร้อย', 'success')
+            scheme = 'http' if current_app.debug else 'https'
             new_priority = record.priority.priority if record.priority else None
             if old_priority != 2 and new_priority == 2:
                 if not current_app.debug:
                     complaint_link = url_for("comp_tracker.edit_record_admin", record_id=record_id, _external=True
-                                             , _scheme='https')
+                                             , _scheme=scheme)
                     create_at = arrow.get(record.created_at, 'Asia/Bangkok').datetime
                     msg = ('มีการแจ้งเรื่องในส่วนของ{} หัวข้อ{}' \
                            '\nเวลาแจ้ง : วันที่ {} เวลา {}' \
@@ -1359,12 +1360,24 @@ def edit_record_admin(record_id):
                                                                      create_at.astimezone(localtz).strftime('%H:%M'),
                                                                      record.desc, complaint_link)
                            )
+                    title = f'''แจ้งคำร้องขอใหม่ของ{record.topic.topic}'''
+                    message = (f'มีผู้แจ้งเรื่องเข้ามาใหม่ในส่วนของ{record.topic.category} หัวข้อ{record.topic.topic} '
+                               f'เมื่อวันที่ {record.created_at.astimezone(localtz).strftime("%d/%m/%Y")} '
+                               f'เวลา {record.created_at.astimezone(localtz).strftime("%H:%M")} '
+                               f'โดยมีรายละเอียดดังนี้ {record.desc}\n\n'
+                               f'ท่านสามารถตรวจสอบรายละเอียดเพิ่มเติมได้ที่ลิงก์ด้านล่าง\n'
+                               f'{complaint_link}\n\n'
+                               f'ขอบคุณค่ะ\n'
+                               f'ระบบรับแจ้งปัญหาหรือข้อร้องเรียน\n'
+                               f'คณะเทคนิคการแพทย์'
+                               )
                     for a in record.topic.admins:
                         if a.is_supervisor:
                             try:
                                 line_bot_api.push_message(to=a.admin.line_id, messages=TextSendMessage(text=msg))
                             except LineBotApiError:
                                 pass
+                    send_mail([a.admin.email + '@mahidol.ac.th' for a in record.topic.admins if a.is_supervisor], title, message)
             if record.status != old_status:
                 if record.status_id:
                     rec = ComplaintRecordStatusAssociation(status_id=record.status_id, record_id=record_id,
