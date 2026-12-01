@@ -2053,7 +2053,6 @@ def cancel_complaint(record_id):
     else:
         print('msg:', msg, 'line_id:', [a.admin.line_id for a in record.topic.admins if a.is_supervisor == False])
         print('message:', message, 'email:', [a.admin.email for a in record.topic.admins if a.is_supervisor == False])
-        send_mail([a.admin.email + '@mahidol.ac.th' for a in record.topic.admins if a.is_supervisor == False], title, message)
     flash('ยกเลิกรายการแจ้งปัญหาสำเร็จ', 'success')
     resp = make_response()
     resp.headers['HX-Refresh'] = 'true'
