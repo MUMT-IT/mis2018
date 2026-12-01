@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Lucky Draw{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Experimental</p>
+                    <h1 class="title is-3">Lucky Draw</h1>
+                    <p class="subtitle is-6">หน้ากิจกรรม Lucky Draw</p>
+                </div>
+                <div class="buttons">
+                    {% if can_manage_lucky_draw %}<a class="button is-link is-light" href="{{ url_for('staff.lucky_draw_admin') }}">จัดการรอบ Lucky Draw</a>{% endif %}
+                    <a class="button is-light" href="{{ url_for('staff.index') }}">กลับหน้าบุคลากร</a>
+                </div>
+            </div>
+            <div class="box has-text-centered py-6">
+                <span class="icon is-large has-text-warning mb-3"><i class="fas fa-ticket-alt fa-2x"></i></span>
+                <p class="title is-5">Lucky Draw</p>
+                <p class="has-text-grey">พื้นที่สำหรับกิจกรรมจับรางวัล</p>
+            </div>
+        </div>
+    </section>
+{% endblock %}

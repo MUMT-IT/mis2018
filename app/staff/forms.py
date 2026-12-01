@@ -1,13 +1,13 @@
 # -*- coding:utf-8 -*-
 
 from flask_wtf import FlaskForm
-from wtforms import widgets, FieldList, FormField, FileField
+from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, SelectField, SubmitField
 from wtforms_alchemy import (model_form_factory, QuerySelectField, QuerySelectMultipleField)
 from .models import (StaffSeminar, StaffSeminarMission, StaffSeminarAttend, StaffSeminarObjective, StaffLeaveApprover
 , StaffAccount, StaffGroupPosition, StaffGroupDetail, StaffGroupAssociation, StaffHeadPosition)
 from ..models import Org
 from app.main import db
-from wtforms.validators import DataRequired
+from wtforms.validators import DataRequired, Length, NumberRange
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -105,3 +105,23 @@ class HeadPositionForm(ModelForm):
                              allow_blank=True,
                              blank_text='ไม่ระบุหน่วยงาน',
                              query_factory=lambda: Org.query.all())
+
+
+class StaffLuckyDrawRoundForm(FlaskForm):
+    name = StringField('ชื่อรอบ', validators=[DataRequired(), Length(max=255)])
+    submit = SubmitField('สร้างรอบ')
+
+
+class StaffLuckyDrawPrizeForm(FlaskForm):
+    name = StringField('ชื่อรางวัล', validators=[DataRequired(), Length(max=255)])
+    quantity = IntegerField('จำนวนรางวัล', validators=[DataRequired(), NumberRange(min=1)])
+    submit = SubmitField('เพิ่มรางวัล')
+
+
+class StaffLuckyDrawStatusForm(FlaskForm):
+    status = SelectField(
+        'สถานะรอบ',
+        choices=[('draft', 'ฉบับร่าง'), ('open', 'เปิดให้จับรางวัล'), ('closed', 'ปิดรอบ')],
+        validators=[DataRequired()],
+    )
+    submit = SubmitField('บันทึกสถานะ')
