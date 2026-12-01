@@ -96,6 +96,11 @@ class CostCenterForm(ModelForm):
                            get_label='name',
                            label=u'ภาควิชา/หน่วยงาน',
                            blank_text='Select Org..', allow_blank=True)
+    iocodes = QuerySelectMultipleField(
+        u'Internal Order/IO',
+        query_factory=lambda: IOCode.query.order_by(IOCode.id).all(),
+        get_label=lambda io: u'{} - {}'.format(io.id, io.name),
+    )
 
 
 class IOCodeForm(ModelForm):
