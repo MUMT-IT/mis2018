@@ -917,7 +917,7 @@ def show_cost_center():
 @receipt_printing.route('/io_code/show')
 def show_io_code():
     io_code = IOCode.query.all()
-    return render_template('receipt_printing/show_io_code.html', io_code=io_code, url_back=request.referrer)
+    return render_template('receipt_printing/show_io_code.html', io_code=io_code)
 
 
 @receipt_printing.route('/gl/show')
