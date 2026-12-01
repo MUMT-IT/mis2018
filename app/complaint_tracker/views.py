@@ -2013,6 +2013,8 @@ def view_performance_report(record_id):
 @login_required
 def cancel_complaint(record_id):
     datetime_now = arrow.now('Asia/Bangkok').datetime
+    date_now = datetime_now.astimezone(localtz).strftime("%d/%m/%Y")
+    time_now = datetime_now.astimezone(localtz).strftime("%H:%M")
     status = ComplaintStatus.query.filter_by(code='cancelled').first()
     record = ComplaintRecord.query.get(record_id)
     record.status = status
@@ -2028,9 +2030,18 @@ def cancel_complaint(record_id):
     link = url_for("comp_tracker.edit_record_admin", record_id=record.id, _external=True, _scheme=scheme)
     msg = (f'มีการยกเลิกคำร้องขอ{record.topic.topic}\n'
            f'รายละเอียด : {record.desc}\n'
-           f'วันที่ยกเลิก : วันที่ {datetime_now.astimezone(localtz).strftime("%d/%m/%Y")} '
-           f'เวลา {datetime_now.astimezone(localtz).strftime("%H:%M")}\n'
+           f'วันที่ยกเลิก : วันที่ {date_now} '
+           f'เวลา {time_now}\n'
            f'คลิกที่ Link เพื่อตรวจสอบ {link}')
+    title = f'''แจ้งยกเลิกคำร้องขอ{record.topic.topic}'''
+    message = (f'มีผู้แจ้งขอยกเลิกคำร้องขอในส่วนของ{record.topic.category} หัวข้อ{record.topic.topic} '
+               f'เมื่อวันที่ {date_now} เวลา {time_now} โดยมีรายละเอียดดังนี้ {record.desc}\n\n'
+               f'ท่านสามารถตรวจสอบรายละเอียดเพิ่มเติมได้ที่ลิงก์ด้านล่าง\n'
+               f'{link}\n\n'
+               f'ขอบคุณค่ะ\n'
+               f'ระบบรับแจ้งปัญหาหรือข้อร้องเรียน\n'
+               f'คณะเทคนิคการแพทย์'
+               )
     if not current_app.debug:
         for a in record.topic.admins:
             if a.is_supervisor == False:
@@ -2038,8 +2049,11 @@ def cancel_complaint(record_id):
                     line_bot_api.push_message(to=a.admin.line_id, messages=TextSendMessage(text=msg))
                 except LineBotApiError:
                     pass
+        send_mail([a.admin.email + '@mahidol.ac.th' for a in record.topic.admins if a.is_supervisor == False], title, message)
     else:
-        print('msg:', msg, 'line_id', [a.admin.line_id for a in record.topic.admins if a.is_supervisor == False])
+        print('msg:', msg, 'line_id:', [a.admin.line_id for a in record.topic.admins if a.is_supervisor == False])
+        print('message:', message, 'email:', [a.admin.email for a in record.topic.admins if a.is_supervisor == False])
+        send_mail([a.admin.email + '@mahidol.ac.th' for a in record.topic.admins if a.is_supervisor == False], title, message)
     flash('ยกเลิกรายการแจ้งปัญหาสำเร็จ', 'success')
     resp = make_response()
     resp.headers['HX-Refresh'] = 'true'
