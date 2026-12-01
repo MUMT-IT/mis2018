@@ -48,9 +48,6 @@ def create_request_form(detail_id):
                                 allow_blank=True, blank_text='กรุณาเลือกห้อง')
             staffs = QuerySelectMultipleField('ผู้รับผิดชอบ', query_factory=lambda: get_staff_account('software_request'),
                                               get_label='fullname')
-            created_by = QuerySelectFieldRequired('ผู้ส่งคำขอ', query_factory=lambda: StaffAccount.get_active_accounts(),
-                                                  allow_blank=True, blank_text='กรุณาเลือกผู้ส่งคำขอ', get_label='fullname',
-                                                  render_kw={'required': True})
         else:
             file_upload = FileField('File Upload')
             system = QuerySelectField('ระบบที่ต้องการปรับปรุง', query_factory=lambda: SoftwareRequestSystem.query.all(), allow_blank=True,
