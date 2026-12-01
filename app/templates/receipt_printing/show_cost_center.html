@@ -68,7 +68,7 @@
                             <td>{{ record.org.name }}</td>
                             <td>
                                 {% for io in record.iocodes %}
-                                    <i class="fas fa-dot-circle">{{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}</i>
+                                    <li>{{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}</li>
                                 {% endfor %}
                             </td>
                             <td>
