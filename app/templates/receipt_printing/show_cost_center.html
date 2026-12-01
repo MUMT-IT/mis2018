@@ -3,7 +3,19 @@
 {% block head %}
     {{ super() }}
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet"/>
+    <style>
+    .io-item {
+    list-style: none;
+    padding: 8px 5px;
+    border-bottom: 1px solid #ddd;
+}
+
+.io-item:last-child {
+    border-bottom: none;
+}
+</style>
 {% endblock %}
+
 {% block page_content %}
     <section class="section">
         {% include "messages.html" %}
@@ -68,7 +80,7 @@
                             <td>{{ record.org.name }}</td>
                             <td>
                                 {% for io in record.iocodes %}
-                                    <li>{{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}</li>
+                                    <li class="io-item">{{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}</li>
                                 {% endfor %}
                             </td>
                             <td>

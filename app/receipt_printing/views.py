@@ -926,6 +926,31 @@ def show_gl():
     return render_template('receipt_printing/show_gl.html', gl=gl, url_back=request.referrer)
 
 
+@receipt_printing.route('/cost-io')
+def show_cost_io():
+    missions = Mission.query.all()
+    org_id = request.args.get('deptid', type=int)
+    mission_id = request.args.get('missionid', type=int)
+    departments = Org.query.order_by(Org.id.asc()).all()
+    department_options = organizations_in_hierarchy(departments)
+    cost_center_query = CostCenter.query
+    if org_id:
+        selected_org = Org.query.get(org_id)
+        org_ids = get_org_and_children_ids(selected_org) if selected_org else [org_id]
+        cost_center_query = cost_center_query.filter(CostCenter.org_id.in_(org_ids))
+    if mission_id:
+        cost_center_query = cost_center_query.filter(CostCenter.mission_id == mission_id)
+    cost_center = cost_center_query.order_by(CostCenter.id.asc()).all()
+    return render_template('receipt_printing/show_cost_io.html',
+                           sel_dept=org_id,
+                           departments=[
+                               {'id': department.id, 'name': department.name, 'depth': depth}
+                               for department, depth in department_options
+                           ], mission_id=mission_id,
+                           missions=[{'id': m.id, 'name': m.name} for m in missions],
+                           cost_center=cost_center
+                           )
+
 @receipt_printing.route('/cost_center/new', methods=['POST', 'GET'])
 @receipt_printing.route('/cost_center/new/<cost_center_id>', methods=['POST', 'GET'])
 def new_cost_center(cost_center_id=None):
