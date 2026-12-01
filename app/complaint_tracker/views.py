@@ -2002,7 +2002,8 @@ def cancel_complaint(record_id):
     link = url_for("comp_tracker.edit_record_admin", record_id=record.id, _external=True, _scheme=scheme)
     msg = (f'มีการยกเลิกคำร้องขอ{record.topic.topic}\n'
            f'รายละเอียด : {record.desc}\n'
-           f'วันที่ยกเลิก : {datetime_now}'
+           f'วันที่ยกเลิก : วันที่ {datetime_now.astimezone(localtz).strftime("%d/%m/%Y")} '
+           f'เวลา {datetime_now.astimezone(localtz).strftime("%H:%M")}\n'
            f'คลิกที่ Link เพื่อตรวจสอบ {link}')
     if not current_app.debug:
         for a in record.topic.admins:
