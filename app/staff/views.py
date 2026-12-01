@@ -40,7 +40,15 @@ from flask_mail import Message
 from flask_admin import BaseView, expose
 from itsdangerous.url_safe import URLSafeTimedSerializer as TimedJSONWebSignatureSerializer
 import qrcode
-from app.staff.forms import StaffSeminarForm, create_seminar_attend_form, StaffGroupDetailForm, HeadPositionForm
+from app.staff.forms import (
+    StaffSeminarForm,
+    create_seminar_attend_form,
+    StaffGroupDetailForm,
+    HeadPositionForm,
+    StaffLuckyDrawRoundForm,
+    StaffLuckyDrawPrizeForm,
+    StaffLuckyDrawStatusForm,
+)
 from app.roles import (admin_permission, hr_permission, secretary_permission, manager_permission,
                        event_staff_permission, head_permission)
 from app.staff.models import *
@@ -1197,6 +1205,75 @@ def index():
                            has_login_summary_access=_has_login_summary_access(current_user.id),
                            has_work_approval_access=_has_work_approval_access(current_user.id),
                            )
+
+
+@staff.route('/lucky-draw')
+@login_required
+def lucky_draw():
+    return render_template(
+        'staff/lucky_draw.html',
+        can_manage_lucky_draw=admin_permission.can(),
+    )
+
+
+@staff.route('/lucky-draw/admin', methods=['GET', 'POST'])
+@login_required
+@admin_permission.require()
+def lucky_draw_admin():
+    form = StaffLuckyDrawRoundForm()
+    if request.method == 'POST' and request.form.get('action') == 'create_round':
+        if form.validate_on_submit():
+            draw_round = StaffLuckyDrawRound(
+                name=form.name.data.strip(),
+                created_by_id=current_user.id,
+            )
+            db.session.add(draw_round)
+            db.session.commit()
+            flash('สร้างรอบ Lucky Draw เรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        flash('กรุณาตรวจสอบชื่อรอบอีกครั้ง', 'danger')
+
+    rounds = StaffLuckyDrawRound.query.order_by(StaffLuckyDrawRound.created_at.desc()).all()
+    return render_template('staff/lucky_draw_admin.html', form=form, rounds=rounds)
+
+
+@staff.route('/lucky-draw/admin/<int:round_id>', methods=['GET', 'POST'])
+@login_required
+@admin_permission.require()
+def lucky_draw_admin_round(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    prize_form = StaffLuckyDrawPrizeForm()
+    status_form = StaffLuckyDrawStatusForm(status=draw_round.status)
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'add_prize' and prize_form.validate_on_submit():
+            prize = StaffLuckyDrawPrize(
+                round_id=draw_round.id,
+                name=prize_form.name.data.strip(),
+                quantity=prize_form.quantity.data,
+            )
+            db.session.add(prize)
+            db.session.commit()
+            flash('เพิ่มรางวัลเรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        if action == 'set_status' and status_form.validate_on_submit():
+            if status_form.status.data == 'open' and not draw_round.prizes:
+                flash('เพิ่มรางวัลอย่างน้อยหนึ่งรายการก่อนเปิดรอบ', 'danger')
+            else:
+                draw_round.status = status_form.status.data
+                db.session.commit()
+                flash('อัปเดตสถานะรอบเรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        elif action not in ('add_prize', 'set_status'):
+            abort(400)
+
+    return render_template(
+        'staff/lucky_draw_admin_round.html',
+        draw_round=draw_round,
+        prize_form=prize_form,
+        status_form=status_form,
+    )
 
 
 def _staff_related_procurement_plan_filter(staff_id):

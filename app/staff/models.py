@@ -1276,3 +1276,79 @@ class StaffGroupPosition(db.Model):
 
     def __str__(self):
         return f'{self.position}'
+
+
+class StaffLuckyDrawRound(db.Model):
+    """A single lucky draw event managed by staff administrators."""
+    __tablename__ = 'staff_lucky_draw_rounds'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(255), nullable=False)
+    status = db.Column(db.String(16), nullable=False, default='draft', server_default='draft')
+    created_by_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    created_by = db.relationship('StaffAccount', foreign_keys=[created_by_id])
+    prizes = db.relationship(
+        'StaffLuckyDrawPrize', back_populates='round', cascade='all, delete-orphan',
+        order_by='StaffLuckyDrawPrize.id',
+    )
+    draws = db.relationship(
+        'StaffLuckyDrawEntry', back_populates='round',
+        foreign_keys='StaffLuckyDrawEntry.round_id',
+    )
+
+    __table_args__ = (
+        db.CheckConstraint("status IN ('draft', 'open', 'closed')", name='ck_staff_lucky_draw_round_status'),
+    )
+
+
+class StaffLuckyDrawPrize(db.Model):
+    """A prize and its total available quantity within a draw round."""
+    __tablename__ = 'staff_lucky_draw_prizes'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+
+    round = db.relationship('StaffLuckyDrawRound', back_populates='prizes')
+    draws = db.relationship(
+        'StaffLuckyDrawEntry', back_populates='prize',
+        foreign_keys='StaffLuckyDrawEntry.prize_id',
+    )
+
+    __table_args__ = (
+        db.CheckConstraint('quantity > 0', name='ck_staff_lucky_draw_prize_quantity_positive'),
+        db.UniqueConstraint('round_id', 'id', name='uq_staff_lucky_draw_prize_round_id'),
+    )
+
+
+class StaffLuckyDrawEntry(db.Model):
+    """The immutable result of one user's draw in a round."""
+    __tablename__ = 'staff_lucky_draw_entries'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
+    prize_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_prizes.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False, index=True)
+    drawn_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    round = db.relationship(
+        'StaffLuckyDrawRound', back_populates='draws',
+        foreign_keys=[round_id],
+    )
+    prize = db.relationship(
+        'StaffLuckyDrawPrize', back_populates='draws',
+        foreign_keys=[prize_id],
+    )
+    user = db.relationship('StaffAccount', foreign_keys=[user_id])
+
+    __table_args__ = (
+        db.UniqueConstraint('round_id', 'user_id', name='uq_staff_lucky_draw_round_user'),
+        db.ForeignKeyConstraint(
+            ['round_id', 'prize_id'],
+            ['staff_lucky_draw_prizes.round_id', 'staff_lucky_draw_prizes.id'],
+            name='fk_staff_lucky_draw_entry_round_prize',
+        ),
+    )
