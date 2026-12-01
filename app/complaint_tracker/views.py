@@ -1190,6 +1190,17 @@ def new_record(topic_id, room=None, procurement=None):
                                                              form.desc.data,
                                                              complaint_link)
                    )
+            title = f'''แจ้งคำร้องขอใหม่ของ{record.topic.topic}'''
+            message = (f'มีผู้แจ้งเรื่องเข้ามาใหม่ในส่วนของ{topic.category} หัวข้อ{record.topic.topic} '
+                       f'เมื่อวันที่ {record.created_at.astimezone(localtz).strftime("%d/%m/%Y")} '
+                       f'เวลา {record.created_at.astimezone(localtz).strftime("%H:%M")} ' 
+                       f'โดยมีรายละเอียดดังนี้ {record.desc}\n\n' 
+                       f'ท่านสามารถตรวจสอบรายละเอียดเพิ่มเติมได้ที่ลิงก์ด้านล่าง\n' 
+                       f'{complaint_link}\n\n' 
+                       f'ขอบคุณค่ะ\n' 
+                       f'ระบบรับแจ้งปัญหาหรือข้อร้องเรียน\n' 
+                       f'คณะเทคนิคการแพทย์'
+                       )
             if not current_app.debug:
                 for a in topic.admins:
                     if a.is_supervisor == False:
@@ -1197,8 +1208,10 @@ def new_record(topic_id, room=None, procurement=None):
                             line_bot_api.push_message(to=a.admin.line_id, messages=TextSendMessage(text=msg))
                         except LineBotApiError:
                             pass
+                send_mail([a.admin.email + '@mahidol.ac.th' for a in topic.admins if a.is_supervisor == False], title, message)
             else:
-                print('msg:', msg, 'line_id', [a.admin.line_id for a in topic.admins if a.is_supervisor == False])
+                print('msg:', msg, 'line_id:', [a.admin.line_id for a in topic.admins if a.is_supervisor == False])
+                print('message:', message, 'email:', [a.admin.email for a in topic.admins if a.is_supervisor == False])
             if current_user.is_authenticated:
                 resp = make_response()
                 resp.headers['HX-Redirect'] = url_for('comp_tracker.complainant_index')
