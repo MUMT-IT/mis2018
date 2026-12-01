@@ -889,6 +889,7 @@ def select_btw_io_code_and_cost_center():
 
 
 @receipt_printing.route('/cost_center/show')
+@login_required
 def show_cost_center():
     missions = Mission.query.all()
     org_id = request.args.get('deptid', type=int)
@@ -915,18 +916,21 @@ def show_cost_center():
 
 
 @receipt_printing.route('/io_code/show')
+@login_required
 def show_io_code():
     io_code = IOCode.query.all()
     return render_template('receipt_printing/show_io_code.html', io_code=io_code)
 
 
 @receipt_printing.route('/gl/show')
+@login_required
 def show_gl():
     gl = ElectronicReceiptGL.query.all()
     return render_template('receipt_printing/show_gl.html', gl=gl, url_back=request.referrer)
 
 
 @receipt_printing.route('/cost-io')
+@login_required
 def show_cost_io():
     missions = Mission.query.all()
     org_id = request.args.get('deptid', type=int)
@@ -953,6 +957,7 @@ def show_cost_io():
 
 @receipt_printing.route('/cost_center/new', methods=['POST', 'GET'])
 @receipt_printing.route('/cost_center/new/<cost_center_id>', methods=['POST', 'GET'])
+@login_required
 def new_cost_center(cost_center_id=None):
     if cost_center_id:
         cost = CostCenter.query.filter_by(id=cost_center_id).first()
@@ -977,6 +982,7 @@ def new_cost_center(cost_center_id=None):
 
 @receipt_printing.route('/io_code/new', methods=['POST', 'GET'])
 @receipt_printing.route('/io_code/<io_code>', methods=['POST', 'GET'])
+@login_required
 def new_IOCode(io_code=None):
     if io_code:
         io_code = IOCode.query.filter_by(id=io_code).first()
