@@ -41,31 +41,37 @@ def create_meeting(meeting_id=None, poll_id=None):
     if poll_id:
         MeetingEventForm = create_new_meeting(poll_id)
         form = MeetingEventForm()
+        poll = MeetingPoll.query.get(poll_id)
+        invitations = [participant for participant in poll.participants]
     elif meeting_id:
+        poll = None
         meeting_event = MeetingEvent.query.get(meeting_id)
         MeetingEventForm = create_new_meeting()
         form = MeetingEventForm(obj=meeting_event)
         invitations = [invitation for invitation in meeting_event.invitations]
     else:
+        poll = None
         MeetingEventForm = create_new_meeting()
         form = MeetingEventForm()
     start = form.start.data.astimezone(localtz).isoformat() if form.start.data else None
     end = form.end.data.astimezone(localtz).isoformat() if form.end.data else None
     if poll_id:
-        poll = MeetingPoll.query.filter_by(id=poll_id).first()
         for p in poll.poll_result:
             form.start.data = p.item.start
             form.end.data = p.item.end
         form.title.data = poll.poll_name
-        form.participant.data = poll.participants
     if form.validate_on_submit():
-        if poll_id:
-            participants = list(form.participant.data or [])
-        else:
-            participants = []
-            for staff_id in request.form.getlist('participants'):
-                staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
-                participants.append(staff_personal_info.staff_account)
+        # if poll_id:
+        #     participants = list(form.participant.data or [])
+        # else:
+        #     participants = []
+        #     for staff_id in request.form.getlist('participants'):
+        #         staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
+        #         participants.append(staff_personal_info.staff_account)
+        participants = []
+        for staff_id in request.form.getlist('participants'):
+            staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
+            participants.append(staff_personal_info.staff_account)
 
         participant_count = len(participants)
         if not participants:
@@ -94,14 +100,14 @@ def create_meeting(meeting_id=None, poll_id=None):
                 event.notify_participants = True
                 event.participants = participants
                 event.note = event.request
-        if poll_id:
-            for staff in participants:
-                invitation = MeetingInvitation(staff_id=staff.id,
-                                               created_at=startdatetime,
-                                               meeting=meeting_event)
-                meeting_event.poll_id = poll_id
-                db.session.add(invitation)
-        elif meeting_id:
+        # if poll_id:
+        #     for staff in participants:
+        #         invitation = MeetingInvitation(staff_id=staff.id,
+        #                                        created_at=startdatetime,
+        #                                        meeting=meeting_event)
+        #         meeting_event.poll_id = poll_id
+        #         db.session.add(invitation)
+        if meeting_id:
             staff_ids = {staff.id for staff in participants}
             invitation_staff_ids = {invitation.staff_id for invitation in meeting_event.invitations}
 
@@ -127,6 +133,8 @@ def create_meeting(meeting_id=None, poll_id=None):
         else:
             meeting_event.created_at = arrow.now('Asia/Bangkok').datetime
             meeting_event.creator = current_user
+        if poll_id:
+            meeting_event.poll_id = poll_id
         meeting_event.start = startdatetime
         meeting_event.end = enddatetime
         db.session.add(meeting_event)
