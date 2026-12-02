@@ -115,10 +115,11 @@
     </div>
     <div class="col">
       <p class="text-muted small mb-1"><strong>ยอดคงค้าง</strong></p>
-      {% if (fund_request_total_info.unsubmitted_amount or 0) > 0 %}
-        <h4 class="mb-0 text-danger fw-semibold">{{ '{:,.2f}'.format(fund_request_total_info.unsubmitted_amount or 0) }}</h4>
+      {% set outstanding_amount = fund_request_total_info.unsubmitted_amount if verification_fund_request.form_type == 'petty_cash' and not is_excess_return_request else 0 %}
+      {% if (outstanding_amount or 0) > 0 %}
+        <h4 class="mb-0 text-danger fw-semibold">{{ '{:,.2f}'.format(outstanding_amount) }}</h4>
       {% else %}
-        <p class="mb-0 text-dark fw-semibold">{{ '{:,.2f}'.format(fund_request_total_info.unsubmitted_amount or 0) }}</p>
+        <p class="mb-0 text-dark fw-semibold">{{ '{:,.2f}'.format(outstanding_amount or 0) }}</p>
       {% endif %}
     </div>
   </div>

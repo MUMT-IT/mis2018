@@ -13447,6 +13447,12 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
     verification_fund_request = selected_fund_request
     if verification_fund_request is None and claim_detail:
         verification_fund_request = getattr(claim_detail, "fund_request", None)
+    is_excess_return_request = bool(
+        verification_fund_request
+        and db.session.query(PettyCashClaimDetail.id)
+        .filter(PettyCashClaimDetail.excess_return_fund_request_id == verification_fund_request.id)
+        .first()
+    )
 
     fund_request_status_id = getattr(verification_fund_request, "status_id", None)
     current_is_head = bool(
@@ -13669,6 +13675,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
         ),
         can_cancel_fund_request=can_cancel_fund_request,
         verification_fund_request=verification_fund_request,
+        is_excess_return_request=is_excess_return_request,
         verification_creator_name=verification_creator_name,
         verification_requester_name=verification_requester_name,
         verification_ticket_number=verification_ticket_number,
