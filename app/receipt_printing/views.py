@@ -1029,7 +1029,7 @@ def new_IOCode(io_code=None):
                 IOCode_detail = IOCode()
             else:
                 IOCode_detail = old_io_code
-            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอแก้ไขชื่อ Internal Order เลขที่ {} นั้น\n' \
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอแก้ไขชื่อ Internal Order เลขที่ {} นั้น\n' \
                       u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการแก้ไขเรียบร้อยแล้ว\n\n' \
                       u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
             req_title = u'แจ้งผลการดำเนินการแก้ไขชื่อ IO ที่ท่านเกี่ยวข้อง'
@@ -1037,7 +1037,7 @@ def new_IOCode(io_code=None):
             old_io_code = None
             changing_io_code_id = False
             IOCode_detail = IOCode()
-            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอสร้างรหัส Internal Order เลขที่ {} นั้น\n' \
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอสร้างรหัส Internal Order เลขที่ {} นั้น\n' \
                       u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการสร้าง Internal Order ใหม่เรียบร้อยแล้ว\n\n' \
                       u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
             req_title = u'แจ้งการเพิ่ม IO ที่ท่านเกี่ยวข้อง'
@@ -1071,7 +1071,7 @@ def new_IOCode(io_code=None):
             IOCode_detail.cost_center = selected_cost_centers
 
         if not IOCode_detail.is_active:
-            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอยกเลิก Internal Order เลขที่ {} นั้น\n' \
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอยกเลิก Internal Order เลขที่ {} นั้น\n' \
                       u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการยกเลิก Internal Order ดังกล่าวเรียบร้อยแล้ว\n\n' \
                       u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(IOCode_detail.id)
             req_title = u'แจ้งผลการดำเนินการยกเลิก IO ที่ท่านเกี่ยวข้อง'
