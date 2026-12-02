@@ -162,7 +162,7 @@ def create_meeting(meeting_id=None, poll_id=None):
             else:
                 print(message)
         flash('บันทึกข้อมูลการประชุมแล้ว', 'success')
-        return redirect(url_for('meeting_planner.index'))
+        return redirect(url_for('meeting_planner.detail_meeting', meeting_id=meeting_event.id))
     else:
         for field, error in form.errors.items():
             flash(f'{field}: {error}', 'danger')
