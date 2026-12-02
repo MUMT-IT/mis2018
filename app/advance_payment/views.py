@@ -4769,12 +4769,11 @@ def _is_return_amount_limit_exempt(is_cash):
     return is_cash is True
 
 
-def _proof_file_validation_error(row_count, *, is_draft, row_indices=None):
-    """Validate the one-proof-file-per-row rule before saving receipt rows."""
+def _proof_file_validation_error(row_count, *, row_indices=None):
+    """Validate the maximum number of proof files per receipt row."""
     legacy_files = request.files.getlist("proof_file[]")
-    legacy_existing_paths = request.form.getlist("existing_proof_files[]")
 
-    for position, index in enumerate(row_indices if row_indices is not None else range(row_count)):
+    for index in row_indices if row_indices is not None else range(row_count):
         uploaded_files = request.files.getlist(f"proof_files_{index}[]")
         if not uploaded_files and index < len(legacy_files):
             uploaded_files = [legacy_files[index]]
@@ -4782,14 +4781,6 @@ def _proof_file_validation_error(row_count, *, is_draft, row_indices=None):
 
         if len(uploaded_files) > 1:
             return f"แถวที่ {index + 1} แนบไฟล์หลักฐานได้ไม่เกิน 1 ไฟล์"
-
-        existing_paths = request.form.getlist(f"existing_proof_files_{index}[]")
-        if not existing_paths and index < len(legacy_existing_paths):
-            existing_paths = [legacy_existing_paths[index]] if legacy_existing_paths[index] else []
-        existing_paths = [path for path in existing_paths if path]
-
-        if not is_draft and position == 0 and not uploaded_files and not existing_paths:
-            return "กรุณาแนบไฟล์หลักฐานในแถวแรกก่อนส่งข้อมูล"
 
     return None
 
@@ -8210,7 +8201,6 @@ def submit_return_details():
 
     proof_file_error = _proof_file_validation_error(
         len(parsed_rows),
-        is_draft=is_draft,
         row_indices=[row["source_index"] for row in parsed_rows],
     )
     if proof_file_error:
@@ -12975,7 +12965,6 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
 
         proof_file_error = _proof_file_validation_error(
             len(parsed_items),
-            is_draft=is_draft,
             row_indices=[item["source_index"] for item in parsed_items],
         )
         if proof_file_error:

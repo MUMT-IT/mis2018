@@ -526,7 +526,7 @@
                     <small class="text-danger d-none claim-amount-limit-warning mt-1 d-block small"></small>
                   </td>
                   <td>
-                    <input type="file" name="proof_files_{{ row_index }}[]" class="form-control form-control-sm" accept="image/*,.pdf" {% if row_index == 0 and not item_proof_files %}required{% endif %}>
+                    <input type="file" name="proof_files_{{ row_index }}[]" class="form-control form-control-sm" accept="image/*,.pdf">
                     {% for proof_file in item_proof_files %}
                       <div class="small text-muted mt-1 saved-claim-proof">
                         <input type="hidden" name="existing_proof_files_{{ row_index }}[]" value="{{ proof_file.proof_reference }}">
@@ -567,7 +567,7 @@
                   <small class="text-danger d-none claim-amount-limit-warning mt-1 d-block small"></small>
                 </td>
                 <td>
-                  <input type="file" name="proof_files_0[]" class="form-control form-control-sm" accept="image/*,.pdf" required>
+                  <input type="file" name="proof_files_0[]" class="form-control form-control-sm" accept="image/*,.pdf">
                 </td>
                 <td class="text-center">
                   <button type="button" class="btn btn-sm btn-outline-danger border-0" onclick="removeRow(this)">
@@ -1428,12 +1428,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }
       });
 
-      claimForm.querySelectorAll('input[name^="proof_files_"]').forEach((input, index) => {
-        const existingFiles = input.parentElement.querySelectorAll('input[name^="existing_proof_files_"]');
-        input.required = hasClaimData && index === 0 && !input.files.length && !existingFiles.length;
-        if (input.required && !input.value) isValid = false;
-      });
-
       const hasExistingCashProof = Array.from(claimForm.querySelectorAll('input[name="cash_return_existing_proof"]'))
         .some(input => input.value.trim());
       cashInputs.forEach(input => {
@@ -1975,7 +1969,6 @@ function updateIndices() {
     row.querySelector('.row-index').textContent = idx + 1;
     row.querySelectorAll('input[type="file"]').forEach(input => {
       input.name = `proof_files_${idx}[]`;
-      input.required = idx === 0 && !row.querySelector('input[name^="existing_proof_files_"]');
     });
     row.querySelectorAll('input[name^="existing_proof_files_"]').forEach(input => {
       input.name = `existing_proof_files_${idx}[]`;
