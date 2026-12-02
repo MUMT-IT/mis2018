@@ -920,15 +920,11 @@ def edit_poll(poll_id=None):
         selected_participants = []
 
     if request.method == 'POST':
-        participant_ids = set()
-        for participant_id in request.form.getlist('participants'):
-            try:
-                participant_ids.add(int(participant_id))
-            except (TypeError, ValueError):
-                continue
         selected_participants = []
-        if participant_ids:
-            selected_participants = StaffAccount.query.filter(StaffAccount.id.in_(participant_ids)).all()
+        for staff_id in request.form.getlist('participants'):
+            staffs = StaffAccount.query.filter(StaffAccount.personal_id==staff_id).first()
+            selected_participants.append(staffs)
+
     start_vote = form.start_vote.data.astimezone(localtz) if form.start_vote.data else None
     close_vote = form.close_vote.data.astimezone(localtz) if form.close_vote.data else None
 
@@ -962,7 +958,6 @@ def edit_poll(poll_id=None):
             message += f'''จึงเรียนมาเพื่อขอความอนุเคราะห์ให้ท่านทำการสำรวจภายในวันและเวลาดังกล่าว\n\n\n'''
             message += f'''ลิงค์สำหรับการเข้าสำรวจวันและเวลาที่สะดวกเข้าร่วมการประชุม\n'''
             message += f'''{vote_link}'''
-            send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             msg = ('มีการนัดหมายสำรวจวันเวลาประชุมของ{}' \
                    '\nกรุณาดำเนินการสำรวจวันเวลาประชุม ภายในวันที่ {} เวลา {} - วันที่ {} เวลา {}' \
                    '\nคลิกที่ Link เพื่อดำเนินการ {}'.format(poll.poll_name, start_date, start_time,
@@ -974,6 +969,7 @@ def edit_poll(poll_id=None):
                         line_bot_api.push_message(to=p.line_id, messages=TextSendMessage(text=msg))
                     except LineBotApiError:
                         pass
+                send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             flash('บันทึกข้อมูลสำเร็จ.', 'success')
             return redirect(url_for('meeting_planner.list_poll'))
         else:
@@ -982,7 +978,8 @@ def edit_poll(poll_id=None):
             message += f'''จึงเรียนมาเพื่อขอความอนุเคราะห์ให้ท่านทำการสำรวจภายในวันและเวลาดังกล่าว\n\n\n'''
             message += f'''ลิงค์สำหรับการเข้าสำรวจวันและเวลาที่สะดวกเข้าร่วมการประชุม\n'''
             message += f'''{vote_link}'''
-            send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
+            if not current_app.debug:
+                send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             flash('แก้ไขข้อมูลสำเร็จ.', 'success')
             return redirect(url_for('meeting_planner.detail_poll', poll_id=poll_id))
     else:
