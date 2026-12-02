@@ -82,15 +82,15 @@
                             </tr>
                         </thead>
                         <tbody>
-                            {% for poll in polls|sort(attribute='start_vote') %}
+                            {% for poll in polls %}
                                 <tr>
                                     <td>
                                         <span class="poll-creator-name">{{ poll.poll_name }}</span>
                                     </td>
-                                    <td class="poll-creator-date">
+                                    <td class="poll-creator-date" data-order="{{ poll.start_vote.timestamp() }}">
                                         {{ poll.start_vote|localdatetime }}
                                     </td>
-                                    <td class="poll-creator-date">
+                                    <td class="poll-creator-date" data-order="{{ poll.close_vote.timestamp() }}">
                                         {{ poll.close_vote|localdatetime }}
                                     </td>
                                     <td>
@@ -113,7 +113,7 @@
     <script>
         $(document).ready(function () {
             $('#polls').DataTable({
-                order: [[3, 'asc']],
+                order: [[1, 'desc'], [2, 'desc']],
                 scrollX: true,
                 autoWidth: false,
                 language: {
