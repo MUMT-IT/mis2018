@@ -36,7 +36,7 @@ from .models import *
 from ..comhealth.models import ComHealthReceiptID
 from ..main import db
 from ..roles import finance_permission, finance_head_permission
-from ..staff.models import StaffPersonalInfo
+from ..staff.models import StaffAccount, StaffPersonalInfo
 from app.org_directory import (
     organizations_in_hierarchy,
 )
@@ -992,6 +992,23 @@ def new_IOCode(io_code=None):
     else:
         form = IOCodeForm()
     if form.validate_on_submit():
+        selected_staff_ids = []
+        for staff_id in request.form.getlist('participants'):
+            if staff_id.isdigit():
+                selected_staff_ids.append(int(staff_id))
+
+        selected_staff = []
+        if selected_staff_ids:
+            selected_staff = StaffPersonalInfo.query.filter(
+                StaffPersonalInfo.id.in_(selected_staff_ids)
+            ).all()
+
+        recipient_accounts = []
+        for staff in selected_staff:
+            if staff.staff_account:
+                recipient_accounts.append(staff.staff_account)
+        recipient_accounts.append(current_user)
+
         selected_cost_center_ids = set(request.form.getlist('cost_center'))
         selected_cost_centers = CostCenter.query.filter(
             CostCenter.id.in_(selected_cost_center_ids)
@@ -1011,10 +1028,18 @@ def new_IOCode(io_code=None):
                 IOCode_detail = IOCode()
             else:
                 IOCode_detail = old_io_code
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอแก้ไขชื่อ Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการแก้ไขเรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
+            req_title = u'แจ้งผลการดำเนินการแก้ไขชื่อ IO ที่ท่านเกี่ยวข้อง'
         else:
             old_io_code = None
             changing_io_code_id = False
             IOCode_detail = IOCode()
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอสร้างรหัส Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการสร้าง Internal Order ใหม่เรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
+            req_title = u'แจ้งการเพิ่ม IO ที่ท่านเกี่ยวข้อง'
         IOCode_detail.id = form.id.data
         IOCode_detail.mission = form.mission.data
         IOCode_detail.name = form.name.data
@@ -1043,8 +1068,25 @@ def new_IOCode(io_code=None):
             db.session.delete(old_io_code)
         else:
             IOCode_detail.cost_center = selected_cost_centers
+
+        if not IOCode_detail.is_active:
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\nตามหนังสือแจ้งความประสงค์ขอยกเลิก Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการยกเลิก Internal Order ดังกล่าวเรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(IOCode_detail.id)
+            req_title = u'แจ้งผลการดำเนินการยกเลิก IO ที่ท่านเกี่ยวข้อง'
         db.session.commit()
-        flash(u'บันทึกเรียบร้อย.', 'success')
+        recipients = []
+        for account in recipient_accounts:
+            email = (account.email or '').strip()
+            if email:
+                email += '@mahidol.ac.th'
+            if email and email not in recipients:
+                recipients.append(email)
+        if recipients and not current_app.debug:
+            send_mail(recipients, req_title, req_msg)
+        elif current_app.debug:
+            print(recipients, req_title, req_msg)
+        flash(u'บันทึกข้อมูลและส่งอีเมลไปยังผู้เกี่ยวข้องเรียบร้อยแล้ว', 'success')
         return redirect(url_for('receipt_printing.show_io_code'))
     # Check Error
     else:
