@@ -79,8 +79,6 @@ def create_meeting_poll_form(poll_id=None):
             model = MeetingPoll
         if not poll_id:
             poll_items = FieldList(FormField(MeetingPollItemForm, default=MeetingPollItem), min_entries=1)
-        participants = QuerySelectMultipleField(query_factory=lambda: StaffAccount.get_active_accounts(),
-                                            get_label='fullname')
     return MeetingPollForm
 
 
