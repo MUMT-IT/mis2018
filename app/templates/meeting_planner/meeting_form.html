@@ -410,10 +410,10 @@
                 <div class="meeting-form-card__body">
                     <div class="field">
                         <div class="control">
-                            {% if poll_id %}
-                                <label class="label" for="{{ form.participant.id }}">รายชื่อผู้เข้าร่วม</label>
-                                {{ form.participant(class='js-example-basic-multiple', multiple='multiple') }}
-                            {% else %}
+{#                            {% if poll_id %}#}
+{#                                <label class="label" for="{{ form.participant.id }}">รายชื่อผู้เข้าร่วม</label>#}
+{#                                {{ form.participant(class='js-example-basic-multiple', multiple='multiple') }}#}
+{#                            {% else %}#}
                                 <label class="label" for="participants">รายชื่อผู้เข้าร่วม</label>
                                 <select id="participants" class="js-example-basic-multiple" placeholder="ค้นหารายชื่อ" name="participants" multiple="multiple">
                                     {% if invitations %}
@@ -424,7 +424,7 @@
                                         {% endfor %}
                                     {% endif %}
                                 </select>
-                            {% endif %}
+{#                            {% endif %}#}
                         </div>
                         <p class="help is-info">พิมพ์ชื่อเพื่อค้นหาและเพิ่มผู้เข้าร่วมประชุม</p>
                     </div>
@@ -616,13 +616,13 @@
         })
     </script>
     <script>
-        {% if poll_id %}
-            $(document).ready(()=> {
-                $('.js-example-basic-multiple').select2({
-                    width: '100%'
-                });
-            });
-        {% else %}
+{#        {% if poll_id %}#}
+{#            $(document).ready(()=> {#}
+{#                $('.js-example-basic-multiple').select2({#}
+{#                    width: '100%'#}
+{#                });#}
+{#            });#}
+{#        {% else %}#}
             $(document).ready(()=> {
                 $('.js-example-basic-multiple').select2({
                     width: '100%',
@@ -632,6 +632,6 @@
                     }
                 });
             });
-        {% endif %}
+{#        {% endif %}#}
     </script>
 {% endblock %}
