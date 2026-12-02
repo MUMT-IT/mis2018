@@ -991,6 +991,7 @@ def new_IOCode(io_code=None):
             form.is_active.data = 'Active' if io_code.is_active else 'Inactive'
     else:
         form = IOCodeForm()
+        form.is_active.data = 'Active'
     if form.validate_on_submit():
         selected_staff_ids = []
         for staff_id in request.form.getlist('participants'):
