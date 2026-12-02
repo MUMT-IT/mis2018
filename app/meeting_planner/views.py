@@ -10,7 +10,7 @@ from app.meeting_planner import meeting_planner
 from app.meeting_planner.forms import *
 from app.meeting_planner.models import *
 from app.room_scheduler.models import EventCategory
-from app.staff.models import StaffPersonalInfo
+from app.staff.models import StaffAccount, StaffPersonalInfo
 from app.main import mail
 from flask_mail import Message
 from sqlalchemy import select, update
@@ -913,9 +913,22 @@ def edit_poll(poll_id=None):
     if poll_id:
         poll = MeetingPoll.query.get(poll_id)
         form = MeetingPollForm(obj=poll)
+        selected_participants = [participant for participant in poll.participants]
     else:
         form = MeetingPollForm()
-        poll = MeetingPoll.query.all()
+        poll = None
+        selected_participants = []
+
+    if request.method == 'POST':
+        participant_ids = set()
+        for participant_id in request.form.getlist('participants'):
+            try:
+                participant_ids.add(int(participant_id))
+            except (TypeError, ValueError):
+                continue
+        selected_participants = []
+        if participant_ids:
+            selected_participants = StaffAccount.query.filter(StaffAccount.id.in_(participant_ids)).all()
     start_vote = form.start_vote.data.astimezone(localtz) if form.start_vote.data else None
     close_vote = form.close_vote.data.astimezone(localtz) if form.close_vote.data else None
 
@@ -926,6 +939,7 @@ def edit_poll(poll_id=None):
                 item_form.start.data = arrow.get(item_form.start.data, 'Asia/Bangkok').datetime
                 item_form.end.data = arrow.get(item_form.end.data, 'Asia/Bangkok').datetime
         form.populate_obj(poll)
+        poll.participants = selected_participants
         poll.start_vote = arrow.get(form.start_vote.data, 'Asia/Bangkok').datetime
         poll.close_vote = arrow.get(form.close_vote.data, 'Asia/Bangkok').datetime
         poll.user = current_user
@@ -975,7 +989,8 @@ def edit_poll(poll_id=None):
         for er in form.errors:
             flash(er, 'danger')
     return render_template('meeting_planner/meeting_new_poll.html', form=form, start_vote=start_vote,
-                           close_vote=close_vote, poll_id=poll_id, poll=poll)
+                           close_vote=close_vote, poll_id=poll_id, poll=poll,
+                           selected_participants=selected_participants)
 
 
 @meeting_planner.route('/api/meeting_planner/add_poll_item', methods=['POST'])
