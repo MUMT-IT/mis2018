@@ -54,6 +54,7 @@
         .maintenance-room { color: #15284d; font-weight: 800; text-align: left !important; }
         .maintenance-system-label { align-items: center; display: inline-flex; gap: .4rem; justify-content: center; }
         .maintenance-system-label .icon { color: #3d73c9; }
+        .maintenance-status-cell { align-items: center; display: flex; flex-direction: column; width: 100%; }
         .maintenance-status { align-items: center; border: 2px solid; border-radius: 15px; display: inline-flex; flex-direction: column; gap: .18rem; justify-content: center; min-height: 56px; min-width: 116px; padding: .45rem .7rem; }
         a.maintenance-status { text-decoration: none; transition: box-shadow .16s ease, transform .16s ease; }
         a.maintenance-status:hover { box-shadow: 0 7px 14px rgba(18,39,84,.13); color: inherit; transform: translateY(-2px); }
@@ -81,6 +82,7 @@
 {% block page_content %}
 {% include "maintenance/nav.html" %}
 {% macro render_system_status(status, room_id, system_id) %}
+    <div class="maintenance-status-cell">
     {% if status %}
         <a class="maintenance-status {% if status.status == 'unavailable' %}is-unavailable{% elif status.is_overdue or status.status == 'minor_issue' %}is-minor{% else %}is-checked{% endif %}" href="{{ url_for('maintenance.maintenance_system_check', room_id=room_id, prefill_system_id=system_id) }}" title="เปิดผลตรวจล่าสุดเพื่อแก้ไขข้อมูล">
             <span class="maintenance-status-date">{{ status.checked_at }}</span>
@@ -96,6 +98,7 @@
             {% if (room_id, system_id) in repairing_room_systems %}<span class="maintenance-status-repair" title="มีครุภัณฑ์ส่งซ่อม" aria-label="มีครุภัณฑ์ส่งซ่อม"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></span>{% endif %}
         </div>
     {% endif %}
+    </div>
 {% endmacro %}
 <section class="section maintenance-page">
     <div class="container">
