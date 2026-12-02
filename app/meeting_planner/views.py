@@ -335,6 +335,7 @@ def cancel_meeting(meeting_id):
             db.session.add(event)
     meeting.cancelled_at = arrow.now('Asia/Bangkok').datetime
     meeting.cancelled_by = current_user.id
+    meeting.poll_id = None
     db.session.add(meeting)
     db.session.commit()
     if meeting.notify_participants:
