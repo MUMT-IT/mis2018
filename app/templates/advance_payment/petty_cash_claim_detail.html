@@ -125,14 +125,19 @@
         {% if cash_return_excess > 0 %}
         <div class="col-12 mt-3">
           <div class="alert alert-warning mb-0">
-            {% if cash_return_excess > (claim_detail.excess_withdrawn_amount or 0) %}
+            {% if not claim_detail.excess_return_fund_request_id and cash_return_excess > (claim_detail.excess_withdrawn_amount or 0) %}
               <span class="text-danger fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
             {% else %}
               <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>ตรวจสอบและถอนคืนครบแล้ว</span>
             {% endif %}
             <div>ยอดโอนเกิน {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
             {% if claim_detail.excess_reviewed_at %}
-              <div class="small">ถอนคืน {{ "{:,.2f}".format(claim_detail.excess_withdrawn_amount or 0) }} บาท{% if claim_detail.excess_withdrawn_at %} เมื่อ {{ claim_detail.excess_withdrawn_at|thai_date }}{% endif %}</div>
+              {% if claim_detail.excess_return_fund_request %}
+                <div class="small">จับคู่กับใบเบิก {{ claim_detail.excess_return_fund_request.ticket_number or claim_detail.excess_return_fund_request.id }} · {{ claim_detail.excess_return_fund_request.request_date|thai_date }} · {{ "{:,.2f}".format(claim_detail.excess_return_fund_request.amount) }} บาท</div>
+                {% if claim_detail.excess_return_fund_request.purpose %}<div class="small">เหตุผลการเบิก: {{ claim_detail.excess_return_fund_request.purpose }}</div>{% endif %}
+              {% else %}
+                <div class="small">ถอนคืน {{ "{:,.2f}".format(claim_detail.excess_withdrawn_amount or 0) }} บาท{% if claim_detail.excess_withdrawn_at %} เมื่อ {{ claim_detail.excess_withdrawn_at|thai_date }}{% endif %}</div>
+              {% endif %}
               <div class="small text-muted">ตรวจสอบโดย {{ claim_detail.excess_reviewed_by.name if claim_detail.excess_reviewed_by else '-' }} เมื่อ {{ claim_detail.excess_reviewed_at|thai_date }}</div>
             {% endif %}
           </div>
@@ -148,18 +153,59 @@
         <div class="modal fade" id="excessReviewModal" tabindex="-1" aria-hidden="true">
           <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content text-start">
-              <form method="post" action="{{ url_for('advance_payment.review_petty_cash_excess', claim_id=claim_detail.id) }}" data-ajax-validation="true">
+              <form method="post" action="{{ url_for('advance_payment.review_petty_cash_excess', claim_id=claim_detail.id) }}" data-ajax-validation="true" id="excessReviewForm">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="modal-header"><h5 class="modal-title">บันทึกผลตรวจสอบยอดโอนเกิน</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
                 <div class="modal-body">
-                  <label class="form-label">จำนวนเงินที่ถอนคืน</label>
-                  <input type="number" class="form-control mb-3" value="{{ cash_return_excess }}" disabled>
-                  <input type="hidden" name="excess_withdrawn_amount" value="{{ cash_return_excess }}">
-                  <label class="form-label">วันที่ถอนคืน</label>
-                  <input type="text" name="excess_withdrawn_at" class="form-control app-date-picker" placeholder="dd/mm/yyyy" required>
+                  <div class="mb-3">ยอดที่ต้องถอนคืน {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+                  <label class="form-label" for="excessReturnFundRequest">ใบเบิกที่ถอนคืนยอดโอนเกิน</label>
+                  <select id="excessReturnFundRequest" name="excess_return_fund_request_id" class="form-select" required>
+                    <option value="">เลือกใบเบิก</option>
+                    {% for fr in excess_return_candidates %}
+                      <option value="{{ fr.id }}" data-number="{{ fr.ticket_number or ('ใบเบิก #' ~ fr.id) }}" data-date="{{ fr.request_date|thai_date }}" data-amount="{{ '{:,.2f}'.format(fr.amount) }}" data-purpose="{{ fr.purpose or '' }}">ใบเบิกที่ {{ fr.ticket_number or ('#' ~ fr.id) }} ยอดเงิน {{ "{:,.2f}".format(fr.amount) }} บาท{% if fr.purpose %} {{ fr.purpose }}{% endif %}</option>
+                    {% endfor %}
+                  </select>
+                  {% if not excess_return_candidates %}<div class="small text-muted mt-2">ยังไม่พบใบเบิกที่เบิกเงินแล้ว ยอดตรงกัน และอยู่ในหน่วยงานเดียวกัน</div>{% endif %}
+                  <div id="excessReviewSummary" class="alert alert-info mt-3 mb-0" hidden aria-live="polite">
+                    <div class="fw-bold mb-2">ตรวจสอบการจับคู่ก่อนยืนยัน</div>
+                    <div>ยอดโอนเกิน: {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+                    <div>ใบเบิกที่เลือก: <span id="excessReviewNumber"></span></div>
+                    <div>วันที่เบิกเงิน: <span id="excessReviewDate"></span></div>
+                    <div>จำนวนเงิน: <span id="excessReviewAmount"></span> บาท</div>
+                    <div>เหตุผลการเบิก: <span id="excessReviewPurpose"></span></div>
+                  </div>
                 </div>
-                <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button><button type="submit" class="btn btn-danger">บันทึกผลตรวจสอบ</button></div>
+                <div class="modal-footer">
+                  <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                  <button type="button" id="excessReviewPreview" class="btn btn-outline-danger" {% if not excess_return_candidates %}disabled{% endif %}>ตรวจสอบข้อมูล</button>
+                  <button type="submit" id="excessReviewConfirm" class="btn btn-danger d-none">ยืนยันการจับคู่</button>
+                </div>
               </form>
+              <script>
+                (() => {
+                  const form = document.getElementById('excessReviewForm');
+                  const select = document.getElementById('excessReturnFundRequest');
+                  const summary = document.getElementById('excessReviewSummary');
+                  const preview = document.getElementById('excessReviewPreview');
+                  const confirm = document.getElementById('excessReviewConfirm');
+                  select.addEventListener('change', () => {
+                    summary.hidden = true;
+                    confirm.classList.add('d-none');
+                    preview.classList.remove('d-none');
+                  });
+                  preview.addEventListener('click', () => {
+                    if (!form.reportValidity()) return;
+                    const selected = select.selectedOptions[0].dataset;
+                    document.getElementById('excessReviewNumber').textContent = selected.number;
+                    document.getElementById('excessReviewDate').textContent = selected.date;
+                    document.getElementById('excessReviewAmount').textContent = selected.amount;
+                    document.getElementById('excessReviewPurpose').textContent = selected.purpose || '-';
+                    summary.hidden = false;
+                    preview.classList.add('d-none');
+                    confirm.classList.remove('d-none');
+                  });
+                })();
+              </script>
             </div>
           </div>
         </div>

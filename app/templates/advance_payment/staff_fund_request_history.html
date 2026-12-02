@@ -380,7 +380,7 @@
                     {% if claim.has_rejected_followup %}
                       <span class="text-danger small fw-semibold rejected-followup-message">มีรายการรอการแก้ไข</span>
                     {% endif %}
-                    {% if claim.cash_return_excess > (claim.excess_withdrawn_amount or 0) %}
+                    {% if not claim.excess_return_fund_request_id and claim.cash_return_excess > (claim.excess_withdrawn_amount or 0) %}
                       <span class="text-danger small fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
                     {% elif claim.cash_return_excess > 0 %}
                       <span class="text-success small fw-semibold">ตรวจสอบและถอนคืนครบแล้ว</span>

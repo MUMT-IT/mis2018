@@ -876,7 +876,7 @@ function togglePettyCashClaimForm() {
             <td class="fw-semibold text-dark">{{ "{:,.2f}".format(claim.total_amount or 0) }}</td>
             <td>
               <span class="badge {{ status_badge_class(claim.status_code) }}">{{ claim.status }}</span>
-              {% if claim.cash_return_excess > (claim.excess_withdrawn_amount or 0) %}
+              {% if not claim.excess_return_fund_request_id and claim.cash_return_excess > (claim.excess_withdrawn_amount or 0) %}
                 <span class="d-block text-danger small fw-semibold rejected-followup-message mt-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
               {% endif %}
             </td>

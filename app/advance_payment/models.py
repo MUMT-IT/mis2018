@@ -1258,6 +1258,9 @@ class PettyCashClaimDetail(ClosingDocumentRecordMixin, db.Model):
     _closing_fk = "claim_id"
     _closing_record = "claim"
     __tablename__ = "petty_cash_claim_details" # use petty_cash_payment_receipt_detail
+    __table_args__ = (
+        UniqueConstraint("excess_return_fund_request_id", name="uq_claim_excess_return_request"),
+    )
 
     id = Column(Integer, primary_key=True)
     user_id = Column(Integer, ForeignKey("staff_account.id"), nullable=False)
@@ -1288,6 +1291,10 @@ class PettyCashClaimDetail(ClosingDocumentRecordMixin, db.Model):
     excess_reviewed_by_id = Column(Integer, ForeignKey("staff_account.id"), nullable=True)
     excess_withdrawn_amount = Column(Numeric(12, 2, asdecimal=True), nullable=False, default=MONEY_DEFAULT, server_default=text("0"))
     excess_withdrawn_at = Column(Date, nullable=True)
+    excess_return_fund_request_id = Column(
+        Integer, ForeignKey("petty_cash_fund_requests.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
     reference_number = Column(String(255), nullable=True)
     reference_date = Column(String, nullable=True)
     product_code_id = Column(String(12), ForeignKey("product_codes.id"), nullable=True)
@@ -1302,6 +1309,9 @@ class PettyCashClaimDetail(ClosingDocumentRecordMixin, db.Model):
         foreign_keys=[user_id],
     )
     excess_reviewed_by = relationship(StaffAccount, foreign_keys=[excess_reviewed_by_id])
+    excess_return_fund_request = relationship(
+        "FundRequest", foreign_keys=[excess_return_fund_request_id],
+    )
     petty_cash_setting = relationship(
         "PettyCashSetting",
         foreign_keys=[petty_cash_setting_id],

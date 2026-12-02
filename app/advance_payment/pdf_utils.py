@@ -763,7 +763,8 @@ def summarize_petty_cash_month(month_start, fund_requests, claims):
     pending = []
     pending_amount = Decimal("0.00")
     for fr in requests:
-        if fr.form_type != FUND_REQUEST_FORM_PETTY_CASH or not fr.request_date:
+        if (fr.form_type != FUND_REQUEST_FORM_PETTY_CASH or not fr.request_date
+                or record_status_code(fr) == "SETTLED"):
             continue
         remaining = max(
             Decimal(str(fr.amount or 0))

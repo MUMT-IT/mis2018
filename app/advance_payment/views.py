@@ -1541,7 +1541,8 @@ def _can_edit_petty_cash_claim(user, claim, setting):
     """Use one authorization/status rule for inline and full-form edits."""
     if not _can_manage_petty_cash_claim(user, claim, setting):
         return False
-    if _money_decimal(getattr(claim, "excess_withdrawn_amount", 0)) > 0:
+    if (getattr(claim, "excess_return_fund_request_id", None)
+            or _money_decimal(getattr(claim, "excess_withdrawn_amount", 0)) > 0):
         return False
     if claim.status_id not in _status_ids("petty_cash_claim", PETTY_CASH_CLAIM_EDITABLE_CODES):
         return False
@@ -7338,6 +7339,13 @@ def _recalculate_fund_request_submission_status(fund_request_id):
     if not fund_request:
         return None
 
+    if db.session.query(PettyCashClaimDetail.id).filter_by(
+        excess_return_fund_request_id=fund_request_id
+    ).first():
+        fund_request.status_id = _status_id_for_record(fund_request, "SETTLED")
+        db.session.commit()
+        return fund_request.status_id
+
     if fund_request.status_id not in _status_ids("fund_request", {
         "WITHDRAWN",
         "CLAIMS_SUBMITTED",
@@ -11511,6 +11519,10 @@ def record_fund_request_withdrawal(request_id):
     fund_req = db.session.query(FundRequest).get(request_id)
     if not fund_req:
         abort(404)
+    if db.session.query(PettyCashClaimDetail.id).filter_by(
+        excess_return_fund_request_id=request_id
+    ).first():
+        return _validation_error_response("ใบเบิกนี้ใช้เคลียร์ยอดโอนเกินแล้ว")
 
     staff = current_user
     setting = _resolve_petty_cash_setting_for_fund_request(staff, fund_req)
@@ -11842,6 +11854,7 @@ def staff_fund_request_history():
         fund_request.has_abnormal_cash_return = any(
             claim.fund_request_id == fund_request.id
             and claim.cash_return_excess > _money_decimal(claim.excess_withdrawn_amount)
+            and not claim.excess_return_fund_request_id
             for claim in claim_history
         )
 
@@ -13825,6 +13838,11 @@ def petty_cash_claim_detail(claim_id):
         and _is_petty_cash_custodian(current_user, setting)
         and cash_return_excess > 0
         and _money_decimal(claim_detail.excess_withdrawn_amount) == 0
+        and not claim_detail.excess_return_fund_request_id
+    )
+    excess_return_candidates = (
+        _excess_return_fund_request_candidates(claim_detail, cash_return_excess)
+        if can_review_excess else []
     )
 
     can_download_claim_pdf = bool(
@@ -13839,6 +13857,7 @@ def petty_cash_claim_detail(claim_id):
         can_manage_claim=can_manage_claim,
         cash_return_excess=cash_return_excess,
         can_review_excess=can_review_excess,
+        excess_return_candidates=excess_return_candidates,
         can_download_claim_pdf=can_download_claim_pdf,
         can_edit_claim=(
             _selected_system() == PETTY_CASH_SYSTEM
@@ -13848,7 +13867,27 @@ def petty_cash_claim_detail(claim_id):
         pdf_fiscal_year_default=convert_to_fiscal_year(datetime.now().date()),
     )
 
-# 1. เปลี่ยนสถานะเป็น "กำลังตรวจสอบ"
+def _excess_return_fund_request_candidates(claim, excess):
+    """Find withdrawn requests available for a one-to-one excess reconciliation."""
+    if excess <= 0 or not claim.petty_cash_setting_id:
+        return []
+    candidates = db.session.query(FundRequest).filter(
+        FundRequest.petty_cash_setting_id == claim.petty_cash_setting_id,
+        FundRequest.form_type == FUND_REQUEST_FORM_PETTY_CASH,
+        FundRequest.amount == excess,
+        FundRequest.status_id == _status_id("fund_request", code="WITHDRAWN"),
+        FundRequest.request_date.isnot(None),
+        FundRequest.approved_at.isnot(None),
+        FundRequest.id != claim.fund_request_id,
+        FundRequest.is_legacy_import.is_(False),
+    ).order_by(FundRequest.request_date.desc(), FundRequest.id.desc()).all()
+    occupied = {
+        row[0] for row in db.session.query(PettyCashClaimDetail.excess_return_fund_request_id)
+        .filter(PettyCashClaimDetail.excess_return_fund_request_id.isnot(None)).all()
+    }
+    return [fr for fr in candidates if fr.id not in occupied and not fr.claims and not fr.parcel_returns]
+
+
 @bp.route("/petty-claims/<int:claim_id>/excess-review", methods=["POST"])
 @module_system_required(PETTY_CASH_SYSTEM)
 def review_petty_cash_excess(claim_id):
@@ -13859,29 +13898,21 @@ def review_petty_cash_excess(claim_id):
     if not setting or not _is_petty_cash_custodian(current_user, setting) or not _can_access_petty_cash_setting(current_user, setting):
         abort(403)
     excess = _category_six_excess(claim)
-    if excess <= 0 or _money_decimal(claim.excess_withdrawn_amount) > 0:
+    if excess <= 0 or _money_decimal(claim.excess_withdrawn_amount) > 0 or claim.excess_return_fund_request_id:
         return _validation_error_response("รายการนี้ไม่มียอดเงินโอนเกินให้ตรวจสอบ")
     try:
-        amount_text = (request.form.get("excess_withdrawn_amount") or "0").strip()
-        withdrawn = Decimal(amount_text)
-    except (InvalidOperation, ValueError):
-        return _validation_error_response("กรุณาระบุจำนวนเงินที่ถอนเป็นตัวเลข")
-    if (not withdrawn.is_finite() or withdrawn <= 0 or withdrawn != excess
-            or withdrawn.as_tuple().exponent < -2):
-        return _validation_error_response("กรุณาบันทึกยอดถอนคืนเต็มจำนวนของยอดโอนเกิน")
-    withdrawn_at_raw = (request.form.get("excess_withdrawn_at") or "").strip()
-    if not withdrawn_at_raw:
-        return _validation_error_response("กรุณาระบุวันที่ถอนเงิน")
-    try:
-        withdrawn_at = parse_date(withdrawn_at_raw) if withdrawn_at_raw else None
+        selected_id = int(request.form.get("excess_return_fund_request_id") or "")
     except ValueError:
-        return _validation_error_response("วันที่ถอนเงินไม่ถูกต้อง")
-    if withdrawn_at and withdrawn_at > datetime.now(ZoneInfo("Asia/Bangkok")).date():
-        return _validation_error_response("วันที่ถอนเงินต้องไม่อยู่ในอนาคต")
+        return _validation_error_response("กรุณาเลือกใบเบิกที่ใช้ถอนคืนยอดโอนเกิน")
+    candidate = db.session.query(FundRequest).filter_by(id=selected_id).with_for_update().first()
+    if candidate is None or selected_id not in {
+        fr.id for fr in _excess_return_fund_request_candidates(claim, excess)
+    }:
+        return _validation_error_response("ใบเบิกไม่ตรงกับยอดโอนเกิน หรือถูกใช้เคลียร์ยอดแล้ว")
     claim.excess_reviewed_at = datetime.now()
     claim.excess_reviewed_by_id = current_user.id
-    claim.excess_withdrawn_amount = withdrawn
-    claim.excess_withdrawn_at = withdrawn_at
+    claim.excess_return_fund_request_id = candidate.id
+    candidate.status_id = _status_id_for_record(candidate, "SETTLED")
     db.session.commit()
     flash("บันทึกผลการตรวจสอบยอดเงินโอนเกินแล้ว", "success")
     return redirect(url_for("advance_payment.petty_cash_claim_detail", claim_id=claim_id))
