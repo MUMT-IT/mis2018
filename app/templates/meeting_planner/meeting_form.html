@@ -418,9 +418,15 @@
                                 <select id="participants" class="js-example-basic-multiple" placeholder="ค้นหารายชื่อ" name="participants" multiple="multiple">
                                     {% if invitations %}
                                         {% for invitation in invitations %}
-                                            <option value="{{ invitation.staff.personal_id }}" selected>
-                                                {{ invitation.staff.fullname }}
-                                            </option>
+                                            {% if poll_id %}
+                                                <option value="{{ invitation.personal_id }}" selected>
+                                                    {{ invitation.fullname }}
+                                                </option>
+                                            {% else %}
+                                                <option value="{{ invitation.staff.personal_id }}" selected>
+                                                    {{ invitation.staff.fullname }}
+                                                </option>
+                                            {% endif %}
                                         {% endfor %}
                                     {% endif %}
                                 </select>
