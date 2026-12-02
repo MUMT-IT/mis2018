@@ -174,8 +174,14 @@
                             </div>
                         </div>
                         <div class="field">
-                            <label class="label" for="{{ form.participants.id }}">รายชื่อผู้เข้าร่วม</label>
-                            <div class="control">{{ form.participants(class='js-example-basic-multiple', multiple='multiple') }}</div>
+                            <label class="label" for="participants">รายชื่อผู้เข้าร่วม</label>
+                            <div class="control">
+                                <select id="participants" class="js-example-basic-multiple" name="participants" multiple="multiple">
+                                    {% for participant in selected_participants %}
+                                        <option value="{{ participant.id }}" selected>{{ participant.fullname }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
                             <div class="notification is-danger is-light poll-audience-note">หมายเหตุ : หากมีการเลือกกลุ่มแล้วไม่จำเป็นต้องเพิ่มรายชื่อผู้เข้าร่วม</div>
                         </div>
                     </section>
@@ -246,14 +252,50 @@
     </script>
     <script>
         $(document).ready(() => {
-            $('.js-example-basic-multiple').select2({
-                width: '100%',
-            });
-            $('[name="groups"]').select2({
+            $('#groups').select2({
                 width: '100%',
                 ajax: {
                     url: "{{ url_for('staff.get_groups') }}",
                     dataType: "json"
+                }
+            });
+
+            const participantUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
+            let participantListPromise = null;
+            $('#participants').select2({
+                width: '100%',
+                placeholder: 'ค้นหารายชื่อผู้เข้าร่วม',
+                ajax: {
+                    url: participantUrl,
+                    dataType: 'json',
+                    transport: function (params, success, failure) {
+                        let aborted = false;
+                        if (!participantListPromise) {
+                            participantListPromise = $.getJSON(participantUrl).fail(function () {
+                                participantListPromise = null;
+                            });
+                        }
+                        participantListPromise.done(function (staff) {
+                            if (!aborted) success(staff);
+                        }).fail(function (error) {
+                            if (!aborted) failure(error);
+                        });
+                        return {abort: function () { aborted = true; }};
+                    },
+                    processResults: function (staff, params) {
+                        const term = (params.term || '').toLocaleLowerCase();
+                        return {
+                            results: staff
+                                .filter(function (person) {
+                                    const name = (person.fullname || '').toLocaleLowerCase();
+                                    return person.account_id && name.indexOf(term) !== -1;
+                                })
+                                .map(function (person) {
+                                    return {id: person.account_id, text: person.fullname};
+                                })
+                        };
+                    },
+                    cache: true
                 }
             });
         });
