@@ -53,8 +53,8 @@ class MeetingTaskForm(ModelForm):
                                       get_label='fullname')
 
 def create_new_meeting(poll_id=None):
-    if poll_id:
-        poll = MeetingPoll.query.get(poll_id)
+    # if poll_id:
+    #     poll = MeetingPoll.query.get(poll_id)
 
     class MeetingEventForm(ModelForm):
         class Meta:
@@ -63,8 +63,8 @@ def create_new_meeting(poll_id=None):
 
         meeting_events = FieldList(FormField(RoomEventForm, default=RoomEvent), min_entries=0)
         agendas = FieldList(FormField(MeetingAgendaForm, default=MeetingAgenda), min_entries=0)
-        if poll_id:
-            participant = QuerySelectMultipleField(query_factory=lambda: poll.participants, get_label='fullname')
+        # if poll_id:
+        #     participant = QuerySelectMultipleField(query_factory=lambda: poll.participants, get_label='fullname')
     return MeetingEventForm
 
 
@@ -79,8 +79,6 @@ def create_meeting_poll_form(poll_id=None):
             model = MeetingPoll
         if not poll_id:
             poll_items = FieldList(FormField(MeetingPollItemForm, default=MeetingPollItem), min_entries=1)
-        participants = QuerySelectMultipleField(query_factory=lambda: StaffAccount.get_active_accounts(),
-                                            get_label='fullname')
     return MeetingPollForm
 
 

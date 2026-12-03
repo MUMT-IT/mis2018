@@ -35,7 +35,7 @@ class MeetingEvent(db.Model):
     meeting_url = db.Column('meeting_url', db.Text(), info={'label': 'ลิงค์ประชุมออนไลน์'})
     doc_url = db.Column('doc_url', db.Text(), info={'label': 'ลิงค์เอกสารประกอบการประชุม'})
     poll_id = db.Column('poll_id', db.ForeignKey('meeting_polls.id'))
-    poll = db.relationship('MeetingPoll')
+    poll = db.relationship('MeetingPoll', backref=db.backref('meeting_events'))
 
     @property
     def participants(self):
