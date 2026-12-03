@@ -60,6 +60,14 @@ def _room_names(rooms):
     return ' + '.join(room.number for room in rooms)
 
 
+def _refreshment_types(event):
+    selected_types = [
+        label for field, label in ((event.snack, 'อาหารว่าง'), (event.lunch, 'อาหารกลางวัน'))
+        if field
+    ]
+    return ', '.join(selected_types) or '-'
+
+
 def _selected_rooms(primary_room):
     """Return the primary room plus valid conjoined rooms selected by the user."""
     allowed = {room.id: room for room in primary_room.conjoined_rooms}
@@ -1758,6 +1766,8 @@ def edit_detail(event_id):
         if not form.is_refreshment.data:
             event.refreshment = 0
             event.refreshment_detail = None
+            event.snack = False
+            event.lunch = False
             event.cost_center_id = None
             event.iocode_id = None
             event.product_code_id = None
@@ -1828,7 +1838,8 @@ def edit_detail(event_id):
         if event.is_refreshment:
             msg += (
                 f'\nขอรับอาหารจำนวน {event.refreshment} ชุด'
-                f'\nรายละเอียดอาหารคือ {event.refreshment_detail}'
+                f'\nประเภทอาหาร: {_refreshment_types(event)}'
+                f'\nข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
             )
         if event.note:
             msg += f'\nมีความต้องการเพิ่มเติมคือ {event.note}'
@@ -1864,7 +1875,8 @@ def edit_detail(event_id):
             if new_events[0].is_refreshment:
                 msg += (
                     f'\nขอรับอาหารจำนวน {new_events[0].refreshment} ชุด'
-                    f'\nรายละเอียดอาหารคือ {new_events[0].refreshment_detail}'
+                    f'\nประเภทอาหาร: {_refreshment_types(new_events[0])}'
+                    f'\nข้อมูลเพิ่มเติมคือ {new_events[0].refreshment_detail}'
                 )
             if new_events[0].note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_events[0].note}'
@@ -2237,6 +2249,8 @@ def room_reserve(room_id):
             if not form.is_refreshment.data:
                 new_event.refreshment = 0
                 new_event.refreshment_detail = None
+                new_event.snack = False
+                new_event.lunch = False
                 new_event.cost_center_id = None
                 new_event.iocode_id = None
                 new_event.product_code_id = None
@@ -2321,7 +2335,8 @@ def room_reserve(room_id):
             if new_event.is_refreshment:
                 msg += (
                     f'\nขอรับอาหารจำนวน {new_event.refreshment} ชุด'
-                    f'\nรายละเอียดอาหารคือ {new_event.refreshment_detail}'
+                    f'\nประเภทอาหาร: {_refreshment_types(new_event)}'
+                    f'\nข้อมูลเพิ่มเติมคือ {new_event.refreshment_detail}'
                 )
             if new_event.note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_event.note}'
@@ -2402,7 +2417,7 @@ def room_event_list():
     )
     for event in query:
         if event.is_refreshment:
-            flash(f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} ต้องการอาหารจำนวน {event.refreshment} ชุด เป็น{event.refreshment_detail}', 'warning')
+            flash(f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} ต้องการอาหารจำนวน {event.refreshment} ชุด ประเภท{_refreshment_types(event)} เป็น{event.refreshment_detail}', 'warning')
     return render_template('scheduler/room_event_list.html')
 
 
