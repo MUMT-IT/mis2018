@@ -98,17 +98,17 @@
                             {% else %}
                                 {% set polls = current_user.polls %}
                             {% endif %}
-                            {% for p in polls|sort(attribute='start_vote') %}
+                            {% for p in polls %}
                                 <tr>
                                     <td>
                                         <a href="{{ url_for('meeting_planner.detail_poll_member', poll_id=p.id, tab=tab) }}">
                                             {{ p.poll_name }}
                                         </a>
                                     </td>
-                                    <td class="poll-date">
+                                    <td class="poll-date" data-order="{{ p.start_vote.timestamp() }}">
                                         {{ p.start_vote|localdatetime }}
                                     </td>
-                                    <td class="poll-date">
+                                    <td class="poll-date" data-order="{{ p.close_vote.timestamp() }}">
                                         {{ p.close_vote|localdatetime }}
                                     </td>
                                     <td>
@@ -150,7 +150,7 @@
     <script>
         $(document).ready(function () {
             $('#poll').DataTable({
-                order: [[3, 'asc']],
+                order: [[1, 'desc'], [2, 'desc']],
                 scrollX: true,
                 autoWidth: false,
                 language: {

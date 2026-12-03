@@ -10,7 +10,7 @@ from app.meeting_planner import meeting_planner
 from app.meeting_planner.forms import *
 from app.meeting_planner.models import *
 from app.room_scheduler.models import EventCategory
-from app.staff.models import StaffPersonalInfo
+from app.staff.models import StaffAccount, StaffPersonalInfo
 from app.main import mail
 from flask_mail import Message
 from sqlalchemy import select, update
@@ -41,31 +41,37 @@ def create_meeting(meeting_id=None, poll_id=None):
     if poll_id:
         MeetingEventForm = create_new_meeting(poll_id)
         form = MeetingEventForm()
+        poll = MeetingPoll.query.get(poll_id)
+        invitations = [participant for participant in poll.participants]
     elif meeting_id:
+        poll = None
         meeting_event = MeetingEvent.query.get(meeting_id)
         MeetingEventForm = create_new_meeting()
         form = MeetingEventForm(obj=meeting_event)
         invitations = [invitation for invitation in meeting_event.invitations]
     else:
+        poll = None
         MeetingEventForm = create_new_meeting()
         form = MeetingEventForm()
     start = form.start.data.astimezone(localtz).isoformat() if form.start.data else None
     end = form.end.data.astimezone(localtz).isoformat() if form.end.data else None
     if poll_id:
-        poll = MeetingPoll.query.filter_by(id=poll_id).first()
         for p in poll.poll_result:
             form.start.data = p.item.start
             form.end.data = p.item.end
         form.title.data = poll.poll_name
-        form.participant.data = poll.participants
     if form.validate_on_submit():
-        if poll_id:
-            participants = list(form.participant.data or [])
-        else:
-            participants = []
-            for staff_id in request.form.getlist('participants'):
-                staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
-                participants.append(staff_personal_info.staff_account)
+        # if poll_id:
+        #     participants = list(form.participant.data or [])
+        # else:
+        #     participants = []
+        #     for staff_id in request.form.getlist('participants'):
+        #         staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
+        #         participants.append(staff_personal_info.staff_account)
+        participants = []
+        for staff_id in request.form.getlist('participants'):
+            staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
+            participants.append(staff_personal_info.staff_account)
 
         participant_count = len(participants)
         if not participants:
@@ -94,14 +100,14 @@ def create_meeting(meeting_id=None, poll_id=None):
                 event.notify_participants = True
                 event.participants = participants
                 event.note = event.request
-        if poll_id:
-            for staff in participants:
-                invitation = MeetingInvitation(staff_id=staff.id,
-                                               created_at=startdatetime,
-                                               meeting=meeting_event)
-                meeting_event.poll_id = poll_id
-                db.session.add(invitation)
-        elif meeting_id:
+        # if poll_id:
+        #     for staff in participants:
+        #         invitation = MeetingInvitation(staff_id=staff.id,
+        #                                        created_at=startdatetime,
+        #                                        meeting=meeting_event)
+        #         meeting_event.poll_id = poll_id
+        #         db.session.add(invitation)
+        if meeting_id:
             staff_ids = {staff.id for staff in participants}
             invitation_staff_ids = {invitation.staff_id for invitation in meeting_event.invitations}
 
@@ -127,6 +133,8 @@ def create_meeting(meeting_id=None, poll_id=None):
         else:
             meeting_event.created_at = arrow.now('Asia/Bangkok').datetime
             meeting_event.creator = current_user
+        if poll_id:
+            meeting_event.poll_id = poll_id
         meeting_event.start = startdatetime
         meeting_event.end = enddatetime
         db.session.add(meeting_event)
@@ -154,7 +162,7 @@ def create_meeting(meeting_id=None, poll_id=None):
             else:
                 print(message)
         flash('บันทึกข้อมูลการประชุมแล้ว', 'success')
-        return redirect(url_for('meeting_planner.index'))
+        return redirect(url_for('meeting_planner.detail_meeting', meeting_id=meeting_event.id))
     else:
         for field, error in form.errors.items():
             flash(f'{field}: {error}', 'danger')
@@ -327,6 +335,7 @@ def cancel_meeting(meeting_id):
             db.session.add(event)
     meeting.cancelled_at = arrow.now('Asia/Bangkok').datetime
     meeting.cancelled_by = current_user.id
+    meeting.poll_id = None
     db.session.add(meeting)
     db.session.commit()
     if meeting.notify_participants:
@@ -913,9 +922,18 @@ def edit_poll(poll_id=None):
     if poll_id:
         poll = MeetingPoll.query.get(poll_id)
         form = MeetingPollForm(obj=poll)
+        selected_participants = [participant for participant in poll.participants]
     else:
         form = MeetingPollForm()
-        poll = MeetingPoll.query.all()
+        poll = None
+        selected_participants = []
+
+    if request.method == 'POST':
+        selected_participants = []
+        for staff_id in request.form.getlist('participants'):
+            staffs = StaffAccount.query.filter(StaffAccount.personal_id==staff_id).first()
+            selected_participants.append(staffs)
+
     start_vote = form.start_vote.data.astimezone(localtz) if form.start_vote.data else None
     close_vote = form.close_vote.data.astimezone(localtz) if form.close_vote.data else None
 
@@ -926,6 +944,7 @@ def edit_poll(poll_id=None):
                 item_form.start.data = arrow.get(item_form.start.data, 'Asia/Bangkok').datetime
                 item_form.end.data = arrow.get(item_form.end.data, 'Asia/Bangkok').datetime
         form.populate_obj(poll)
+        poll.participants = selected_participants
         poll.start_vote = arrow.get(form.start_vote.data, 'Asia/Bangkok').datetime
         poll.close_vote = arrow.get(form.close_vote.data, 'Asia/Bangkok').datetime
         poll.user = current_user
@@ -948,7 +967,6 @@ def edit_poll(poll_id=None):
             message += f'''จึงเรียนมาเพื่อขอความอนุเคราะห์ให้ท่านทำการสำรวจภายในวันและเวลาดังกล่าว\n\n\n'''
             message += f'''ลิงค์สำหรับการเข้าสำรวจวันและเวลาที่สะดวกเข้าร่วมการประชุม\n'''
             message += f'''{vote_link}'''
-            send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             msg = ('มีการนัดหมายสำรวจวันเวลาประชุมของ{}' \
                    '\nกรุณาดำเนินการสำรวจวันเวลาประชุม ภายในวันที่ {} เวลา {} - วันที่ {} เวลา {}' \
                    '\nคลิกที่ Link เพื่อดำเนินการ {}'.format(poll.poll_name, start_date, start_time,
@@ -960,6 +978,7 @@ def edit_poll(poll_id=None):
                         line_bot_api.push_message(to=p.line_id, messages=TextSendMessage(text=msg))
                     except LineBotApiError:
                         pass
+                send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             flash('บันทึกข้อมูลสำเร็จ.', 'success')
             return redirect(url_for('meeting_planner.list_poll'))
         else:
@@ -968,14 +987,16 @@ def edit_poll(poll_id=None):
             message += f'''จึงเรียนมาเพื่อขอความอนุเคราะห์ให้ท่านทำการสำรวจภายในวันและเวลาดังกล่าว\n\n\n'''
             message += f'''ลิงค์สำหรับการเข้าสำรวจวันและเวลาที่สะดวกเข้าร่วมการประชุม\n'''
             message += f'''{vote_link}'''
-            send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
+            if not current_app.debug:
+                send_mail([p.email + '@mahidol.ac.th' for p in poll.participants], title, message)
             flash('แก้ไขข้อมูลสำเร็จ.', 'success')
             return redirect(url_for('meeting_planner.detail_poll', poll_id=poll_id))
     else:
         for er in form.errors:
             flash(er, 'danger')
     return render_template('meeting_planner/meeting_new_poll.html', form=form, start_vote=start_vote,
-                           close_vote=close_vote, poll_id=poll_id, poll=poll)
+                           close_vote=close_vote, poll_id=poll_id, poll=poll,
+                           selected_participants=selected_participants)
 
 
 @meeting_planner.route('/api/meeting_planner/add_poll_item', methods=['POST'])

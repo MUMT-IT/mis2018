@@ -43,6 +43,7 @@
         .poll-admin-view-voters { border-radius: 8px !important; flex: 0 0 auto; }
         .poll-admin-result { background: #f2f7f3; border: 1px solid #d7e9dc; border-radius: 11px; color: #315d42; line-height: 1.55; margin-top: .85rem; padding: .8rem .9rem; }
         .poll-admin-result-item + .poll-admin-result-item { border-top: 1px solid #d7e9dc; margin-top: .5rem; padding-top: .5rem; }
+        .poll-admin-schedule-action { display: flex; justify-content: center; margin-top: .75rem; }
         .poll-admin-waiting { border-radius: 11px; margin: 0; }
         .poll-admin-result-form { align-items: flex-end; display: flex; gap: .7rem; }
         .poll-admin-result-form .field { flex: 1 1 auto; margin: 0; }
@@ -227,6 +228,23 @@
                         {% endif %}
                     {% else %}
                         <div class="notification is-light poll-admin-waiting">ปิดแบบสำรวจก่อนจึงจะสรุปผลวัน-เวลาประชุมได้</div>
+                    {% endif %}
+                    {% if poll.poll_result %}
+                        <div class="poll-admin-schedule-action">
+                            {% if poll.meeting_events %}
+                                <a href="{{ url_for('meeting_planner.detail_meeting',meeting_id=poll.meeting_events[0].id) }}"
+                                   class="button is-info">
+                                    <span class="icon"><i class="fas fa-eye"></i></span>
+                                    <span>ดูนัดหมายประชุม</span>
+                                </a>
+                            {% else %}
+                                <a href="{{ url_for('meeting_planner.create_meeting', poll_id=poll.id) }}"
+                                   class="button is-success">
+                                    <span class="icon"><i class="fas fa-calendar"></i></span>
+                                    <span>นัดหมายประชุม</span>
+                                </a>
+                            {% endif %}
+                        </div>
                     {% endif %}
                 </div>
             </section>
