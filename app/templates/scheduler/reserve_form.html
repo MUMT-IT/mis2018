@@ -161,6 +161,12 @@
             width: fit-content;
         }
 
+        .refreshment-type-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.25rem 0.75rem;
+        }
+
         .reserve-field-card label.checkbox:hover {
             background: rgba(26, 61, 124, 0.06);
             border-color: rgba(26, 61, 124, 0.14);
@@ -496,9 +502,24 @@
                                         {{ form.refreshment(class='input', type='number', min='1', step='1', placeholder='จำนวนชุด') }}
                                     </div>
                                     <div class="reserve-field-card">
-                                        <label class="label">รายละเอียด</label>
-                                        {{ form.refreshment_detail(class='input', placeholder='เช่น อาหารกลางวันหรืออาหารว่าง',
-                                                required=form.is_refreshment.data) }}
+                                        <label class="label">ประเภทอาหาร</label>
+                                        <div class="refreshment-type-options">
+                                            <label class="checkbox">
+                                                {{ form.snack() }}
+                                                อาหารว่าง
+                                            </label>
+                                            <label class="checkbox">
+                                                {{ form.lunch() }}
+                                                อาหารกลางวัน
+                                            </label>
+                                        </div>
+                                        <p id="refreshment_type_error" class="help is-danger"{% if not form.snack.errors %} hidden{% endif %}>
+                                            {% if form.snack.errors %}{{ form.snack.errors[0] }}{% else %}กรุณาเลือกประเภทอาหารอย่างน้อยหนึ่งรายการ{% endif %}
+                                        </p>
+                                    </div>
+                                    <div class="reserve-field-card is-full">
+                                        <label class="label">ข้อมูลเพิ่มเติม</label>
+                                        {{ form.refreshment_detail(class='textarea') }}
                                     </div>
                                     <div class="reserve-grid is-full refreshment-code-grid">
                                         <div class="reserve-field-card">
@@ -828,9 +849,20 @@
             const refreshmentField = document.getElementById('refreshment_fields');
             const refreshment = document.querySelector('[name="refreshment"]');
             const refreshmentDetail = document.querySelector('[name="refreshment_detail"]');
+            const refreshmentTypes = ['snack', 'lunch']
+                .map(name => document.querySelector(`[name="${name}"]`));
+            const refreshmentTypeError = document.getElementById('refreshment_type_error');
             const refreshmentCodes = ['cost_center', 'iocode', 'product_code']
                 .map(name => document.querySelector(`[name="${name}"]`));
             const occupancy = document.querySelector('[name="occupancy"]');
+
+            function updateRefreshmentTypeValidity() {
+                const needsType = refreshmentCheckbox.checked &&
+                    !refreshmentTypes.some(field => field.checked);
+                const message = needsType ? 'กรุณาเลือกประเภทอาหารอย่างน้อยหนึ่งรายการ' : '';
+                refreshmentTypes.forEach(field => field.setCustomValidity(message));
+                refreshmentTypeError.hidden = !needsType;
+            }
 
             function updateRefreshment(occupancyChanged = false) {
                 refreshmentField.hidden = !refreshmentCheckbox.checked;
@@ -840,6 +872,7 @@
                 refreshmentCodes.forEach(field => {
                     field.required = refreshmentCheckbox.checked;
                 });
+                updateRefreshmentTypeValidity();
 
                 if (refreshmentCheckbox.checked && Number(occupancy.value) > 0 &&
                     (occupancyChanged || !(Number(refreshment.value) > 0))) {
@@ -849,6 +882,9 @@
 
             refreshmentCheckbox.addEventListener('change', function () {
                 updateRefreshment();
+            });
+            refreshmentTypes.forEach(field => {
+                field.addEventListener('change', updateRefreshmentTypeValidity);
             });
             occupancy.addEventListener('input', function () {
                 updateRefreshment(true);
