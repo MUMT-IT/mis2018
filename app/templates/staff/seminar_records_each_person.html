@@ -90,7 +90,7 @@
                 <article class="budget-card used">
                     <div class="budget-label"><i class="fas fa-chart-line mr-2"></i>ยอดที่ใช้ไป</div>
                     <div class="budget-value">{{ "{:,.2f}".format(budget_used) }}</div>
-                    <span class="budget-note">คิดเป็น {{ used_percent }}% ของวงเงินทั้งหมด</span>
+                    <span class="budget-note">บาท · คิดเป็น {{ used_percent }}% ของวงเงินทั้งหมด</span>
                 </article>
                 <article class="budget-card remaining">
                     <div class="budget-label"><i class="fas fa-piggy-bank mr-2"></i>งบประมาณคงเหลือ</div>
@@ -139,7 +139,6 @@
 
         {% if approver or secretary_permission.can() %}
         <section aria-label="เมนูสำหรับผู้ดูแลและผู้บริหาร" class="role-section">
-            <div class="role-heading">เมนูจัดการตามสิทธิ์ผู้ใช้งาน</div>
             <div class="role-grid">
                 {% if approver %}
                 <article class="role-card manager">
@@ -162,8 +161,6 @@
             </div>
         </section>
         {% endif %}
-
-        <footer class="dashboard-footer">ระบบบริหารจัดการงบประมาณพัฒนาบุคลากร</footer>
     </div>
 </section>
 {% endblock %}
