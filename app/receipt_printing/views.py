@@ -36,7 +36,7 @@ from .models import *
 from ..comhealth.models import ComHealthReceiptID
 from ..main import db
 from ..roles import finance_permission, finance_head_permission
-from ..staff.models import StaffPersonalInfo
+from ..staff.models import StaffAccount, StaffPersonalInfo
 from app.org_directory import (
     organizations_in_hierarchy,
 )
@@ -889,6 +889,7 @@ def select_btw_io_code_and_cost_center():
 
 
 @receipt_printing.route('/cost_center/show')
+@login_required
 def show_cost_center():
     missions = Mission.query.all()
     org_id = request.args.get('deptid', type=int)
@@ -915,19 +916,48 @@ def show_cost_center():
 
 
 @receipt_printing.route('/io_code/show')
+@login_required
 def show_io_code():
     io_code = IOCode.query.all()
-    return render_template('receipt_printing/show_io_code.html', io_code=io_code, url_back=request.referrer)
+    return render_template('receipt_printing/show_io_code.html', io_code=io_code)
 
 
 @receipt_printing.route('/gl/show')
+@login_required
 def show_gl():
     gl = ElectronicReceiptGL.query.all()
     return render_template('receipt_printing/show_gl.html', gl=gl, url_back=request.referrer)
 
 
+@receipt_printing.route('/cost-io')
+@login_required
+def show_cost_io():
+    missions = Mission.query.all()
+    org_id = request.args.get('deptid', type=int)
+    mission_id = request.args.get('missionid', type=int)
+    departments = Org.query.order_by(Org.id.asc()).all()
+    department_options = organizations_in_hierarchy(departments)
+    cost_center_query = CostCenter.query
+    if org_id:
+        selected_org = Org.query.get(org_id)
+        org_ids = get_org_and_children_ids(selected_org) if selected_org else [org_id]
+        cost_center_query = cost_center_query.filter(CostCenter.org_id.in_(org_ids))
+    if mission_id:
+        cost_center_query = cost_center_query.filter(CostCenter.mission_id == mission_id)
+    cost_center = cost_center_query.order_by(CostCenter.id.asc()).all()
+    return render_template('receipt_printing/show_cost_io.html',
+                           sel_dept=org_id,
+                           departments=[
+                               {'id': department.id, 'name': department.name, 'depth': depth}
+                               for department, depth in department_options
+                           ], mission_id=mission_id,
+                           missions=[{'id': m.id, 'name': m.name} for m in missions],
+                           cost_center=cost_center
+                           )
+
 @receipt_printing.route('/cost_center/new', methods=['POST', 'GET'])
 @receipt_printing.route('/cost_center/new/<cost_center_id>', methods=['POST', 'GET'])
+@login_required
 def new_cost_center(cost_center_id=None):
     if cost_center_id:
         cost = CostCenter.query.filter_by(id=cost_center_id).first()
@@ -952,6 +982,7 @@ def new_cost_center(cost_center_id=None):
 
 @receipt_printing.route('/io_code/new', methods=['POST', 'GET'])
 @receipt_printing.route('/io_code/<io_code>', methods=['POST', 'GET'])
+@login_required
 def new_IOCode(io_code=None):
     if io_code:
         io_code = IOCode.query.filter_by(id=io_code).first()
@@ -960,7 +991,25 @@ def new_IOCode(io_code=None):
             form.is_active.data = 'Active' if io_code.is_active else 'Inactive'
     else:
         form = IOCodeForm()
+        form.is_active.data = 'Active'
     if form.validate_on_submit():
+        selected_staff_ids = []
+        for staff_id in request.form.getlist('participants'):
+            if staff_id.isdigit():
+                selected_staff_ids.append(int(staff_id))
+
+        selected_staff = []
+        if selected_staff_ids:
+            selected_staff = StaffPersonalInfo.query.filter(
+                StaffPersonalInfo.id.in_(selected_staff_ids)
+            ).all()
+
+        recipient_accounts = []
+        for staff in selected_staff:
+            if staff.staff_account:
+                recipient_accounts.append(staff.staff_account)
+        recipient_accounts.append(current_user)
+
         selected_cost_center_ids = set(request.form.getlist('cost_center'))
         selected_cost_centers = CostCenter.query.filter(
             CostCenter.id.in_(selected_cost_center_ids)
@@ -980,10 +1029,18 @@ def new_IOCode(io_code=None):
                 IOCode_detail = IOCode()
             else:
                 IOCode_detail = old_io_code
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอแก้ไขชื่อ Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการแก้ไขเรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
+            req_title = u'แจ้งผลการดำเนินการแก้ไขชื่อ IO ที่ท่านเกี่ยวข้อง'
         else:
             old_io_code = None
             changing_io_code_id = False
             IOCode_detail = IOCode()
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอสร้างรหัส Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการสร้าง Internal Order ใหม่เรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(form.id.data)
+            req_title = u'แจ้งการเพิ่ม IO ที่ท่านเกี่ยวข้อง'
         IOCode_detail.id = form.id.data
         IOCode_detail.mission = form.mission.data
         IOCode_detail.name = form.name.data
@@ -1012,8 +1069,25 @@ def new_IOCode(io_code=None):
             db.session.delete(old_io_code)
         else:
             IOCode_detail.cost_center = selected_cost_centers
+
+        if not IOCode_detail.is_active:
+            req_msg = u'เรียน ผู้เกี่ยวข้อง\n\nตามหนังสือแจ้งความประสงค์ขอยกเลิก Internal Order เลขที่ {} นั้น\n' \
+                      u'ขอเรียนแจ้งให้ทราบว่าได้ดำเนินการยกเลิก Internal Order ดังกล่าวเรียบร้อยแล้ว\n\n' \
+                      u'จึงเรียนมาเพื่อทราบ\n\nระบบ MIS คณะเทคนิคการแพทย์'.format(IOCode_detail.id)
+            req_title = u'แจ้งผลการดำเนินการยกเลิก IO ที่ท่านเกี่ยวข้อง'
         db.session.commit()
-        flash(u'บันทึกเรียบร้อย.', 'success')
+        recipients = []
+        for account in recipient_accounts:
+            email = (account.email or '').strip()
+            if email:
+                email += '@mahidol.ac.th'
+            if email and email not in recipients:
+                recipients.append(email)
+        if recipients and not current_app.debug:
+            send_mail(recipients, req_title, req_msg)
+        elif current_app.debug:
+            print(recipients, req_title, req_msg)
+        flash(u'บันทึกข้อมูลและส่งอีเมลไปยังผู้เกี่ยวข้องเรียบร้อยแล้ว', 'success')
         return redirect(url_for('receipt_printing.show_io_code'))
     # Check Error
     else:
