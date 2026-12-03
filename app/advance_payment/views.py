@@ -5941,6 +5941,28 @@ def cash_advance_account_manager_settings(_render_after_post=False):
     )
     account_by_id = {account.id: account for account in cash_advance_accounts}
 
+    # Cash advance accounts belong to an organization and its sub-units.
+    children_by_parent = {}
+    for org in db.session.query(Org.id, Org.parent_id).all():
+        if org.parent_id is not None:
+            children_by_parent.setdefault(org.parent_id, []).append(org.id)
+
+    def _org_and_children_ids(org_id):
+        org_ids = set()
+        pending = [org_id] if org_id is not None else []
+        while pending:
+            current_id = pending.pop()
+            if current_id in org_ids:
+                continue
+            org_ids.add(current_id)
+            pending.extend(children_by_parent.get(current_id, []))
+        return org_ids
+
+    account_org_ids = {
+        account.id: _org_and_children_ids(account.org_id)
+        for account in cash_advance_accounts
+    }
+
     active_staff = (
         db.session.query(StaffAccount)
         .join(StaffPersonalInfo, StaffAccount.personal_id == StaffPersonalInfo.id)
@@ -5982,7 +6004,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             if (
                 account is not None
                 and staff is not None
-                and staff_org_id == account.org_id
+                and staff_org_id in account_org_ids.get(account.id, set())
             ):
                 manager_ids_by_account.setdefault(link.bank_account_info_id, []).append(
                     link.staff_account_id
@@ -5992,6 +6014,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             {
                 "id": account.id,
                 "org_id": account.org_id,
+                "org_ids": sorted(account_org_ids.get(account.id, set())),
                 "org_name": account.org.name if account.org else "ไม่ระบุหน่วยงาน",
                 "thai_name": account.thai_name,
                 "account_number": account.account_number,
@@ -6036,7 +6059,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             manager_org_id = getattr(
                 getattr(manager, "personal_info", None), "org_id", None
             )
-            if manager is None or manager_org_id != account.org_id:
+            if manager is None or manager_org_id not in account_org_ids.get(account.id, set()):
                 return _validation_error_response(
                     "ผู้ดูแลบัญชีต้องเป็นบุคลากรที่ยังใช้งานและอยู่ในหน่วยงานเดียวกับบัญชี"
                 )
