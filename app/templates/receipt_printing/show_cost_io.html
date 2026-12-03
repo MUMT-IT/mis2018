@@ -52,19 +52,19 @@
                 <div class="column">
                     <table class="table is-striped is-fullwidth" id="costcentertable">
                         <thead>
-                        <th>Cost Center</th>
                         <th>Mission</th>
                         <th>Org</th>
+                        <th>Cost Center</th>
                         <th>Internal Order (IO)</th>
                         </thead>
                         <tbody>
                         {% for record in cost_center %}
                             <tr>
+                            <td>{{ record.mission.name }}</td>
+                            <td>{{ record.org.name }}</td>
                             <td>
                                 {{ record.id }}
                             </td>
-                            <td>{{ record.mission.name }}</td>
-                            <td>{{ record.org.name }}</td>
                             <td>
                                 {% for io in record.iocodes %}
                                     <li class="io-item">
