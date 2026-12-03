@@ -4982,12 +4982,24 @@ def coordinator_dashboard():
                 dept_org_ids.add(org_id)
                 pending_org_ids.extend(children_by_parent.get(org_id, []))
 
-        directory_users = _get_staff_accounts_from_directory()
-        dept_users = [
-            user
-            for user in directory_users
-            if getattr(getattr(user, "personal_info", None), "org_id", None) in dept_org_ids
-        ] if dept_org_ids else []
+        # Query by org directly here instead of relying on the staff directory
+        # endpoint, which may omit valid borrower accounts from the picker.
+        dept_users = (
+            db.session.query(StaffAccount)
+            .join(StaffPersonalInfo, StaffAccount.personal_id == StaffPersonalInfo.id)
+            .filter(
+                StaffPersonalInfo.org_id.in_(dept_org_ids),
+                StaffPersonalInfo.retirement_date.is_(None),
+                StaffPersonalInfo.resignation_date.is_(None),
+                or_(
+                    StaffPersonalInfo.retired.is_(False),
+                    StaffPersonalInfo.retired.is_(None),
+                ),
+            )
+            .all()
+            if dept_org_ids
+            else []
+        )
 
         if not any(getattr(user, "id", None) == staff.id for user in dept_users):
             dept_users.append(staff)
