@@ -8984,6 +8984,8 @@ def save_checkin_reminder_settings():
         setting.reminder_time = time(8, 29)
     setting.weekdays = ','.join(sorted(set(weekdays)))
     db.session.commit()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify({'status': 'success', 'message': 'บันทึกการตั้งค่าแจ้งเตือนแล้ว'})
     flash('บันทึกการตั้งค่าแจ้งเตือนแล้ว', 'success')
     return redirect(url_for('staff.show_time_report'))
 
