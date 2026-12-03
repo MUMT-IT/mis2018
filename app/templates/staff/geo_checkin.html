@@ -7,6 +7,12 @@
     <style>
         [v-cloak] { display: none; }
         #app .checkin-container { max-width: 720px; }
+        #app .checkin-banner { display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: center; margin-bottom: 1.25rem; border-radius: 10px; }
+        #app .reminder-settings-button { border-radius: 999px; border-color: #79b88f; color: #245f4a; box-shadow: 0 0 14px rgba(72, 187, 120, .4); transition: box-shadow .2s ease, transform .2s ease; }
+        #app .reminder-settings-button:hover { box-shadow: 0 0 20px rgba(72, 187, 120, .58); transform: translateY(-1px); }
+        #app .reminder-settings-button .fa-bell { color: #f2c94c; }
+        #reminderSettingsModal.is-active { display: flex !important; }
+        #reminderSettingsModal .modal-card { max-width: calc(100% - 2rem); }
         #app .gps-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .75rem; padding: .85rem 1rem; margin-bottom: .75rem; border: 1px solid #e1e5e8; border-radius: 8px;
             background-color: #edf2ea;
             background-image: linear-gradient(90deg, rgba(255,255,255,.96), rgba(255,255,255,.86) 60%, rgba(255,255,255,.55)), url("{{ url_for('static', filename='img/checkin-map-background.svg') }}");
@@ -33,6 +39,14 @@
 {% block page_content %}
 <section class="section" id="app" v-cloak>
     <div class="container checkin-container">
+        <img class="checkin-banner" src="{{ 'ui-assets/Gemini_Generated_Image_q4s3e7q4s3e7q4s3.jpg'|s3_asset }}" alt="">
+        <div class="has-text-centered mb-5">
+            <button type="button" class="button is-light reminder-settings-button" id="openReminderSettings"
+                    aria-haspopup="dialog" aria-controls="reminderSettingsModal">
+                <span class="icon"><i class="fas fa-bell" aria-hidden="true"></i></span>
+                <span>ตั้งค่าการเตือนแสกนเข้า-ออกงาน</span>
+            </button>
+        </div>
         <h1 class="title is-4">ลงชื่อเข้า–ออกงาน</h1>
         <p class="subtitle is-6">เลือกสถานที่ที่คุณกำลังปฏิบัติงาน</p>
         <div class="gps-card" :aria-busy="isLoading ? 'true' : 'false'">
@@ -86,10 +100,103 @@
         </section>
     </div>
 </section>
+<div class="modal" id="reminderSettingsModal" aria-hidden="true">
+    <div class="modal-background" data-close-reminder></div>
+    <form class="modal-card" method="post" action="{{ url_for('staff.save_checkin_reminder_settings') }}" role="dialog" aria-modal="true" aria-labelledby="reminderSettingsTitle">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <header class="modal-card-head">
+            <p class="modal-card-title" id="reminderSettingsTitle">ตั้งค่าแจ้งเตือนเข้างาน</p>
+            <button type="button" class="delete" aria-label="ปิด" data-close-reminder></button>
+        </header>
+        <section class="modal-card-body" id="reminderSettingsContent" aria-live="polite">
+            <p class="has-text-grey">กดปุ่มเพื่อโหลดการตั้งค่า...</p>
+        </section>
+        <footer class="modal-card-foot">
+            <button type="submit" class="button is-primary">บันทึก</button>
+            <button type="button" class="button" data-close-reminder>ยกเลิก</button>
+        </footer>
+    </form>
+</div>
 {% endblock %}
 
 {% block scripts %}
     {{ super() }}
+    <script>
+        (function () {
+            var reminderModal = document.getElementById('reminderSettingsModal')
+            var reminderForm = reminderModal.querySelector('form')
+
+            function closeReminderSettings () {
+                reminderModal.classList.remove('is-active')
+                reminderModal.setAttribute('aria-hidden', 'true')
+                document.getElementById('openReminderSettings').focus()
+            }
+
+            document.addEventListener('click', function (event) {
+                if (!event.target.closest('#openReminderSettings')) return
+                reminderModal.classList.add('is-active')
+                reminderModal.setAttribute('aria-hidden', 'false')
+                var content = document.getElementById('reminderSettingsContent')
+                content.innerHTML = '<p class="has-text-grey">กำลังตรวจสอบเวลาเข้างานเฉลี่ย...</p>'
+                fetch("{{ url_for('staff.load_checkin_reminder_settings_content') }}", {
+                    credentials: 'same-origin',
+                    headers: {'X-Requested-With': 'XMLHttpRequest'}
+                }).then(function (response) {
+                    if (!response.ok) throw new Error('Reminder settings could not be loaded')
+                    return response.text()
+                }).then(function (html) {
+                    content.innerHTML = html
+                    var enabledControl = reminderForm.elements.enabled
+                    if (enabledControl) enabledControl.focus()
+                }).catch(function () {
+                    content.innerHTML = '<p class="has-text-danger" role="alert">ไม่สามารถโหลดการตั้งค่าได้ กรุณาลองอีกครั้ง</p>'
+                })
+            })
+            document.querySelectorAll('[data-close-reminder]').forEach(function (button) {
+                button.addEventListener('click', closeReminderSettings)
+            })
+            reminderModal.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape') closeReminderSettings()
+            })
+            reminderForm.addEventListener('submit', function (event) {
+                event.preventDefault()
+                var invalid = reminderForm.elements.enabled.checked && !reminderForm.querySelector('[name="weekdays"]:checked')
+                var invalidModes = reminderForm.elements.enabled.checked && !reminderForm.querySelector('[name="reminder_modes"]:checked')
+                var daysError = document.getElementById('reminderDaysError')
+                var modesError = document.getElementById('reminderModesError')
+                if (daysError) daysError.hidden = !invalid
+                if (modesError) modesError.hidden = !invalidModes
+                if (invalid || invalidModes) return
+
+                var saveButton = reminderForm.querySelector('button[type="submit"]')
+                saveButton.classList.add('is-loading')
+                saveButton.disabled = true
+                fetch(reminderForm.action, {
+                    method: 'POST',
+                    body: new FormData(reminderForm),
+                    credentials: 'same-origin',
+                    headers: {'X-Requested-With': 'XMLHttpRequest'}
+                }).then(function (response) {
+                    if (!response.ok) throw new Error('Reminder settings could not be saved')
+                    return response.json()
+                }).then(function (result) {
+                    if (result.status !== 'success') throw new Error('Reminder settings could not be saved')
+                    closeReminderSettings()
+                    if (window.showToastAlert) showToastAlert('success', result.message)
+                }).catch(function () {
+                    var content = document.getElementById('reminderSettingsContent')
+                    var error = document.createElement('p')
+                    error.className = 'has-text-danger'
+                    error.setAttribute('role', 'alert')
+                    error.textContent = 'บันทึกการตั้งค่าไม่สำเร็จ กรุณาลองอีกครั้ง'
+                    content.appendChild(error)
+                }).finally(function () {
+                    saveButton.classList.remove('is-loading')
+                    saveButton.disabled = false
+                })
+            })
+        })()
+    </script>
     <script>
         window.axios.defaults.headers.common['X-CSRF-TOKEN'] = "{{ csrf_token() }}"
         new Vue({
