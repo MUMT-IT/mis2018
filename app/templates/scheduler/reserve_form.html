@@ -848,7 +848,6 @@
             const refreshmentCheckbox = document.getElementById('is_refreshment');
             const refreshmentField = document.getElementById('refreshment_fields');
             const refreshment = document.querySelector('[name="refreshment"]');
-            const refreshmentDetail = document.querySelector('[name="refreshment_detail"]');
             const refreshmentTypes = ['snack', 'lunch']
                 .map(name => document.querySelector(`[name="${name}"]`));
             const refreshmentTypeError = document.getElementById('refreshment_type_error');
@@ -859,7 +858,7 @@
             function updateRefreshmentTypeValidity() {
                 const needsType = refreshmentCheckbox.checked &&
                     !refreshmentTypes.some(field => field.checked);
-                const message = needsType ? 'กรุณาเลือกประเภทอาหารอย่างน้อยหนึ่งรายการ' : '';
+                const message = needsType ? 'กรุณาเลือกประเภทอาหาร' : '';
                 refreshmentTypes.forEach(field => field.setCustomValidity(message));
                 refreshmentTypeError.hidden = !needsType;
             }
@@ -867,9 +866,7 @@
             function updateRefreshment(occupancyChanged = false) {
                 refreshmentField.hidden = !refreshmentCheckbox.checked;
                 refreshment.disabled = !refreshmentCheckbox.checked;
-                refreshment.required = refreshmentCheckbox.checked;
-                refreshmentDetail.required = refreshmentCheckbox.checked;
-                refreshmentCodes.forEach(field => {
+                refreshment.required = refreshmentCheckbox.checked;refreshmentCodes.forEach(field => {
                     field.required = refreshmentCheckbox.checked;
                 });
                 updateRefreshmentTypeValidity();
