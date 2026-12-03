@@ -8342,6 +8342,20 @@ def delete_participant(attend_id):
             db.session.add(yearly_budget)
     db.session.delete(attend)
     db.session.commit()
+    req_msg = u'เจ้าหน้าที่ HR ได้ดำเนินการยกเลิกรายการเข้าร่วม {} ของ {} เรียบร้อยแล้ว\n\n คณะเทคนิคการแพทย์'.format(attend.seminar.topic, attend.staff.personal_info)
+    req_title = u'แจ้งยกเลิกรายการเข้าร่วมอบรม สัมมนา'
+    recipients = []
+    for account in (current_user, attend.staff):
+        email = (account.email or '').strip() if account else ''
+        if email and '@' not in email:
+            email = email + '@mahidol.ac.th'
+        if email and email not in recipients:
+            recipients.append(email)
+    if not current_app.debug:
+        if recipients:
+            send_mail(recipients, req_title, req_msg)
+    else:
+        print(recipients, req_title, req_msg)
     seminar = StaffSeminar.query.get(seminar_id)
     attends = StaffSeminarAttend.query.filter_by(seminar_id=seminar_id).all()
     return render_template('staff/seminar_attend_info_for_hr.html', seminar=seminar, attends=attends)
