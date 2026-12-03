@@ -513,13 +513,10 @@
                                                 อาหารกลางวัน
                                             </label>
                                         </div>
-                                        <p id="refreshment_type_error" class="help is-danger"{% if not form.snack.errors %} hidden{% endif %}>
-                                            {% if form.snack.errors %}{{ form.snack.errors[0] }}{% else %}กรุณาเลือกประเภทอาหารอย่างน้อยหนึ่งรายการ{% endif %}
-                                        </p>
                                     </div>
                                     <div class="reserve-field-card is-full">
                                         <label class="label">ข้อมูลเพิ่มเติม</label>
-                                        {{ form.refreshment_detail(class='textarea') }}
+                                        {{ form.refreshment_detail(class='textarea', placeholder='ระบุข้อมูลเพิ่มเติมเกี่ยวกับอาหาร') }}
                                     </div>
                                     <div class="reserve-grid is-full refreshment-code-grid">
                                         <div class="reserve-field-card">

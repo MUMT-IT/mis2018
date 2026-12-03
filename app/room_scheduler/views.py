@@ -65,7 +65,7 @@ def _refreshment_types(event):
         label for field, label in ((event.snack, 'อาหารว่าง'), (event.lunch, 'อาหารกลางวัน'))
         if field
     ]
-    return ', '.join(selected_types) or '-'
+    return 'กับ '.join(selected_types) or '-'
 
 
 def _selected_rooms(primary_room):
