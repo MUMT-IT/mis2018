@@ -1690,7 +1690,7 @@ def cancel(event_id=None):
     event_rooms = _event_rooms(event)
     msg = f'{event.creator.fullname} ได้ยกเลิกการจอง {_room_names(event_rooms)} สำหรับ {event.title} เวลา {event_time}.'
     if not current_app.debug:
-        if event.is_refreshment:
+        if event.is_refreshment or event.note:
             coordinators = {coord.id: coord for booked_room in event_rooms for coord in booked_room.coordinators}
             for coord in coordinators.values():
                 try:
@@ -1836,11 +1836,9 @@ def edit_detail(event_id):
                    f'เวลา {event_start.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - '
                    f'{event_end.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}.')
         if event.is_refreshment:
-            msg += (
-                f'\nขอรับอาหารจำนวน {event.refreshment} ชุด'
-                f'\nประเภทอาหาร: {_refreshment_types(event)}'
-                f'\nข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
-            )
+            msg += f'\nขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+        if event.refreshment_detail:
+            msg += f'\nข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
         if event.note:
             msg += f'\nมีความต้องการเพิ่มเติมคือ {event.note}'
 
@@ -1873,11 +1871,9 @@ def edit_detail(event_id):
                 f'เวลา {new_event_times}.'
             )
             if new_events[0].is_refreshment:
-                msg += (
-                    f'\nขอรับอาหารจำนวน {new_events[0].refreshment} ชุด'
-                    f'\nประเภทอาหาร: {_refreshment_types(new_events[0])}'
-                    f'\nข้อมูลเพิ่มเติมคือ {new_events[0].refreshment_detail}'
-                )
+                msg += f'\nขอรับ{_refreshment_types(new_events[0])} จำนวน {new_events[0].refreshment} ชุด'
+            if new_events[0].refreshment_detail:
+                msg += f'\nข้อมูลเพิ่มเติมคือ {new_events[0].refreshment_detail}'
             if new_events[0].note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_events[0].note}'
             title = f'แจ้งนัดหมาย{new_events[0].category}'
@@ -2333,11 +2329,9 @@ def room_reserve(room_id):
                        f'เวลา {startdatetime.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - {enddatetime.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}.'
                        )
             if new_event.is_refreshment:
-                msg += (
-                    f'\nขอรับอาหารจำนวน {new_event.refreshment} ชุด'
-                    f'\nประเภทอาหาร: {_refreshment_types(new_event)}'
-                    f'\nข้อมูลเพิ่มเติมคือ {new_event.refreshment_detail}'
-                )
+                msg += f'\nขอรับ{_refreshment_types(new_event)} จำนวน {new_event.refreshment} ชุด'
+            if new_event.refreshment_detail:
+                msg += f'\nข้อมูลเพิ่มเติมคือ {new_event.refreshment_detail}'
             if new_event.note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_event.note}'
             if not current_app.debug:
@@ -2416,8 +2410,28 @@ def room_event_list():
         ))
     )
     for event in query:
-        if event.is_refreshment:
-            flash(f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} ต้องการอาหารจำนวน {event.refreshment} ชุด ประเภท{_refreshment_types(event)} เป็น{event.refreshment_detail}', 'warning')
+        if event.is_refreshment or event.note:
+            if event.is_refreshment and not event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+                )
+                if event.refreshment_detail:
+                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+            elif not event.is_refreshment and event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'มีความต้องการเพิ่มเติมคือ {event.note}'
+                )
+            else:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+                )
+                if event.refreshment_detail:
+                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+                message += f' มีความต้องการเพิ่มเติมคือ {event.note}'
+            flash(message, 'warning')
     return render_template('scheduler/room_event_list.html')
 
 
