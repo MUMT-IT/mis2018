@@ -4968,12 +4968,26 @@ def coordinator_dashboard():
     if is_borrower_mode:
         current_org = _get_staff_org(staff)
         current_org_id = getattr(current_org, "id", None)
+        dept_org_ids = set()
+        if current_org_id is not None:
+            children_by_parent = {}
+            for org_id, parent_id in db.session.query(Org.id, Org.parent_id).all():
+                if parent_id is not None:
+                    children_by_parent.setdefault(parent_id, []).append(org_id)
+            pending_org_ids = [current_org_id]
+            while pending_org_ids:
+                org_id = pending_org_ids.pop()
+                if org_id in dept_org_ids:
+                    continue
+                dept_org_ids.add(org_id)
+                pending_org_ids.extend(children_by_parent.get(org_id, []))
+
         directory_users = _get_staff_accounts_from_directory()
         dept_users = [
             user
             for user in directory_users
-            if getattr(getattr(user, "personal_info", None), "org_id", None) == current_org_id
-        ] if current_org_id else []
+            if getattr(getattr(user, "personal_info", None), "org_id", None) in dept_org_ids
+        ] if dept_org_ids else []
 
         if not any(getattr(user, "id", None) == staff.id for user in dept_users):
             dept_users.append(staff)
@@ -5133,7 +5147,7 @@ def coordinator_dashboard():
                 .join(StaffAccount, StaffAccount.id == BorrowingTicket.borrower_id)
                 .join(StaffPersonalInfo, StaffPersonalInfo.id == StaffAccount.personal_id)
                 .filter(
-                    StaffPersonalInfo.org_id == current_org_id,
+                    StaffPersonalInfo.org_id.in_(dept_org_ids),
                     BorrowingTicket.status_id.in_(_status_ids("borrowing_ticket", ["APPROVED", "PARTIAL_RETURN"])),
                 )
             )
