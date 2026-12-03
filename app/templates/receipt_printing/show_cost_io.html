@@ -8,11 +8,8 @@
     list-style: none;
     padding: 8px 5px;
     border-bottom: 1px solid #ddd;
-}
+    }
 
-.io-item:last-child {
-    border-bottom: none;
-}
 </style>
 {% endblock %}
 
@@ -70,9 +67,11 @@
                             <td>{{ record.org.name }}</td>
                             <td>
                                 {% for io in record.iocodes %}
-                                    {% if io.is_active %}
-                                    <li class="io-item">{{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}</li>
-                                    {% endif %}
+                                    <li class="io-item">
+                                        {% if not io.is_active %}<del>{% endif %}
+                                        {{ io.id }}{% if io.name %} - {{ io.name }}{% endif %}
+                                        {% if not io.is_active %}</del>{% endif %}
+                                    </li>
                                 {% endfor %}
                             </td>
                         {% endfor %}
