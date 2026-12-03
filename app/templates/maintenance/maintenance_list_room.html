@@ -54,6 +54,7 @@
         .maintenance-room { color: #15284d; font-weight: 800; text-align: left !important; }
         .maintenance-system-label { align-items: center; display: inline-flex; gap: .4rem; justify-content: center; }
         .maintenance-system-label .icon { color: #3d73c9; }
+        .maintenance-status-cell { align-items: center; display: flex; flex-direction: column; width: 100%; }
         .maintenance-status { align-items: center; border: 2px solid; border-radius: 15px; display: inline-flex; flex-direction: column; gap: .18rem; justify-content: center; min-height: 56px; min-width: 116px; padding: .45rem .7rem; }
         a.maintenance-status { text-decoration: none; transition: box-shadow .16s ease, transform .16s ease; }
         a.maintenance-status:hover { box-shadow: 0 7px 14px rgba(18,39,84,.13); color: inherit; transform: translateY(-2px); }
@@ -66,10 +67,12 @@
         .maintenance-status-note { font-size: .77rem; line-height: 1.1; }
         .maintenance-status-days { font-size: .7rem; line-height: 1.1; opacity: .82; }
         .maintenance-status-days.is-overdue { color: #b96900; font-weight: 800; opacity: 1; }
-        .maintenance-status-remark { color: #506078; font-size: .75rem; margin: .35rem auto 0; max-width: 220px; }
+        .maintenance-status-icons { align-items: flex-start; display: flex; gap: .65rem; justify-content: center; margin-top: .35rem; }
+        .maintenance-status-remark { color: #506078; font-size: .75rem; max-width: 220px; }
         .maintenance-status-remark summary { color: #3269b2; cursor: pointer; display: inline-flex; font-size: .95rem; list-style: none; }
         .maintenance-status-remark summary::-webkit-details-marker { display: none; }
         .maintenance-status-remark-text { line-height: 1.4; margin-top: .3rem; overflow-wrap: anywhere; white-space: pre-line; }
+        .maintenance-status-repair { color: #bd314b; display: inline-block; font-size: .85rem; }
         .maintenance-setup-btn { align-items: center; background: linear-gradient(180deg,#f1f7ff,#e5efff); border: 1px solid rgba(47,101,192,.18); border-radius: 14px; color: #255ea8; display: inline-flex; font-weight: 800; gap: .35rem; padding: .55rem .75rem; text-decoration: none; }
         .maintenance-setup-btn:hover { background: #daeaff; color: #173f78; }
         @media screen and (max-width: 768px) { .maintenance-head { flex-direction: column; } .maintenance-updated { text-align: left; white-space: normal; } .maintenance-summary { grid-template-columns: 1fr; } }
@@ -79,16 +82,23 @@
 {% block page_content %}
 {% include "maintenance/nav.html" %}
 {% macro render_system_status(status, room_id, system_id) %}
+    <div class="maintenance-status-cell">
     {% if status %}
         <a class="maintenance-status {% if status.status == 'unavailable' %}is-unavailable{% elif status.is_overdue or status.status == 'minor_issue' %}is-minor{% else %}is-checked{% endif %}" href="{{ url_for('maintenance.maintenance_system_check', room_id=room_id, prefill_system_id=system_id) }}" title="เปิดผลตรวจล่าสุดเพื่อแก้ไขข้อมูล">
             <span class="maintenance-status-date">{{ status.checked_at }}</span>
             <span class="maintenance-status-note">{% if status.status == 'unavailable' %}ไม่พร้อมใช้งาน{% elif status.is_overdue %}ผ่านไปแล้ว {{ status.days_since }} วัน{% elif status.status == 'minor_issue' %}พบปัญหาเล็กน้อย{% else %}ปกติ{% endif %}</span>
             <span class="maintenance-status-days {% if status.is_overdue %}is-overdue{% endif %}">ตรวจมาแล้ว {{ status.days_since }} วัน</span>
         </a>
-        {% if status.remark %}<details class="maintenance-status-remark"><summary title="ดูหมายเหตุ" aria-label="ดูหมายเหตุ"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></summary><div class="maintenance-status-remark-text">{{ status.remark }}</div></details>{% endif %}
     {% else %}
         <div class="maintenance-status is-neutral"><span class="maintenance-status-date">-</span><span class="maintenance-status-note">ยังไม่ตรวจ</span></div>
     {% endif %}
+    {% if (status and status.remark) or (room_id, system_id) in repairing_room_systems %}
+        <div class="maintenance-status-icons">
+            {% if status and status.remark %}<details class="maintenance-status-remark"><summary title="ดูหมายเหตุ" aria-label="ดูหมายเหตุ"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></summary><div class="maintenance-status-remark-text">{{ status.remark }}</div></details>{% endif %}
+            {% if (room_id, system_id) in repairing_room_systems %}<span class="maintenance-status-repair" title="มีครุภัณฑ์ส่งซ่อม" aria-label="มีครุภัณฑ์ส่งซ่อม"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></span>{% endif %}
+        </div>
+    {% endif %}
+    </div>
 {% endmacro %}
 <section class="section maintenance-page">
     <div class="container">
@@ -179,6 +189,7 @@
             </div>
 
             <form class="maintenance-filter" method="get" action="{{ url_for('maintenance.maintenance_list_room') }}">
+                <a class="button is-light" href="{{ url_for('maintenance.maintenance_list_room', openExternalBrowser=1) }}" onclick="const url = new URL(window.location.href); url.searchParams.set('openExternalBrowser', '1'); this.href = url.toString();"><span class="icon"><i class="fa-solid fa-arrow-up-right-from-square"></i></span><span>เปิดด้วย Browser อื่น</span></a>
                 <div class="field has-addons mb-0">
                     <div class="control"><input class="input" type="text" name="q" value="{{ q }}" placeholder="ค้นหาชื่อ หรือหมายเลขห้อง"></div>
                     <div class="control"><button type="submit" class="button is-info"><span class="icon"><i class="fa-solid fa-magnifying-glass"></i></span><span>ค้นหา</span></button></div>

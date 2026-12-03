@@ -192,12 +192,28 @@ def maintenance_list_room():
     system_statuses = _get_latest_room_system_check_statuses(
         [room.id for room in pagination.items]
     )
+    repairing_room_systems = set()
+    page_room_ids = [room.id for room in pagination.items]
+    if page_room_ids:
+        repairing_room_systems = set(
+            repairing_equipment_query.join(
+                MaintenanceRoomSystemEquipment,
+                MaintenanceRoomSystemEquipment.procurement_detail_id == ProcurementDetail.id
+            ).filter(
+                MaintenanceRoomSystemEquipment.room_id.in_(page_room_ids),
+                MaintenanceRoomSystemEquipment.is_active.is_(True)
+            ).with_entities(
+                MaintenanceRoomSystemEquipment.room_id,
+                MaintenanceRoomSystemEquipment.system_id
+            ).distinct().all()
+        )
     return render_template(
         'maintenance/maintenance_list_room.html',
         pagination=pagination,
         q=q,
         systems=systems,
         system_statuses=system_statuses,
+        repairing_room_systems=repairing_room_systems,
         unavailable_room_count=unavailable_room_count,
         overdue_room_count=overdue_room_count,
         unavailable_room_items=unavailable_room_items,
