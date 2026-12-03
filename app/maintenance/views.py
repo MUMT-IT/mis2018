@@ -43,7 +43,8 @@ def _get_latest_room_system_check_statuses(room_ids):
             'checked_at': checked_at.strftime('%d/%m/%Y'),
             'days_since': days_since,
             'is_overdue': days_since > 30,
-            'status': submission.status
+            'status': submission.status,
+            'remark': submission.remark
         }
     return statuses
 
@@ -191,12 +192,28 @@ def maintenance_list_room():
     system_statuses = _get_latest_room_system_check_statuses(
         [room.id for room in pagination.items]
     )
+    repairing_room_systems = set()
+    page_room_ids = [room.id for room in pagination.items]
+    if page_room_ids:
+        repairing_room_systems = set(
+            repairing_equipment_query.join(
+                MaintenanceRoomSystemEquipment,
+                MaintenanceRoomSystemEquipment.procurement_detail_id == ProcurementDetail.id
+            ).filter(
+                MaintenanceRoomSystemEquipment.room_id.in_(page_room_ids),
+                MaintenanceRoomSystemEquipment.is_active.is_(True)
+            ).with_entities(
+                MaintenanceRoomSystemEquipment.room_id,
+                MaintenanceRoomSystemEquipment.system_id
+            ).distinct().all()
+        )
     return render_template(
         'maintenance/maintenance_list_room.html',
         pagination=pagination,
         q=q,
         systems=systems,
         system_statuses=system_statuses,
+        repairing_room_systems=repairing_room_systems,
         unavailable_room_count=unavailable_room_count,
         overdue_room_count=overdue_room_count,
         unavailable_room_items=unavailable_room_items,
@@ -282,16 +299,13 @@ def maintenance_system_check():
             if is_unavailable and not remark:
                 errors.append(f'{system.name}: กรุณาระบุหมายเหตุเมื่อเลือกไม่พร้อมใช้งาน')
                 continue
-            missing_required = [
-                item.label for item in check_items
-                if item.is_required and item.id not in system_checked_item_ids
-            ]
-            if missing_required and not is_unavailable:
-                errors.append(f'{system.name}: กรุณาตรวจรายการบังคับ ' + ', '.join(missing_required))
-                continue
+            has_missing_required = any(
+                item.is_required and item.id not in system_checked_item_ids
+                for item in check_items
+            )
             status = (
                 'unavailable' if is_unavailable
-                else ('normal' if check_items and len(system_checked_item_ids) == len(check_items) else 'minor_issue')
+                else ('minor_issue' if has_missing_required else 'normal')
             )
             systems_to_save.append((system, check_items, system_checked_item_ids, remark, status))
 
@@ -331,7 +345,7 @@ def maintenance_system_check():
                         ))
             db.session.commit()
             flash('บันทึกการตรวจเช็คอุปกรณ์เรียบร้อย', 'success')
-            return redirect(url_for('maintenance.maintenance_system_check', room_id=room.id))
+            return redirect(url_for('maintenance.maintenance_list_room'))
 
     latest_submissions = {}
     submission_rows = MaintenanceRoomSystemCheckSubmission.query.filter(

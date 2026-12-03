@@ -65,13 +65,14 @@ def test_jobs_registers_weekday_checkin_reminder(monkeypatch):
     assert scheduler.started is True
 
 
-def test_jobs_registers_two_weekday_checkout_reminder_rounds(monkeypatch):
+def test_jobs_registers_four_weekday_checkout_reminder_rounds(monkeypatch):
     jobs = _import_jobs(monkeypatch)
     rounds = [kwargs for func, _, kwargs in jobs.scheduler.added_jobs
               if func is jobs.send_checkout_reminder]
 
     assert [(item['hour'], item['minute'], item['kwargs']['round_time'])
-            for item in rounds] == [('16', '30', '16:30'), ('17', '00', '17:00')]
+            for item in rounds] == [('16', '30', '16:30'), ('16', '40', '16:40'),
+                                     ('16', '50', '16:50'), ('17', '00', '17:00')]
     assert all(item['day_of_week'] == 'mon-fri' for item in rounds)
     assert all(item['timezone'] == 'Asia/Bangkok' for item in rounds)
 
@@ -237,3 +238,19 @@ def test_send_overdue_checkin_request_reminder_posts_tokenized_request(monkeypat
     assert captured['method'] == 'POST'
     assert captured['url'] == 'https://example.test/staff/admin/line-remind-overdue-checkin-requests'
     assert captured['params']['job_token'] == 'test-job-token'
+
+
+def test_personalized_schedule_and_daily_refresh(monkeypatch):
+    jobs = _import_jobs(monkeypatch)
+    entries = [(args, kwargs) for func, args, kwargs in jobs.scheduler.added_jobs
+               if func is jobs.send_personalized_checkin_reminders]
+    assert [(kw['hour'], kw['minute']) for _, kw in entries] == [('8', '*/5'), ('9', '0')]
+    assert all(args == ('cron',) and kw['timezone'] == 'Asia/Bangkok'
+               and kw['day_of_week'] == 'mon-fri' for args, kw in entries)
+    daily = [kw for func, _, kw in jobs.scheduler.added_jobs if func is jobs.refresh_staff_reminder_times]
+    assert len(daily) == 1 and daily[0]['hour'] == '4' and daily[0]['minute'] == '00'
+    assert daily[0]['timezone'] == 'Asia/Bangkok'
+    calls = []
+    monkeypatch.setattr(jobs, '_run_flask_cli', lambda *args: calls.append(args))
+    jobs.send_personalized_checkin_reminders()
+    assert calls == [('send_personalized_checkin_reminders', ['staff-reminders', 'send-due'], 240)]

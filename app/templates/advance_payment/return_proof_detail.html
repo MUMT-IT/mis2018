@@ -25,14 +25,13 @@
           <strong class="text-success">{{ "{:,.2f}".format(return_detail.amount_spent or 0) }} บาท</strong>
         </div>
         <div class="col-6 col-sm-4 col-md-3">
-          <span class="text-muted small d-block">วันที่ส่งเอกสาร</span>
+          <span class="text-muted small d-block">วันที่บันทึกข้อมูล</span>
           <strong class="text-dark">{{ return_detail.created_at|thai_date }}</strong>
         </div>
         <div class="col-6 col-sm-4 col-md-3">
             <span class="text-muted small d-block">สถานะปัจจุบัน</span>
             {% set r_status = return_detail.status %}
-            {% if return_detail.status|lower in ['ปฏิเสธ'] %}{% set r_status = 'ปฏิเสธใบเบิก' %}{% endif %}
-            <span class="badge {{ status_badge_class(return_detail.status) }} mt-1">{{ r_status }}</span>
+            <span class="badge {{ status_badge_class(return_detail.status_code) }} mt-1">{{ return_detail.status }}</span>
         </div>
         <div class="col-6 col-sm-4 col-md-3">
           <span class="text-muted small d-block">หมายเลขฎีกา</span>
@@ -49,7 +48,7 @@
         {% if return_detail.rejection_comment %}
         <div class="col-12 mt-3">
             <h6 class="fw-bold text-danger">ข้อเสนอแนะการปฏิเสธล่าสุด:</h6>
-            <p style="white-space: pre-line;" class="mb-2 p-2 {% if return_detail.status|lower in ['ปฏิเสธ', 'ฎีกาถูกตีกลับจากกองคลัง'] %}rounded border text-dark bg-danger-subtle border-danger-subtle{% else %}text-muted small{% endif %}">{{ return_detail.rejection_comment|latest_rejection_comment }}</p>
+            <p style="white-space: pre-line;" class="mb-2 p-2 {% if return_detail.status_code in ['REJECTED', 'CLOSING_REJECTED'] %}rounded border text-dark bg-danger-subtle border-danger-subtle{% else %}text-muted small{% endif %}">{{ return_detail.rejection_comment|latest_rejection_comment }}</p>
         </div>
         {% endif %}
       </div>
@@ -69,7 +68,7 @@
         </a>
       </div>
     {% endif %}
-    {% if advance_payment_role != 'finance' and return_detail.status|lower == 'รอยืนยันการแก้ไข' %}
+    {% if advance_payment_role != 'finance' and return_detail.status_code == 'EDIT_CONFIRMATION_REQUIRED' %}
       <div class="d-flex gap-2 justify-content-md-end mt-3">
         <form method="POST" action="{{ url_for('advance_payment.confirm_return_edit', return_id=return_detail.id) }}" class="m-0">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -79,7 +78,7 @@
     {% endif %}
     {% if advance_payment_role == 'finance' %}
     <div class="d-flex gap-2 justify-content-md-end mt-3">
-        {% if return_detail.old_document_number and return_detail.status|lower == 'ผ่านการตรวจสอบ' %}
+        {% if return_detail.old_document_number and return_detail.status_code == 'APPROVED' %}
             <button
                 type="button"
                 class="btn btn-danger btn-sm fw-bold px-3 py-1.5"
@@ -97,7 +96,7 @@
                 ฎีกาถูกตีกลับจากกองคลัง
             </button>
         {% endif %}
-        {% if return_detail.status|lower == 'รอตรวจสอบ' %}
+        {% if return_detail.status_code == 'PENDING' %}
             <form id="returnCheckingForm{{ return_detail.id }}" method="POST" action="{{ url_for('advance_payment.mark_return_checking', return_id=return_detail.id) }}" data-ajax-validation="true" class="d-none">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 {% if return_detail.has_over_limit_item %}<input type="hidden" name="high_amount_acknowledged" value="0">{% endif %}
@@ -115,23 +114,43 @@
                 เริ่มการตรวจสอบ
             </button>
         {% endif %}
-        {% if return_detail.status|lower == 'กำลังตรวจสอบ' %}
-            <form id="returnProofedForm{{ return_detail.id }}" method="POST" action="{{ url_for('advance_payment.mark_return_proofed', return_id=return_detail.id) }}" data-ajax-validation="true" class="d-none">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                {% if return_detail.has_over_limit_item %}<input type="hidden" name="dean_document_acknowledged" value="0">{% endif %}
-            </form>
+        {% if return_detail.status_code == 'IN_PROGRESS' %}
             <button type="button" class="btn btn-primary btn-sm fw-bold px-3 py-1.5"
-                data-popup-trigger="true"
-                data-popup-title="ยืนยันการส่งแบบฟอร์ม"
-                data-popup-message="{% if return_detail.has_over_limit_item %}กรุณายืนยันว่าได้ตรวจสอบเอกสารอนุมัติจากคณบดีสำหรับใบเสร็จยอดเกิน 100,000 บาทแล้ว{% else %}คุณต้องการส่งเอกสารนี้ไปยังสถานะ 'ผ่านการตรวจสอบ' ใช่หรือไม่?{% endif %}"
-                data-popup-target-form-id="returnProofedForm{{ return_detail.id }}"
-                data-popup-require-acknowledgement="{{ 'true' if return_detail.has_over_limit_item else 'false' }}"
-                data-popup-acknowledgement-field-name="dean_document_acknowledged"
-                data-popup-acknowledgement-label="ยืนยันว่าได้ทำการตรวจสอบแล้ว"
-                data-popup-confirm-text="ตกลงและส่งแบบฟอร์ม"
-                data-popup-confirm-class="btn-warning">
+                data-bs-toggle="modal" data-bs-target="#approveReturnModal{{ return_detail.id }}">
                 ยืนยันการตรวจสอบ
             </button>
+            <div class="modal fade text-start" id="approveReturnModal{{ return_detail.id }}" tabindex="-1" aria-labelledby="approveReturnTitle{{ return_detail.id }}" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                    <form id="returnProofedForm{{ return_detail.id }}" method="POST" action="{{ url_for('advance_payment.mark_return_proofed', return_id=return_detail.id) }}" data-ajax-validation="true" class="modal-content">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="modal-header py-2">
+                            <h5 class="modal-title fw-bold" id="approveReturnTitle{{ return_detail.id }}">เลือกหมวดรายการส่งใช้เงินยืม</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                        </div>
+                        <div class="modal-body py-2">
+                            {% set noncash_items = return_detail.receipt_items|rejectattr('is_cash')|list %}
+                            {% if noncash_items %}
+                                <p class="text-muted small mb-2">เลือกหนึ่งหมวดต่อรายการใบเสร็จก่อนยืนยันการตรวจสอบ</p>
+                                {% include 'advance_payment/_return_category_fields.html' %}
+                            {% elif return_detail.receipt_items %}
+                                <p class="mb-0">รายการนี้เป็นเงินสด ไม่ต้องเลือกหมวดรายการ</p>
+                            {% else %}
+                                <p class="text-danger mb-0">ไม่พบรายการใบเสร็จสำหรับการอนุมัติ</p>
+                            {% endif %}
+                            {% if return_detail.has_over_limit_item %}
+                                <div class="form-check mt-3">
+                                    <input class="form-check-input" type="checkbox" id="deanDocumentAcknowledged{{ return_detail.id }}" name="dean_document_acknowledged" value="1" required>
+                                    <label class="form-check-label" for="deanDocumentAcknowledged{{ return_detail.id }}">ยืนยันว่าได้ตรวจสอบเอกสารอนุมัติจากคณบดีสำหรับใบเสร็จยอดเกิน 100,000 บาทแล้ว</label>
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="modal-footer py-2">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                            <button type="submit" class="btn btn-primary">ตกลงและส่งแบบฟอร์ม</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
             <button type="button" class="btn btn-danger btn-sm fw-bold px-3 py-1.5" data-bs-toggle="modal" data-bs-target="#rejectReturnModal{{ return_detail.id }}">
                 ปฏิเสธหลักฐาน
             </button>
@@ -156,6 +175,31 @@
                 </div>
             </div>
            {% endif %}
+        {% set noncash_items = return_detail.receipt_items|rejectattr('is_cash')|list %}
+        {% if return_detail.approved_at and noncash_items %}
+            <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 py-1.5"
+                data-bs-toggle="modal" data-bs-target="#editReturnCategoriesModal{{ return_detail.id }}">
+                จัดหมวดรายการ
+            </button>
+            <div class="modal fade text-start" id="editReturnCategoriesModal{{ return_detail.id }}" tabindex="-1" aria-labelledby="editReturnCategoriesTitle{{ return_detail.id }}" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                    <form method="POST" action="{{ url_for('advance_payment.update_return_categories', return_id=return_detail.id) }}" data-ajax-validation="true" class="modal-content">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="modal-header py-2">
+                            <h5 class="modal-title fw-bold" id="editReturnCategoriesTitle{{ return_detail.id }}">จัดหมวดรายการส่งใช้เงินยืม</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+                        </div>
+                        <div class="modal-body py-2">
+                            {% include 'advance_payment/_return_category_fields.html' %}
+                        </div>
+                        <div class="modal-footer py-2">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                            <button type="submit" class="btn btn-primary">บันทึกหมวดรายการ</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
         </div>
     {% endif %}
     </div>
@@ -201,6 +245,9 @@
                 
                 <td style="width: 20%;">
                     {{ file.receipt_item.description if file.receipt_item and file.receipt_item.description else '-' }}
+                    {% if advance_payment_role == 'finance' and file.receipt_item and file.receipt_item.category_type %}
+                      <div class="small text-muted">หมวดรายการ: {{ finance_category_labels.get(file.receipt_item.category_type, '-') }}</div>
+                    {% endif %}
                 </td>
                 
                 <td class="fw-bold text-secondary">
@@ -212,10 +259,18 @@
 
                 <td>
                   {% if file.proof_reference %}
-                    <div class="border rounded bg-light d-flex align-items-center justify-content-center overflow-hidden" style="width: 60px; height: 60px;" title="{{ file.original_filename or file.filename }}">
                     {% set proof_filename = file.filename or file.proof_reference or '' %}
+                    {% set is_previewable_proof = proof_filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp', '.pdf')) %}
+                    <div class="border rounded bg-light d-flex align-items-center justify-content-center overflow-hidden{% if is_previewable_proof %} evidence-preview-trigger{% endif %}"
+                         style="width: 60px; height: 60px;"
+                         title="{{ file.original_filename or file.filename }}{% if is_previewable_proof %} — วางเมาส์เพื่อดูตัวอย่าง หรือคลิกเพื่อเปิดค้างไว้{% endif %}"
+                         {% if is_previewable_proof %}tabindex="0" role="button"
+                         aria-label="ดูตัวอย่าง {{ file.original_filename or file.filename or 'ไฟล์หลักฐาน' }}"
+                         data-preview-url="{{ file.proof_reference|advance_payment_file_url }}"
+                         data-preview-title="{{ file.original_filename or file.filename or 'ไฟล์หลักฐาน' }}"
+                         data-preview-type="{{ 'pdf' if proof_filename.lower().endswith('.pdf') else 'image' }}"{% endif %}>
                     {% if proof_filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')) %}
-                        <img src="{{ file.proof_reference|advance_payment_file_url }}" alt="Thumbnail" class="w-100 h-100" style="object-fit: cover;">
+                        <img src="{{ file.proof_reference|advance_payment_file_url }}" alt="ภาพย่อ {{ file.original_filename or file.filename or 'ไฟล์หลักฐาน' }}" class="w-100 h-100" style="object-fit: cover;">
                     {% else %}
                         <i class="bi bi-file-earmark fs-2 text-primary"></i>
                     {% endif %}
@@ -421,5 +476,6 @@ function bindModalReceiptAgeWarnings() {
   });
 }
 </script>
+{% include 'advance_payment/_evidence_hover_preview.html' %}
 {% endblock %}
 

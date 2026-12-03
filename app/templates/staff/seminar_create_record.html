@@ -38,12 +38,15 @@
                     </ul>
                 </div>
             </div>
-
-            <div class="columns">
-                <div class="column has-text-centered">
-                    <p class="title is-size-4">{{ seminar.topic }}</p>
-                    <p class="subtitle is-size-4">จัดขึ้นวันที่ {{ seminar.start_datetime|localdatetime }} -
-                        {{ seminar.end_datetime|localdatetime }}</p>
+            <div class="box">
+                <div class="columns">
+                    <div class="column has-text-centered">
+                        <p class="title is-size-4">{{ seminar.topic_type }}: {{ seminar.topic }}</p>
+                        <p class="subtitle is-size-4">จัดขึ้นวันที่ {{ seminar.start_datetime|localdatetime }} -
+                            {{ seminar.end_datetime|localdatetime }}</p>
+                        <p class="subtitle is-size-4">สถานที่: {{ seminar.location }} {% if seminar.is_online %}(จัดผ่านช่องทาง Online){% endif %}</p>
+                        <p class="subtitle is-size-4">หน่วยงานที่จัด: {{ seminar.organize_by }}</p>
+                    </div>
                 </div>
             </div>
             <hr>
@@ -341,7 +344,7 @@
                             <div>
                                 <label>ผู้อนุมัติ</label>
                                 <div class="select">
-                                {{ form.approver(required=True,**{'hx-get': url_for('staff.get_positions', selected_position_id=edit_position_id),
+                                {{ form.approver(required=True,**{'hx-get': url_for('staff.get_positions', selected_position_id=edit_position_id, prefer_current_user_org=1),
                                 'hx-target': '#related-position', 'hx-swap': 'innerHTML', 'hx-trigger': 'change, load'}) }}
                                 </div>
                             </div>

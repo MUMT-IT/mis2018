@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+
+{% block title %}จัดการรอบ Lucky Draw{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        {% include "messages.html" %}
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Lucky Draw · Admin</p>
+                    <h1 class="title is-3">จัดการรอบ Lucky Draw</h1>
+                </div>
+                <a class="button is-light" href="{{ url_for('staff.lucky_draw') }}">กลับหน้า Lucky Draw</a>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">สร้างรอบใหม่</h2>
+                <form method="post">
+                    {{ form.hidden_tag() }}
+                    <input type="hidden" name="action" value="create_round">
+                    <div class="field">
+                        {{ form.name.label(class="label") }}
+                        <div class="control">{{ form.name(class="input", maxlength="255", placeholder="เช่น งานปีใหม่ 2569") }}</div>
+                        {% for error in form.name.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field">{{ form.submit(class="button is-primary") }}</div>
+                </form>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">รอบที่มีอยู่</h2>
+                <div class="table-container">
+                    <table class="table is-fullwidth is-hoverable">
+                        <thead><tr><th>ชื่อรอบ</th><th>สถานะ</th><th>จำนวนรางวัล</th><th>ผู้สร้าง</th><th></th></tr></thead>
+                        <tbody>
+                            {% for draw_round in rounds %}
+                                <tr>
+                                    <td>{{ draw_round.name }}</td>
+                                    <td><span class="tag {% if draw_round.status == 'open' %}is-success{% elif draw_round.status == 'closed' %}is-dark{% else %}is-warning{% endif %} is-light">{{ {'draft': 'ฉบับร่าง', 'open': 'เปิดให้จับรางวัล', 'closed': 'ปิดรอบ'}[draw_round.status] }}</span></td>
+                                    <td>{{ draw_round.prizes|length }}</td>
+                                    <td>{{ draw_round.created_by.fullname if draw_round.created_by else '-' }}</td>
+                                    <td class="has-text-right"><a class="button is-small is-link is-light" href="{{ url_for('staff.lucky_draw_admin_round', round_id=draw_round.id) }}">จัดการ</a></td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="5" class="has-text-centered has-text-grey">ยังไม่มีรอบ Lucky Draw</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+{% endblock %}

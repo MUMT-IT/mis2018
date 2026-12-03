@@ -8,7 +8,7 @@ from dateutil.relativedelta import relativedelta
 from pytz import timezone
 from marshmallow import fields
 from app.models import Org, OrgSchema, OrgStructure, KPI, StrategyActivity, KPICascade
-from datetime import datetime
+from datetime import datetime, time
 
 AWS_ACCESS_KEY_ID = os.getenv('BUCKETEER_AWS_ACCESS_KEY_ID')
 AWS_SECRET_ACCESS_KEY = os.getenv('BUCKETEER_AWS_SECRET_ACCESS_KEY')
@@ -96,6 +96,35 @@ class Role(db.Model):
 user_roles = db.Table('user_roles',
                       db.Column('staff_account_id', db.Integer(), db.ForeignKey('staff_account.id')),
                       db.Column('role_id', db.Integer(), db.ForeignKey('roles.id')))
+
+
+class StaffCheckinReminderDelivery(db.Model):
+    __tablename__ = 'staff_checkin_reminder_delivery'
+    id = db.Column(db.Integer, primary_key=True)
+    staff_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False)
+    work_date = db.Column(db.Date, nullable=False)
+    mode = db.Column(db.String(10), nullable=False)
+    scheduled_time = db.Column(db.Time, nullable=False)
+    status = db.Column(db.String(10), nullable=False)
+    attempted_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    __table_args__ = (
+        db.UniqueConstraint('staff_id', 'work_date', 'mode', name='uq_checkin_reminder_mode'),
+        db.UniqueConstraint('staff_id', 'work_date', 'scheduled_time', name='uq_checkin_reminder_slot'),
+    )
+
+
+class StaffCheckinReminderSetting(db.Model):
+    __tablename__ = 'staff_checkin_reminder_setting'
+    staff_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), primary_key=True)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    system_reminder = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+    average_reminder = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    reminder_time = db.Column(db.Time, nullable=False, default=lambda: time(8, 29))
+    sample_days = db.Column(db.Integer, nullable=False, default=0, server_default='0')
+    average_checkin_time = db.Column(db.Time)
+    calculated_for = db.Column(db.Date)
+    weekdays = db.Column(db.String(13), nullable=False, default='0,1,2,3,4')
+    staff = db.relationship('StaffAccount', backref=db.backref('checkin_reminder_setting', uselist=False))
 
 
 class StaffAccount(db.Model):
@@ -1124,6 +1153,10 @@ class StaffRequestWorkLogin(db.Model):
                                foreign_keys=[approver_id])
     approved_at = db.Column('approved_at', db.DateTime(timezone=True))
     cancelled_at = db.Column('cancelled_at', db.DateTime(timezone=True))
+    revoked_approved_at = db.Column(db.DateTime(timezone=True))
+    revoked_by_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'))
+    revoked_by = db.relationship('StaffAccount', foreign_keys=[revoked_by_id])
+    revocation_reason = db.Column(db.Text())
     date_id = db.Column('date_id', db.String())
     work_datetime = db.Column('work_datetime', db.DateTime(timezone=True))
     is_checkin = db.Column('is_checkin', db.Boolean(), default=True)
@@ -1243,3 +1276,79 @@ class StaffGroupPosition(db.Model):
 
     def __str__(self):
         return f'{self.position}'
+
+
+class StaffLuckyDrawRound(db.Model):
+    """A single lucky draw event managed by staff administrators."""
+    __tablename__ = 'staff_lucky_draw_rounds'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    name = db.Column(db.String(255), nullable=False)
+    status = db.Column(db.String(16), nullable=False, default='draft', server_default='draft')
+    created_by_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    created_by = db.relationship('StaffAccount', foreign_keys=[created_by_id])
+    prizes = db.relationship(
+        'StaffLuckyDrawPrize', back_populates='round', cascade='all, delete-orphan',
+        order_by='StaffLuckyDrawPrize.id',
+    )
+    draws = db.relationship(
+        'StaffLuckyDrawEntry', back_populates='round',
+        foreign_keys='StaffLuckyDrawEntry.round_id',
+    )
+
+    __table_args__ = (
+        db.CheckConstraint("status IN ('draft', 'open', 'closed')", name='ck_staff_lucky_draw_round_status'),
+    )
+
+
+class StaffLuckyDrawPrize(db.Model):
+    """A prize and its total available quantity within a draw round."""
+    __tablename__ = 'staff_lucky_draw_prizes'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+
+    round = db.relationship('StaffLuckyDrawRound', back_populates='prizes')
+    draws = db.relationship(
+        'StaffLuckyDrawEntry', back_populates='prize',
+        foreign_keys='StaffLuckyDrawEntry.prize_id',
+    )
+
+    __table_args__ = (
+        db.CheckConstraint('quantity > 0', name='ck_staff_lucky_draw_prize_quantity_positive'),
+        db.UniqueConstraint('round_id', 'id', name='uq_staff_lucky_draw_prize_round_id'),
+    )
+
+
+class StaffLuckyDrawEntry(db.Model):
+    """The immutable result of one user's draw in a round."""
+    __tablename__ = 'staff_lucky_draw_entries'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
+    prize_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_prizes.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False, index=True)
+    drawn_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    round = db.relationship(
+        'StaffLuckyDrawRound', back_populates='draws',
+        foreign_keys=[round_id],
+    )
+    prize = db.relationship(
+        'StaffLuckyDrawPrize', back_populates='draws',
+        foreign_keys=[prize_id],
+    )
+    user = db.relationship('StaffAccount', foreign_keys=[user_id])
+
+    __table_args__ = (
+        db.UniqueConstraint('round_id', 'user_id', name='uq_staff_lucky_draw_round_user'),
+        db.ForeignKeyConstraint(
+            ['round_id', 'prize_id'],
+            ['staff_lucky_draw_prizes.round_id', 'staff_lucky_draw_prizes.id'],
+            name='fk_staff_lucky_draw_entry_round_prize',
+        ),
+    )

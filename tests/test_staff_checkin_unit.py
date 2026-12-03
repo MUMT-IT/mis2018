@@ -6,6 +6,7 @@ import types
 from datetime import date, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 import pytz
@@ -171,13 +172,16 @@ def _install_import_stubs(monkeypatch):
         StaffSeminarForm=object,
         create_seminar_attend_form=object,
         StaffGroupDetailForm=object,
+        HeadPositionForm=object,
     )
     monkeypatch.setitem(sys.modules, "app.staff.forms", staff_forms_mod)
 
     staff_models_mod = _module(
         "app.staff.models",
         db=SimpleNamespace(session=_FakeSession()),
-        StaffWorkLogin=None,
+        StaffSpecialWorkFromHomeDay=SimpleNamespace(query=_FakeQuery()),
+        StaffCheckinReminderSetting=SimpleNamespace(query=_FakeQuery()),
+        StaffWorkLogin=SimpleNamespace(query=_FakeQuery()),
         StaffAccount=object,
         StaffLeaveQuota=object,
         StaffLeaveUsedQuota=object,
@@ -242,7 +246,75 @@ def _install_import_stubs(monkeypatch):
 def staff_views(monkeypatch):
     _install_import_stubs(monkeypatch)
     views = importlib.import_module("app.staff.views")
+    from sqlalchemy import column
+    for name in ('StaffLeaveRequest', 'StaffWorkFromHomeRequest'):
+        monkeypatch.setattr(views, name, SimpleNamespace(
+            query=_FakeQuery(), start_datetime=column('start'),
+            end_datetime=column('end'), cancelled_at=column('cancelled_at')), raising=False)
+    def fake_delivery(account, target_date, mode, scheduled_time, message):
+        views.line_bot_api.push_message(to=account.line_id, messages=message)
+        return 'sent'
+    monkeypatch.setattr(views, '_deliver_checkin_reminder', fake_delivery)
     return views
+
+
+@pytest.mark.parametrize("has_records", [False, True])
+@pytest.mark.parametrize("load_mode", [None, "table", "full"])
+def test_daily_attendance_staff_detail_loading(staff_views, monkeypatch, has_records, load_mode):
+    day = date(2026, 11, 10)
+    account = SimpleNamespace(leave_requests=[])
+    record = SimpleNamespace(
+        attendance_date=day,
+        status="present",
+        first_checkin_at=datetime(2026, 11, 10, 3),
+        last_checkout_at=datetime(2026, 11, 10, 10),
+    )
+    account_query = Mock()
+    account_query.join.return_value.filter.return_value.first_or_404.return_value = account
+    attendance_query = Mock()
+    attendance_query.filter.return_value.order_by.return_value.all.return_value = (
+        [record] if has_records else []
+    )
+    monkeypatch.setattr(staff_views, "StaffAccount", SimpleNamespace(
+        query=account_query, id=1, personal_id=1,
+    ))
+    monkeypatch.setattr(staff_views, "StaffPersonalInfo", SimpleNamespace(id=1))
+    monkeypatch.setattr(staff_views, "StaffDailyAttendance", SimpleNamespace(
+        query=attendance_query, staff_id=1, attendance_date=Mock(),
+    ), raising=False)
+    monkeypatch.setattr(staff_views, "_active_staff_filters", lambda: ())
+    refresh = Mock()
+    monkeypatch.setattr(staff_views, "refresh_daily_attendance", refresh)
+    badges = Mock(return_value=["double-tap"])
+    monkeypatch.setattr(staff_views, "get_home_attendance_badges", badges)
+    monkeypatch.setattr(staff_views, "request", SimpleNamespace(
+        args={"start": day.isoformat(), "end": day.isoformat(), "load": load_mode},
+    ))
+    monkeypatch.setattr(staff_views, "render_template", lambda template, **context: (template, context))
+
+    response = staff_views.hr_daily_attendance_staff_detail.__wrapped__(1)
+
+    if load_mode == "table":
+        (template, context), status, headers = response
+        assert template == "staff/_hr_daily_attendance_staff_table.html"
+        assert status == 200
+        assert headers["X-Attendance-Table"] == "1"
+        badges.assert_not_called()
+    else:
+        template, context = response
+        assert template == "staff/hr_daily_attendance_staff_detail.html"
+        badges.assert_called_once_with(account, datetime.now(staff_views.tz).date())
+        assert context["attendance_badges"] == ["double-tap"]
+    if load_mode is None:
+        refresh.assert_not_called()
+        attendance_query.filter.assert_not_called()
+        assert "rows" not in context
+        return
+
+    refresh.assert_called_once_with(day, staff_ids=[1])
+    assert context["rows"] == ([
+        {"record": record, "leave_period": None, "is_late": True, "is_short_hours": True}
+    ] if has_records else [])
 
 
 @pytest.mark.parametrize('reference_date, expected_start, expected_end', [
@@ -293,7 +365,8 @@ def test_other_employment_login_quota_periods(
 
 
 @pytest.mark.parametrize('round_time, expected_ids', [
-    ('16:30', [1, 2]), ('17:00', [3, 7]),
+    ('16:30', [1, 2]), ('16:40', [3]),
+    ('16:50', []), ('17:00', [7]),
 ])
 def test_checkout_reminder_groups_and_exclusions(staff_views, monkeypatch, round_time, expected_ids):
     bangkok = pytz.timezone('Asia/Bangkok')
@@ -326,7 +399,8 @@ def test_checkout_reminder_groups_and_exclusions(staff_views, monkeypatch, round
     assert 3 not in [account.id for account in staff_views._build_missing_checkout_recipients(
         target_date, '17:00', records=records
     )]
-    assert staff_views._build_missing_checkout_recipients(target_date, '17:00', records=records) == []
+    assert [account.id for account in staff_views._build_missing_checkout_recipients(
+        target_date, '17:00', records=records)] == []
 
 
 @pytest.mark.parametrize('method, holiday, expected_sent', [
@@ -346,7 +420,7 @@ def test_checkout_reminder_preview_send_and_holiday(
         method=method, values={'job_token': 'test-token', 'round': '16:30'},
     ))
     monkeypatch.setattr(staff_views, '_get_holiday_for_date', lambda _: holiday)
-    monkeypatch.setattr(staff_views, '_build_missing_checkout_recipients', lambda *_: [
+    monkeypatch.setattr(staff_views, '_build_missing_checkout_recipients', lambda *_, **kwargs: [
         SimpleNamespace(id=1, fullname='Test Staff', line_id='line-1'),
     ])
     monkeypatch.setattr(staff_views, 'jsonify', lambda payload: payload)
@@ -743,6 +817,26 @@ def test_calculate_work_hours_requires_checkout(staff_views):
     start_dt = pytz.timezone("Asia/Bangkok").localize(datetime(2026, 6, 26, 8, 0))
 
     assert staff_views._calculate_work_hours(start_dt, None) is None
+
+
+@pytest.mark.parametrize(
+    ('end_time', 'expected_short_hours'),
+    [((16, 32, 26), True), ((16, 32, 31), False), ((16, 32, 36), False)],
+)
+def test_work_hours_status_uses_exact_duration_before_display_rounding(
+    staff_views, end_time, expected_short_hours
+):
+    tz = pytz.timezone('Asia/Bangkok')
+    checkin = tz.localize(datetime(2026, 11, 12, 8, 32, 31))
+    checkout = tz.localize(datetime(2026, 11, 12, *end_time))
+
+    worked_hours = staff_views._calculate_work_hours(checkin, checkout)
+    display, is_short_hours = staff_views._work_hours_display_and_status(worked_hours)
+
+    assert display == '8.0 hrs.'
+    assert is_short_hours is expected_short_hours
+    style = staff_views._work_login_event_style(False, is_short_hours, True)
+    assert style[3] == (['is-short-hours'] if expected_short_hours else ['is-complete-hours'])
 
 
 def test_work_login_event_style_uses_warning_for_short_hours(staff_views):
@@ -1419,3 +1513,211 @@ def test_location_frequencies_counts_scans_by_location_and_scopes_dates(staff_vi
     assert by_name['สถานเวชศาสตร์ชันสูตร (ศิริราช)']['total'] == 2
     assert sum(item['total'] for item in result) == 7
     assert staff_views._login_location_frequencies([], {7}, date(2026, 7, 2), date(2026, 7, 2)) == []
+
+
+@pytest.mark.parametrize('existing', [False, True])
+@pytest.mark.parametrize('modes', [['system'], ['average'], ['system', 'average'], []])
+def test_save_personal_checkin_reminder(staff_views, monkeypatch, existing, modes):
+    from werkzeug.datastructures import MultiDict
+    query = _FakeQuery()
+    setting = SimpleNamespace(staff_id=42, reminder_time=None)
+    query.rows = [setting] if existing else []
+    model = Mock(side_effect=lambda **kw: SimpleNamespace(reminder_time=None, **kw))
+    model.query = query
+    monkeypatch.setattr(staff_views, 'StaffCheckinReminderSetting', model, raising=False)
+    monkeypatch.setattr(staff_views, 'current_user', SimpleNamespace(id=42))
+    monkeypatch.setattr(staff_views, 'request', SimpleNamespace(form=MultiDict([
+        ('enabled', 'on' if modes else ''), ('weekdays', '4'),
+        ('weekdays', '0'), ('weekdays', '0'), ('staff_id', '999'),
+    ] + [('reminder_modes', mode) for mode in modes])))
+    monkeypatch.setattr(staff_views, 'flash', Mock())
+    monkeypatch.setattr(staff_views, 'url_for', lambda endpoint: '/report')
+    monkeypatch.setattr(staff_views, 'redirect', lambda url: url)
+    assert staff_views.save_checkin_reminder_settings.__wrapped__() == '/report'
+    saved = setting if existing else staff_views.db.session.added[-1]
+    assert saved.staff_id == 42
+    assert saved.enabled is bool(modes)
+    assert saved.system_reminder is ('system' in modes)
+    assert saved.average_reminder is ('average' in modes)
+    assert saved.reminder_time.hour == 8 and saved.reminder_time.minute == 29
+    assert saved.weekdays == '0,4'
+    assert query.filters == [{'staff_id': 42}]
+    assert staff_views.db.session.commits == 1
+
+
+@pytest.mark.parametrize('modes,days', [([], ['0']), (['invalid'], ['0']), (['system'], []), (['average'], ['7'])])
+def test_reject_invalid_checkin_reminder(staff_views, monkeypatch, modes, days):
+    from werkzeug.datastructures import MultiDict
+    from werkzeug.exceptions import BadRequest
+    form = MultiDict([('enabled', 'on')] + [('reminder_modes', mode) for mode in modes] + [('weekdays', day) for day in days])
+    monkeypatch.setattr(staff_views, 'request', SimpleNamespace(form=form))
+    with pytest.raises(BadRequest):
+        staff_views.save_checkin_reminder_settings.__wrapped__()
+    assert staff_views.db.session.commits == 0
+
+
+@pytest.mark.parametrize('preferences,expected', [
+    (None, True),
+    (dict(enabled=False, system_reminder=True, average_reminder=False, weekdays='4'), False),
+    (dict(enabled=True, system_reminder=True, average_reminder=False, weekdays='4'), True),
+    (dict(enabled=True, system_reminder=False, average_reminder=True, weekdays='4'), True),
+    (dict(enabled=True, system_reminder=True, average_reminder=True, weekdays='4'), True),
+    (dict(enabled=True, system_reminder=False, average_reminder=False, weekdays='4'), False),
+    (dict(enabled=True, system_reminder=True, average_reminder=False, weekdays='0'), False),
+])
+@pytest.mark.parametrize('academic', [False, True, None])
+def test_standard_checkin_reminder_respects_preferences(staff_views, monkeypatch, preferences, expected, academic):
+    account = SimpleNamespace(id=42, email='alice', line_id='line-42',
+                              personal_info=SimpleNamespace(academic_staff=academic))
+    monkeypatch.setattr(staff_views, 'StaffAccount', SimpleNamespace(get_active_accounts=lambda: [account]))
+    query = _FakeQuery()
+    query.rows = [SimpleNamespace(staff_id=42, calculated_for=None, sample_days=0, average_checkin_time=None, **preferences)] if preferences is not None else []
+    monkeypatch.setattr(staff_views, 'StaffCheckinReminderSetting', SimpleNamespace(query=query))
+    recipients = staff_views._build_missing_checkin_recipients(date(2026, 11, 13), records=[])
+    if academic is True and preferences is None:
+        expected = False
+    assert recipients == ([account] if expected else [])
+    # Today's attendance always suppresses the reminder, including the default.
+    assert staff_views._build_missing_checkin_recipients(
+        date(2026, 11, 13), records=[SimpleNamespace(staff_id=42, date_id='20261113')]
+    ) == []
+
+
+@pytest.fixture
+def personalized_reminder_setup(staff_views, monkeypatch):
+    from datetime import time
+    account = SimpleNamespace(id=42, email='alice', line_id='line-42', personal_info=SimpleNamespace(academic_staff=False))
+    setting = SimpleNamespace(staff_id=42, enabled=True, system_reminder=False, average_reminder=True,
+        weekdays='0,1,2,3,4', sample_days=10, calculated_for=date(2026, 11, 13),
+        average_checkin_time=time(8, 12), reminder_time=time(8, 15))
+    query = _FakeQuery()
+    query.rows = [setting]
+    monkeypatch.setattr(staff_views, 'StaffAccount', SimpleNamespace(get_active_accounts=lambda: [account]))
+    monkeypatch.setattr(staff_views, 'StaffCheckinReminderSetting', SimpleNamespace(query=query))
+    monkeypatch.setattr(staff_views, '_get_holiday_for_date', lambda _date: None)
+    monkeypatch.setattr(staff_views, 'external_url', lambda endpoint: 'https://example.test/staff/geo-checkin')
+    deliver = Mock(return_value='sent')
+    monkeypatch.setattr(staff_views, '_deliver_checkin_reminder', deliver)
+    return setting, deliver
+
+
+@pytest.mark.parametrize('clock,expected', [((7, 55), 0), ((8, 10), 0), ((8, 15), 1), ((8, 20), 1), ((9, 0), 1), ((9, 5), 0)])
+def test_personalized_sender_window(staff_views, personalized_reminder_setup, clock, expected):
+    setting, deliver = personalized_reminder_setup
+    stamp = staff_views.tz.localize(datetime(2026, 11, 13, *clock, 20))
+    summary = staff_views.send_personalized_checkin_reminders(now=stamp)
+    assert summary['sent_count'] == expected
+    assert deliver.call_count == expected
+    if expected:
+        assert deliver.call_args.args[2] == 'average'
+        assert deliver.call_args.args[3] == setting.reminder_time
+        assert 'วันนี้อาจยุ่งจนลืมลงเวลา' in deliver.call_args.args[4].text
+
+
+def test_personalized_preview_and_standard_split(staff_views, personalized_reminder_setup):
+    _, deliver = personalized_reminder_setup
+    stamp = staff_views.tz.localize(datetime(2026, 11, 13, 8, 15))
+    summary = staff_views.send_personalized_checkin_reminders(now=stamp, dry_run=True)
+    assert summary['recipient_count'] == 1
+    assert summary['sent_count'] == 0
+    assert summary['recipients'] == [dict(staff_id=42, time='08:15:00')]
+    deliver.assert_not_called()
+    assert staff_views._build_missing_checkin_recipients(stamp.date(), records=[]) == []
+
+
+@pytest.mark.parametrize('reason', ['holiday', 'weekend', 'checked_in', 'leave_or_wfh', 'special_wfh'])
+def test_personalized_sender_suppresses_ineligible_staff(staff_views, monkeypatch, personalized_reminder_setup, reason):
+    setting, deliver = personalized_reminder_setup
+    stamp = staff_views.tz.localize(datetime(2026, 11, 13, 8, 15))
+    if reason == 'holiday':
+        monkeypatch.setattr(staff_views, '_get_holiday_for_date', lambda _date: object())
+    elif reason == 'weekend':
+        stamp = stamp.replace(day=14)
+        setting.calculated_for = stamp.date()
+    elif reason == 'checked_in':
+        staff_views.StaffWorkLogin.query.rows = [SimpleNamespace(staff_id=42, date_id='20261113')]
+    elif reason == 'leave_or_wfh':
+        monkeypatch.setattr(staff_views, '_checkin_reminder_excused_staff_ids', lambda _date: {42})
+    else:
+        staff_views.StaffSpecialWorkFromHomeDay.query.rows = [SimpleNamespace(staff=[SimpleNamespace(id=42)])]
+    assert staff_views.send_personalized_checkin_reminders(now=stamp)['sent_count'] == 0
+    deliver.assert_not_called()
+
+
+def test_personalized_rechecks_attendance_before_sending(staff_views, monkeypatch, personalized_reminder_setup):
+    _, deliver = personalized_reminder_setup
+    monkeypatch.setattr(staff_views.StaffWorkLogin.query, 'first', lambda: object())
+    stamp = staff_views.tz.localize(datetime(2026, 11, 13, 8, 15))
+    result = staff_views.send_personalized_checkin_reminders(now=stamp)
+    assert result['skipped_count'] == 1
+    deliver.assert_not_called()
+
+
+def test_personalized_message_for_early_staff(staff_views):
+    from datetime import time
+    staff_views.external_url = lambda endpoint: 'https://example.test/checkin'
+    message = staff_views._personalized_checkin_reminder_message(SimpleNamespace(average_checkin_time=time(7, 20)))
+    assert 'ก่อนช่วงนี้' in message.text
+    assert 'https://example.test/checkin' in message.text
+
+
+
+def test_checkin_reminders_only_exclude_approved_leave_and_wfh(staff_views):
+    staff_views.StaffLeaveRequest.query.rows = [
+        SimpleNamespace(staff_account_id=42, get_approved=True),
+        SimpleNamespace(staff_account_id=43, get_approved=False),
+    ]
+    staff_views.StaffWorkFromHomeRequest.query.rows = [
+        SimpleNamespace(staff_account_id=44, get_approved=True),
+        SimpleNamespace(staff_account_id=45, get_approved=False),
+    ]
+    assert staff_views._checkin_reminder_excused_staff_ids(date(2026, 11, 13)) == {42, 44}
+
+
+@pytest.mark.parametrize('round_time,expected', [
+    ('16:30', [1]), ('16:40', [2]), ('16:50', [3]), ('17:00', [4]),
+])
+def test_checkout_reminder_eight_hour_threshold_each_round(staff_views, monkeypatch, round_time, expected):
+    accounts = [SimpleNamespace(id=i, line_id='line-' + str(i)) for i in range(1, 6)]
+    monkeypatch.setattr(staff_views, 'StaffAccount', SimpleNamespace(get_active_accounts=lambda: accounts))
+    records = [SimpleNamespace(staff_id=i, start_datetime=staff_views.tz.localize(
+        datetime(2026, 11, 17, hour, minute)), end_datetime=None)
+        for i, hour, minute in [(1, 8, 30), (2, 8, 40), (3, 8, 50), (4, 9, 0), (5, 9, 1)]]
+    assert [account.id for account in staff_views._build_missing_checkout_recipients(
+        date(2026, 11, 17), round_time, records=records)] == expected
+
+
+def test_checkout_reminder_seconds_round_up_without_later_repeats(staff_views, monkeypatch):
+    account = SimpleNamespace(id=1, line_id='line-1')
+    monkeypatch.setattr(staff_views, 'StaffAccount', SimpleNamespace(get_active_accounts=lambda: [account]))
+    records = [SimpleNamespace(staff_id=1, start_datetime=staff_views.tz.localize(
+        datetime(2026, 11, 17, 8, 40, 20)), end_datetime=None)]
+    memberships = [slot for slot in ('16:30', '16:40', '16:50', '17:00')
+                   if staff_views._build_missing_checkout_recipients(date(2026, 11, 17), slot, records=records)]
+    assert memberships == ['16:50']
+
+
+@pytest.mark.parametrize('clock,round_time,allowed', [
+    ((16, 29), '16:30', False), ((16, 30), '16:30', True),
+    ((16, 40), '16:40', True), ((16, 50), '16:50', True),
+    ((17, 0), '17:00', True), ((16, 40), '16:30', False),
+    ((17, 0), '16:50', False), ((17, 1), '17:00', False),
+])
+def test_checkout_reminder_delivery_window(staff_views, monkeypatch, clock, round_time, allowed):
+    class FixedDatetime(datetime):
+        @classmethod
+        def now(cls, zone):
+            return zone.localize(cls(2026, 11, 17, *clock))
+    monkeypatch.setattr(staff_views, 'datetime', FixedDatetime)
+    monkeypatch.setenv('JOB_TOKEN', 'test-token')
+    monkeypatch.setattr(staff_views, 'request', SimpleNamespace(
+        method='POST', values={'job_token': 'test-token', 'round': round_time}))
+    monkeypatch.setattr(staff_views, '_get_holiday_for_date', lambda _: None)
+    monkeypatch.setattr(staff_views, '_build_missing_checkout_recipients', lambda *args, **kw: [])
+    monkeypatch.setattr(staff_views, 'jsonify', lambda payload: payload)
+    if allowed:
+        assert staff_views.line_remind_missing_checkout()['round'] == round_time
+    else:
+        from werkzeug.exceptions import BadRequest
+        with pytest.raises(BadRequest):
+            staff_views.line_remind_missing_checkout()
