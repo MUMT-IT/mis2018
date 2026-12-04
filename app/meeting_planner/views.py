@@ -70,8 +70,9 @@ def create_meeting(meeting_id=None, poll_id=None):
         #         participants.append(staff_personal_info.staff_account)
         participants = []
         for staff_id in request.form.getlist('participants'):
-            staff_personal_info = StaffPersonalInfo.query.get(int(staff_id))
-            participants.append(staff_personal_info.staff_account)
+            staff_account = StaffAccount.query.get(int(staff_id))
+            if staff_account:
+                participants.append(staff_account)
 
         participant_count = len(participants)
         if not participants:
