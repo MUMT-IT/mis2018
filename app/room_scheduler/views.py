@@ -2437,19 +2437,7 @@ def room_event_list():
     )
     for event in query:
         if event.is_refreshment or event.note:
-            if event.is_refreshment and not event.note:
-                message = (
-                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
-                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
-                )
-                if event.refreshment_detail:
-                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
-            elif not event.is_refreshment and event.note:
-                message = (
-                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
-                    f'มีความต้องการเพิ่มเติมคือ {event.note}'
-                )
-            else:
+            if event.is_refreshment and event.note:
                 message = (
                     f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
                     f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
@@ -2457,6 +2445,18 @@ def room_event_list():
                 if event.refreshment_detail:
                     message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
                 message += f' มีความต้องการเพิ่มเติมคือ {event.note}'
+            if event.is_refreshment and not event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+                )
+                if event.refreshment_detail:
+                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+            if not event.is_refreshment and event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'มีความต้องการเพิ่มเติมคือ {event.note}'
+                )
             flash(message, 'warning')
     return render_template('scheduler/room_event_list.html')
 
