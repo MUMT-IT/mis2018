@@ -305,6 +305,17 @@ class CostCenter(db.Model):
     def __repr__(self):
         return u'{}'.format(self.id)
 
+    @property
+    def cost_center(self):
+        if self.mission and self.org:
+            return '{} {} {}'.format(self.id, self.mission, self.org)
+        elif self.mission and not self.org:
+            return '{} {}'.format(self.id, self.mission)
+        elif not self.mission and self.org:
+            return '{} {}'.format(self.id, self.org)
+        else:
+            return '{}'.format(self.id)
+
 
 class IOCode(db.Model):
     __tablename__ = 'iocodes'
