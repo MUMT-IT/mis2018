@@ -634,6 +634,7 @@
                 const staffListPromise = $.getJSON(staffUrl);
                 $('.js-example-basic-multiple').select2({
                     width: '100%',
+                    placeholder: 'กรุณาเลือกผู้รับผิดชอบ',
                     ajax: {
                         url: staffUrl,
                         dataType: 'json',
@@ -652,8 +653,7 @@
                                 results: staff
                                     .filter(function (person) {
                                         const name = (person.fullname || '').toLocaleLowerCase();
-                                        const email = (person.email || '').toLocaleLowerCase();
-                                        return person.account_id && (name.includes(term) || email.includes(term));
+                                        return person.account_id && (name.includes(term));
                                     })
                                     .map(function (person) {
                                         return { id: person.account_id, text: person.fullname };
