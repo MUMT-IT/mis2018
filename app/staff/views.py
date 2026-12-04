@@ -7165,7 +7165,44 @@ def seminar_create_record(seminar_id):
     is_secretary_proxy = request.endpoint == 'staff.seminar_create_record_for_secretary'
     if is_secretary_proxy and not secretary_permission.can():
         abort(403)
-    is_attend = None if is_secretary_proxy else StaffSeminarAttend.query.filter_by(
+    seminar = StaffSeminar.query.get_or_404(seminar_id)
+    is_bulk_edit = False
+    bulk_ids = []
+    bulk_attends = []
+    if not is_secretary_proxy:
+        bulk_ids_value = (request.form.get('bulk_ids') if request.method == 'POST'
+                          else request.args.get('bulk_ids')) or ''
+        bulk_ids = list(dict.fromkeys(
+            int(value.strip()) for value in bulk_ids_value.split(',')
+            if value.strip().isdigit()
+        ))
+        is_bulk_edit = len(bulk_ids) > 1
+        if is_bulk_edit:
+            attend_by_id = {
+                attend.id: attend
+                for attend in StaffSeminarAttend.query.filter(
+                    StaffSeminarAttend.id.in_(bulk_ids)
+                ).all()
+            }
+            if len(attend_by_id) != len(bulk_ids):
+                abort(404)
+            bulk_attends = [attend_by_id[attend_id] for attend_id in bulk_ids]
+            first_batch_id = bulk_attends[0].batch_id
+            if (any(attend.seminar_id != seminar.id or attend.batch_id != first_batch_id
+                    for attend in bulk_attends) or first_batch_id is None):
+                abort(404)
+            created_by_current_user = all(
+                attend.created_by_id == current_user.id for attend in bulk_attends
+            )
+            if not (secretary_permission.can() or hr_permission.can() or created_by_current_user):
+                abort(403)
+            if any(attend.seminar_approval for attend in bulk_attends):
+                flash('รายการที่มีข้อมูลอนุมัติแล้วไม่สามารถแก้ไขเป็นชุดได้', 'warning')
+                return redirect(url_for('staff.show_seminar_info_each_person',
+                                        record_id=bulk_attends[0].id,
+                                        bulk_ids=','.join(map(str, bulk_ids))))
+
+    is_attend = None if is_secretary_proxy or is_bulk_edit else StaffSeminarAttend.query.filter_by(
         seminar_id=seminar_id, staff=current_user
     ).first()
     if is_attend:
@@ -7174,13 +7211,24 @@ def seminar_create_record(seminar_id):
     selected_staff_ids = []
     form_staff = current_user
     MyStaffSeminarAttendForm = create_seminar_attend_form(form_staff)
-    form = MyStaffSeminarAttendForm()
+    form = MyStaffSeminarAttendForm(obj=bulk_attends[0] if is_bulk_edit else None)
     if is_secretary_proxy:
         selected_staff_ids = (request.form.getlist('bulk_staff_ids') if request.method == 'POST'
                               else request.args.getlist('bulk_staff_ids'))
         if len(selected_staff_ids) == 1 and selected_staff_ids[0].isdigit():
             form_staff = StaffAccount.query.get(int(selected_staff_ids[0])) or current_user
-    seminar = StaffSeminar.query.get(seminar_id)
+    document_approver = None
+    if is_bulk_edit:
+        selected_approver = StaffLeaveApprover.query.filter_by(
+            staff_account_id=current_user.id,
+            approver_account_id=bulk_attends[0].lower_level_approver_account_id,
+            is_active=True,
+        ).first() if bulk_attends[0].lower_level_approver_account_id else None
+        if selected_approver:
+            form.approver.data = selected_approver
+        document_approver = StaffSeminarDocumentApprover.query.filter_by(
+            seminar_attend_id=bulk_attends[0].id
+        ).first()
     form_initial = {
         'start_datetime': seminar.start_datetime.isoformat(),
         'end_datetime': seminar.end_datetime.isoformat(),
@@ -7199,6 +7247,41 @@ def seminar_create_record(seminar_id):
         'idp_item_ids': [],
         'staff_account_id': form_staff.id,
     }
+    if is_bulk_edit:
+        first_attend = bulk_attends[0]
+        first_objective = next((item.objective for item in first_attend.objectives), '')
+        has_expense = any(getattr(first_attend, field) for field in (
+            'registration_fee', 'accommodation_cost', 'fuel_cost', 'taxi_cost',
+            'train_ticket_cost', 'flight_ticket_cost'
+        )) or bool(first_attend.budget)
+        if first_attend.taxi_cost:
+            transportation = 'taxi_cost'
+        elif first_attend.fuel_cost:
+            transportation = 'fuel_cost'
+        elif first_attend.train_ticket_cost:
+            transportation = 'train_ticket_cost'
+        elif first_attend.flight_ticket_cost:
+            transportation = 'flight_ticket_cost'
+        else:
+            transportation = 'no_cost'
+        form_initial.update({
+            'start_datetime': first_attend.start_datetime.isoformat(),
+            'end_datetime': first_attend.end_datetime.isoformat(),
+            'payment': 'paid' if has_expense else 'unpaid',
+            'transportation': transportation,
+            'registration_fee': first_attend.registration_fee,
+            'accommodation_cost': first_attend.accommodation_cost,
+            'fuel_cost': first_attend.fuel_cost,
+            'taxi_cost': first_attend.taxi_cost,
+            'train_ticket_cost': first_attend.train_ticket_cost,
+            'flight_ticket_cost': first_attend.flight_ticket_cost,
+            'budget_type': first_attend.budget_type or '',
+            'is_online': first_attend.attend_online,
+            'deduct_transfer': first_attend.deduct_transfer,
+            'objective': first_objective,
+            'idp_item_ids': [item.id for item in first_attend.idp_items],
+            'staff_account_id': first_attend.staff_account_id,
+        })
 
     def apply_selected_seminar_expenses(attend):
         expense_fields = (
@@ -7234,24 +7317,95 @@ def seminar_create_record(seminar_id):
             request.form.get('deduct_transfer') == 'yes'
             and request.form.get('payment') == 'paid'
         )
-        bulk_ids = request.form.getlist('bulk_staff_ids') if is_secretary_proxy else []
+        selected_staff_ids = request.form.getlist('bulk_staff_ids') if is_secretary_proxy else []
         is_idp_objective = 'IDP' in (request.form.get('objective') or '')
         selected_idp_items = []
-        if is_secretary_proxy and not bulk_ids:
+        if is_bulk_edit:
+            selected_objective = request.form.get('objective', '')
+            original_objective = form_initial.get('objective', '')
+            if 'IDP' in selected_objective and 'IDP' not in original_objective:
+                flash('กรุณาแก้ไขรายการที่ใช้ IDP เป็นรายบุคคล', 'warning')
+                return redirect(url_for('staff.seminar_create_record', seminar_id=seminar.id,
+                                        bulk_ids=','.join(map(str, bulk_ids))))
+
+            objective = StaffSeminarObjective.query.filter_by(
+                objective=selected_objective
+            ).first()
+            position_id = request.form.get('position', type=int)
+            old_start_dates = {
+                attend.staff_account_id: attend.start_datetime for attend in bulk_attends
+            }
+            for attend in bulk_attends:
+                original_idp_items = list(attend.idp_items)
+                original_staff = attend.staff
+                original_batch_id = attend.batch_id
+                original_created_by_id = attend.created_by_id
+                form.populate_obj(attend)
+                attend.staff = original_staff
+                attend.batch_id = original_batch_id
+                attend.created_by_id = original_created_by_id
+                attend.seminar = seminar
+                attend.deduct_transfer = deduct_transfer
+                apply_selected_seminar_expenses(attend)
+                attend.start_datetime = (
+                    tz.localize(form.start_datetime.data)
+                    if form.start_datetime.data.tzinfo is None else form.start_datetime.data
+                )
+                attend.end_datetime = (
+                    tz.localize(form.end_datetime.data)
+                    if form.end_datetime.data.tzinfo is None else form.end_datetime.data
+                )
+                attend.attend_online = request.form.get('is_online') == 'on'
+                attend.lower_level_approver_account_id = (
+                    form.approver.data.approver_account_id if form.approver.data else None
+                )
+                attend.document_title = form.document_title.data
+                if form.invited_document_id.data:
+                    attend.invited_document_id = form.invited_document_id.data
+                    attend.invited_organization = form.invited_organization.data
+                    attend.invited_document_date = form.invited_document_date.data
+                attend.objectives = [objective] if objective else []
+                attend.idp_items = original_idp_items if is_idp_objective else []
+
+                document_approver = StaffSeminarDocumentApprover.query.filter_by(
+                    seminar_attend_id=attend.id
+                ).first()
+                if document_approver:
+                    document_approver.position_id = position_id
+                elif position_id:
+                    db.session.add(StaffSeminarDocumentApprover(
+                        seminar_attend=attend,
+                        position_id=position_id,
+                    ))
+                db.session.add(attend)
+
+            db.session.commit()
+            for attend in bulk_attends:
+                old_start = old_start_dates.get(attend.staff_account_id)
+                if old_start:
+                    get_seminar_yearly_budget(attend.staff_account_id, old_start)
+                if attend.start_datetime:
+                    get_seminar_yearly_budget(attend.staff_account_id, attend.start_datetime)
+            flash('แก้ไขข้อมูลผู้เข้าร่วมในชุดนี้เรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.show_seminar_info_each_person',
+                                    record_id=bulk_attends[0].id,
+                                    bulk_ids=','.join(map(str, bulk_ids))))
+
+        if is_secretary_proxy and not selected_staff_ids:
             flash('กรุณาเลือกบุคลากรที่ต้องการทำหนังสือแทน', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary', seminar_id=seminar_id))
-        if is_secretary_proxy and any(not str(staff_id).isdigit() for staff_id in bulk_ids):
+        if is_secretary_proxy and any(not str(staff_id).isdigit() for staff_id in selected_staff_ids):
             flash('รายชื่อบุคลากรที่เลือกไม่ถูกต้อง กรุณาเลือกใหม่', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary', seminar_id=seminar_id))
-        if is_secretary_proxy and is_idp_objective and len(bulk_ids) != 1:
+        if is_secretary_proxy and is_idp_objective and len(selected_staff_ids) != 1:
             flash('กรุณาทำขออนุมัติรายบุคคล กรณีใช้ IDP หรือเปลี่ยนเป็นพัฒนาตามความสนใจ', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary',
-                                    seminar_id=seminar_id, bulk_staff_ids=bulk_ids))
+                                    seminar_id=seminar_id, bulk_staff_ids=selected_staff_ids))
         if is_secretary_proxy and is_idp_objective:
             from app.PA.models import IDP, IDPItem, PAFunctionalCompetencyRound
             selected_item_ids = [int(item_id) for item_id in request.form.getlist('idps')
                                  if str(item_id).isdigit()]
-            target_staff_id = int(bulk_ids[0])
+            target_staff_id = int(selected_staff_ids[0])
             if selected_item_ids:
                 selected_idp_items = IDPItem.query.join(IDPItem.idp).join(IDP.round).filter(
                     IDPItem.id.in_(selected_item_ids),
@@ -7262,15 +7416,15 @@ def seminar_create_record(seminar_id):
             if not selected_idp_items:
                 flash('กรุณาเลือก IDP ของบุคลากรที่เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'warning')
                 return redirect(url_for('staff.seminar_create_record_for_secretary',
-                                        seminar_id=seminar_id, bulk_staff_ids=bulk_ids))
+                                        seminar_id=seminar_id, bulk_staff_ids=selected_staff_ids))
 
-        if is_secretary_proxy and bulk_ids:
+        if is_secretary_proxy and selected_staff_ids:
             batch = StaffSeminarBatch(seminar_id=seminar.id, created_by_id=current_user.id)
             db.session.add(batch)
             db.session.flush()
             created_ids = []
             missing = []
-            for raw_id in bulk_ids:
+            for raw_id in selected_staff_ids:
                 if not str(raw_id).isdigit():
                     continue
                 staff_account = StaffAccount.query.get(int(raw_id))
@@ -7409,11 +7563,16 @@ def seminar_create_record(seminar_id):
                 'email': account.email
             })
     _, END_FISCAL_DATE = get_fiscal_date(seminar.start_datetime)
-    return render_template('staff/seminar_create_record_for_secretary.html' if is_secretary_proxy
+    return render_template('staff/seminar_create_record_for_secretary.html'
+                           if is_secretary_proxy or is_bulk_edit
                            else 'staff/seminar_create_record.html', seminar=seminar, form=form,
                            is_secretary=secretary_permission.can(), staff_list=staff_list,
                            selected_staff_ids=selected_staff_ids,
-                           fiscal_year=END_FISCAL_DATE.year, is_edit=False, attend=None,
+                           fiscal_year=END_FISCAL_DATE.year, is_edit=is_bulk_edit,
+                           is_bulk_edit=is_bulk_edit, bulk_ids=bulk_ids,
+                           bulk_attends=bulk_attends,
+                           attend=bulk_attends[0] if is_bulk_edit else None,
+                           edit_position_id=document_approver.position_id if document_approver else None,
                            form_initial=form_initial)
 
 
@@ -7426,13 +7585,28 @@ def edit_seminar_attend(attend_id):
         abort(403)
 
     seminar = attend.seminar
-    MyStaffSeminarAttendForm = create_seminar_attend_form(attend.staff)
+    leave_approver = None
+    if attend.lower_level_approver_account_id:
+        approver_query = StaffLeaveApprover.query.filter_by(
+            approver_account_id=attend.lower_level_approver_account_id,
+            is_active=True,
+        )
+        if attend.created_by_id:
+            leave_approver = approver_query.filter_by(
+                staff_account_id=attend.created_by_id
+            ).first()
+        if not leave_approver:
+            leave_approver = approver_query.filter_by(
+                staff_account_id=attend.staff_account_id
+            ).first()
+        if not leave_approver:
+            leave_approver = approver_query.order_by(StaffLeaveApprover.id.asc()).first()
+    approver_owner = leave_approver.requester if leave_approver else attend.staff
+    MyStaffSeminarAttendForm = create_seminar_attend_form(
+        approver_owner,
+        selected_approver_account_id=attend.lower_level_approver_account_id,
+    )
     form = MyStaffSeminarAttendForm(obj=attend)
-    leave_approver = StaffLeaveApprover.query.filter_by(
-        staff_account_id=attend.staff_account_id,
-        approver_account_id=attend.lower_level_approver_account_id,
-        is_active=True,
-    ).first() if attend.lower_level_approver_account_id else None
     if leave_approver:
         form.approver.data = leave_approver
     document_approver = StaffSeminarDocumentApprover.query.filter_by(
@@ -8168,6 +8342,20 @@ def delete_participant(attend_id):
             db.session.add(yearly_budget)
     db.session.delete(attend)
     db.session.commit()
+    req_msg = u'เจ้าหน้าที่ HR ได้ดำเนินการยกเลิกรายการเข้าร่วม {} ของ {} เรียบร้อยแล้ว\n\n คณะเทคนิคการแพทย์'.format(attend.seminar.topic, attend.staff.personal_info)
+    req_title = u'แจ้งยกเลิกรายการเข้าร่วมอบรม สัมมนา'
+    recipients = []
+    for account in (current_user, attend.staff):
+        email = (account.email or '').strip() if account else ''
+        if email and '@' not in email:
+            email = email + '@mahidol.ac.th'
+        if email and email not in recipients:
+            recipients.append(email)
+    if not current_app.debug:
+        if recipients:
+            send_mail(recipients, req_title, req_msg)
+    else:
+        print(recipients, req_title, req_msg)
     seminar = StaffSeminar.query.get(seminar_id)
     attends = StaffSeminarAttend.query.filter_by(seminar_id=seminar_id).all()
     return render_template('staff/seminar_attend_info_for_hr.html', seminar=seminar, attends=attends)

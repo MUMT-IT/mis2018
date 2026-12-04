@@ -23,14 +23,24 @@ class StaffSeminarForm(ModelForm):
         model = StaffSeminar
 
 
-def create_seminar_attend_form(current_user):
+def create_seminar_attend_form(current_user, selected_approver_account_id=None):
     def get_seminar_approvers():
         active_approvers = StaffLeaveApprover.query.filter_by(
             staff_account_id=current_user.id,
             is_active=True
         ).all()
         if len(active_approvers) == 2:
-            return [approver for approver in active_approvers if approver.is_middle_level]
+            approvers = [approver for approver in active_approvers if approver.is_middle_level]
+            if selected_approver_account_id and not any(
+                    approver.approver_account_id == selected_approver_account_id
+                    for approver in approvers):
+                selected_approver = next((
+                    approver for approver in active_approvers
+                    if approver.approver_account_id == selected_approver_account_id
+                ), None)
+                if selected_approver:
+                    approvers.append(selected_approver)
+            return approvers
         return active_approvers
 
     class StaffSeminarAttendForm(ModelForm):
