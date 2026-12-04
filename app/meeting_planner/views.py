@@ -710,7 +710,7 @@ def add_task_form(topic_id):
 
     if request.method == 'GET':
         return render_template('meeting_planner/task_form_row.html', form=form,
-                               topic_id=topic.id)
+                               topic_id=topic.id, admins=[])
     else:
         no = form.no.data
         detail = form.detail.data
@@ -720,8 +720,13 @@ def add_task_form(topic_id):
             resp.headers['HX-Redirect'] = url_for('meeting_planner.detail_meeting', meeting_id=topic.meeting_id)
             flash('กรุณากรอกข้อมูลให้ครบถ้วน', 'danger')
             return resp
+        admins = []
+        for staff_id in request.form.getlist('admins'):
+            staff_account = StaffAccount.query.get(int(staff_id))
+            if staff_account:
+                admins.append(MeetingAdmin(admin=staff_account))
         task = MeetingTask(no=no, detail=detail, deadline=deadline, agenda_id=topic.id,
-                           admins=[MeetingAdmin(admin=admin) for admin in (form.admins.data or [])])
+                           admins=admins)
         db.session.add(task)
         db.session.commit()
         flash('เพิ่มผลการดำเนินการสำเร็จ', 'success')
@@ -751,8 +756,9 @@ def edit_task_form(task_id):
     meeting_id = task.agenda.meeting_id
 
     if request.method == 'GET':
-        form.admins.data = [meeting_admin.admin for meeting_admin in task.admins]
-        return render_template('meeting_planner/task_form_row.html', form=form, task_id=task_id)
+        admins = [meeting_admin.admin for meeting_admin in task.admins]
+        return render_template('meeting_planner/task_form_row.html', form=form, task_id=task_id,
+                               admins=admins)
     if request.method == 'POST':
         no = form.no.data
         detail = form.detail.data
@@ -765,7 +771,12 @@ def edit_task_form(task_id):
         task.no = no
         task.detail = detail
         task.deadline = deadline
-        task.admins = [MeetingAdmin(admin=admin) for admin in (form.admins.data or [])]
+        admins = []
+        for staff_id in request.form.getlist('admins'):
+            staff_account = StaffAccount.query.get(int(staff_id))
+            if staff_account:
+                admins.append(MeetingAdmin(admin=staff_account))
+        task.admins = admins
         db.session.add(task)
         db.session.commit()
         flash('แก้ไขผลการดำเนินการสำเร็จ', 'success')
