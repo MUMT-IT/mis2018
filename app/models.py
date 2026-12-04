@@ -334,6 +334,17 @@ class IOCode(db.Model):
     def __str__(self):
         return u'{}: {}'.format(self.id, self.name)
 
+    @property
+    def io_code(self):
+        if self.mission and self.org:
+            return '{} {} {}'.format(self.id, self.mission, self.org)
+        elif self.mission and not self.org:
+            return '{} {}'.format(self.id, self.mission)
+        elif not self.mission and self.org:
+            return '{} {}'.format(self.id, self.org)
+        else:
+            return '{}'.format(self.id)
+
     def to_dict(self):
         return {
             'id': self.id,
