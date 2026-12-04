@@ -335,11 +335,11 @@
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>รหัสศูนย์ต้นทุน</strong>
-                                        <p>{{ event.cost_center.id if event.cost_center else '-' }}</p>
+                                        <p>{{ event.cost_center.cost_center if event.cost_center else '-' }}</p>
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>รหัสใบสั่งงานภายใน</strong>
-                                        <p>{{ event.iocode.id if event.iocode else '-' }}</p>
+                                        <p>{{ event.iocode.io_code if event.iocode else '-' }}</p>
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>ผลผลิต / หมวดค่าใช้จ่าย</strong>
