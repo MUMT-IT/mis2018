@@ -15,6 +15,12 @@
                 <form method="post" class="box">
                     {{ form.hidden_tag() }}
                     <div class="field">
+                        <label class="label">หลักสูตรและฉบับปรับปรุง</label>
+                        <div class="select">
+                            {{ form.revision() }}
+                        </div>
+                    </div>
+                    <div class="field">
                         <label class="label">หมวด</label>
                         <div class="control">
                             <div class="select">
@@ -49,12 +55,6 @@
                             {{ form.en_name(class="input is-danger") }}
                         </div>
                         <p class="help is-danger">required</p>
-                    </div>
-                    <div class="field">
-                      <div class="label">{{ form.revision.label }}</label>
-                      <div class="select">
-                        {{ form.revision() }}
-                      </div>
                     </div>
                         <div class="field">
                             <label class="label">{{ form.student_year.label }}</label>
@@ -113,7 +113,7 @@
                     <div class="field">
                         <div class="buttons is-grouped is-centered">
                             <div class="control">
-                                <a href="{{ url_for('eduqa.show_revision_detail', revision_id=revision_id) }}"
+                                <a href="{% if revision_id %}{{ url_for('eduqa.show_revision_detail', revision_id=revision_id) }}{% else %}{{ url_for('eduqa.index') }}{% endif %}"
                                    class="button is-light">Cancel</a>
                             </div>
                             <div class="control">
