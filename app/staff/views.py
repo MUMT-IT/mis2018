@@ -1019,6 +1019,19 @@ def _daily_attendance_alerts(snapshot, half_day_period):
     worked_hours = _calculate_work_hours(checkin, checkout)
     required_hours = 3.5 if half_day_period else 8.0
     is_short_hours = worked_hours is not None and worked_hours < required_hours
+    if checkin and not checkout:
+        attendance_date = snapshot.attendance_date
+        if datetime.now(tz).date() > attendance_date + timedelta(days=3):
+            request_deadline = tz.localize(datetime.combine(
+                attendance_date + timedelta(days=4), datetime.min.time(),
+            )).astimezone(pytz.utc)
+            timely_checkout_request = StaffRequestWorkLogin.query.filter(
+                StaffRequestWorkLogin.staff_account_id == snapshot.staff_id,
+                StaffRequestWorkLogin.date_id == StaffRequestWorkLogin.generate_date_id(attendance_date),
+                StaffRequestWorkLogin.is_checkin.is_(False),
+                StaffRequestWorkLogin.requested_at < request_deadline,
+            ).first()
+            is_short_hours = timely_checkout_request is None
     return is_late, is_short_hours
 
 
@@ -3871,22 +3884,24 @@ def hr_daily_attendance_report():
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
-    active_org_ids = [
-        org_id for (org_id,) in (
-            db.session.query(StaffPersonalInfo.org_id)
-            .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
-            .filter(*_active_staff_filters())
-            .filter(StaffPersonalInfo.org_id.isnot(None))
-            .distinct()
-            .all()
-        )
-    ]
-    organizations = (
-        Org.query
-        .filter(Org.id.in_(active_org_ids))
-        .order_by(Org.name.asc())
+    active_org_ids = {
+        org_id for (org_id,) in db.session.query(StaffPersonalInfo.org_id)
+        .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
+        .filter(*_active_staff_filters())
+        .filter(StaffPersonalInfo.org_id.isnot(None))
+        .distinct()
         .all()
-        if active_org_ids else []
+        if org_id is not None
+    }
+    all_orgs = Org.query.all()
+    parent_by_id = {org.id: org.parent_id for org in all_orgs}
+    selectable_org_ids = organization_ids_with_ancestors(active_org_ids, parent_by_id)
+    organizations = (
+        sorted(
+            (org for org in all_orgs if org.id in selectable_org_ids),
+            key=lambda org: (org.name or '').casefold(),
+        )
+        if selectable_org_ids else []
     )
 
     selected_org = next((org for org in organizations if org.id == selected_org_id), None)
@@ -3914,7 +3929,19 @@ def hr_daily_attendance_report():
         )
     staff_filters = list(_active_staff_filters())
     if selected_org is not None:
-        staff_filters.append(StaffPersonalInfo.org_id == selected_org_id)
+        children_by_parent = defaultdict(list)
+        for org in all_orgs:
+            if org.parent_id is not None:
+                children_by_parent[org.parent_id].append(org.id)
+        organization_scope_ids = {selected_org_id}
+        pending_org_ids = [selected_org_id]
+        while pending_org_ids:
+            parent_org_id = pending_org_ids.pop()
+            for child_org_id in children_by_parent.get(parent_org_id, []):
+                if child_org_id not in organization_scope_ids:
+                    organization_scope_ids.add(child_org_id)
+                    pending_org_ids.append(child_org_id)
+        staff_filters.append(StaffPersonalInfo.org_id.in_(organization_scope_ids))
     if staff_type_filter is not None:
         staff_filters.append(staff_type_filter)
     snapshot_filters = [
@@ -3975,6 +4002,32 @@ def hr_daily_attendance_report():
         .all()
     )
     staff_rows_by_id = {}
+    active_staff_rows = (
+        db.session.query(StaffPersonalInfo, StaffAccount)
+        .join(StaffAccount, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(*staff_filters)
+        .order_by(StaffPersonalInfo.th_firstname.asc(), StaffPersonalInfo.en_firstname.asc())
+        .all()
+    )
+    for personal_info, staff_account in active_staff_rows:
+        staff_rows_by_id[staff_account.id] = {
+            'staff_id': staff_account.id,
+            'name': personal_info.fullname,
+            'quota_limit': _current_login_quota_period(end_date, personal_info)[2],
+            'normal_checkin': 0,
+            'approved_request': 0,
+            'hr_manual': 0,
+            'other_present': 0,
+            'late_checkins': 0,
+            'short_hours_days': 0,
+            'absent': 0,
+            'leave': 0,
+            'work_from_home': 0,
+            'holiday': 0,
+            'weekend': 0,
+            'total': 0,
+            'work_days': 0,
+        }
     for snapshot, personal_info in staff_snapshot_rows:
         row = staff_rows_by_id.setdefault(snapshot.staff_id, {
             'staff_id': snapshot.staff_id,
@@ -3992,8 +4045,11 @@ def hr_daily_attendance_report():
             'holiday': 0,
             'weekend': 0,
             'total': 0,
+            'work_days': 0,
         })
         row['total'] += 1
+        if snapshot.status not in ('holiday', 'weekend'):
+            row['work_days'] += 1
         half_day_period = _approved_half_day_leave_period(
             personal_info.staff_account, snapshot.attendance_date
         )
@@ -5309,6 +5365,79 @@ def _build_missing_checkout_recipients(target_date, round_time, records=None):
                 and (previous_cutoff is None or _calculate_work_hours(start, previous_cutoff) < 8.0)):
             recipients.append(account)
     return recipients
+
+
+def _build_next_day_missing_checkout_recipients(target_date, records=None,
+                                                checkout_requests=None):
+    """Find staff with a check-in but no checkout or active checkout request."""
+    date_id = StaffWorkLogin.generate_date_id(target_date)
+    if records is None:
+        records = StaffWorkLogin.query.filter_by(date_id=date_id).all()
+    if checkout_requests is None:
+        checkout_requests = StaffRequestWorkLogin.query.filter_by(
+            date_id=date_id, is_checkin=False,
+        ).filter(StaffRequestWorkLogin.cancelled_at.is_(None)).all()
+
+    requested_staff_ids = {item.staff_account_id for item in checkout_requests}
+    grouped = defaultdict(list)
+    for record in records:
+        start = _to_bangkok(record.start_datetime)
+        if record.staff_id and start and start.date() == target_date:
+            grouped[record.staff_id].append(record)
+
+    recipients = []
+    for account in StaffAccount.get_active_accounts():
+        day_records = grouped.get(account.id, [])
+        if not account.line_id or not day_records or account.id in requested_staff_ids:
+            continue
+        if len(day_records) > 1 or any(
+            record.end_datetime or getattr(record, 'correction_type', None) == 'checkout'
+            for record in day_records
+        ):
+            continue
+        recipients.append(account)
+    return recipients
+
+
+@csrf.exempt
+@staff.route('/admin/line-remind-next-day-missing-checkout', methods=['GET', 'POST'])
+def line_remind_next_day_missing_checkout():
+    if not (os.environ.get('JOB_TOKEN') and _is_valid_checkin_scheduler_request()):
+        if not current_user.is_authenticated:
+            abort(401)
+        if not admin_permission.can():
+            abort(403)
+
+    now = datetime.now(tz)
+    target_date = now.date() - timedelta(days=1)
+    recipients = _build_next_day_missing_checkout_recipients(target_date)
+    payload = {
+        'date': target_date.isoformat(),
+        'recipient_count': len(recipients),
+        'recipients': [{'staff_id': account.id, 'staff_name': account.fullname}
+                       for account in recipients],
+        'sent_count': 0,
+        'failed_count': 0,
+        'message': 'preview' if request.method == 'GET' else 'success',
+    }
+    if request.method == 'GET':
+        return jsonify(payload)
+
+    request_url = url_for('staff.request_for_clockin_clockout', _external=True, _scheme='https')
+    for account in recipients:
+        try:
+            line_bot_api.push_message(
+                to=account.line_id,
+                messages=TextSendMessage(text=(
+                    f'แจ้งเตือน: ไม่พบเวลาออกงานของท่านประจำวันที่ {target_date:%d/%m/%Y}\n'
+                    'กรุณาส่งคำขอรับรองเวลาออกงานภายใน 3 วันนับจากวันที่ปฏิบัติงาน '
+                    f'ได้ที่ {request_url}'
+                )),
+            )
+            payload['sent_count'] += 1
+        except LineBotApiError:
+            payload['failed_count'] += 1
+    return jsonify(payload)
 
 
 @csrf.exempt
