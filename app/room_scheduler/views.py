@@ -43,7 +43,7 @@ from .models import (
     room_coordinator_assoc,
 )
 from .normalizer import normalize_user_request
-from ..models import IOCode
+from ..models import CostCenter, IOCode
 from ..roles import admin_permission
 from flask_mail import Message
 
@@ -964,6 +964,28 @@ def get_iocodes():
         codes.append(code.to_dict())
 
     return jsonify(codes)
+
+
+@room.route('/api/iocodes/by-cost-center')
+@login_required
+def get_iocodes_by_cost_center():
+    cost_center_id = request.args.get('cost_center_id')
+    if not cost_center_id:
+        return jsonify([])
+
+    codes = (
+        IOCode.query
+        .join(IOCode.cost_center)
+        .filter(CostCenter.id == cost_center_id)
+        .order_by(IOCode.id)
+        .all()
+    )
+    if not codes:
+        codes = IOCode.query.order_by(IOCode.id).all()
+    return jsonify([
+        {'id': code.id, 'text': f'{code.id} {code.name}'}
+        for code in codes
+    ])
 
 
 @room.route('/api/rooms')
