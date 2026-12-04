@@ -4958,6 +4958,13 @@ def _is_earlier_checkin_correction(staff_id, date_id, work_datetime):
     return bool(existing_checkins) and all(target_datetime < existing for existing in existing_checkins)
 
 
+def _clock_request_deadline_passed(work_datetime, now=None):
+    """Allow clock correction requests through the third calendar day."""
+    now = now or datetime.now(tz)
+    work_date = _to_bangkok(work_datetime).date()
+    return now.date() > work_date + timedelta(days=3)
+
+
 @staff.route('/clockin-clockout/request/', methods=['GET', 'POST'])
 @login_required
 def request_for_clockin_clockout():
@@ -4970,6 +4977,11 @@ def request_for_clockin_clockout():
         work_datetime = tz.localize(work_datetime)
         date_id = StaffRequestWorkLogin.generate_date_id(work_datetime)
         work_datetime_display = work_datetime.strftime('%d/%m/%Y %H:%M')
+        is_checkin_request = request.form.get('clock') == 'checkin'
+        if _clock_request_deadline_passed(work_datetime, today):
+            request_type = 'เข้างาน' if is_checkin_request else 'ออกงาน'
+            flash(f'ไม่สามารถส่งคำขอรับรองเวลา{request_type}หลังจากพ้น 3 วันนับจากวันที่ปฏิบัติงานได้', 'danger')
+            return redirect(url_for('staff.show_time_report'))
         if (request.form.get('clock') == 'checkin'
                 and _has_existing_checkin(current_user.id, date_id)
                 and not _is_earlier_checkin_correction(current_user.id, date_id, work_datetime)):
@@ -4984,7 +4996,7 @@ def request_for_clockin_clockout():
                 reason=reason,
                 requested_at=datetime.now(pytz.utc),
                 work_datetime=work_datetime,
-                is_checkin=True if request.form.get('clock') == 'checkin' else False
+                is_checkin=is_checkin_request
             )
 
             wfh_approvers = StaffWorkFromHomeApprover.query.filter_by(
@@ -5074,6 +5086,11 @@ def edit_clockin_clockout_request(request_id):
 
     if request.method == 'POST':
         work_datetime = tz.localize(datetime.strptime(request.form.get('workdatetime'), '%d/%m/%Y %H:%M'))
+        is_checkin_request = request.form.get('clock') == 'checkin'
+        if _clock_request_deadline_passed(work_datetime):
+            request_type = 'เข้างาน' if is_checkin_request else 'ออกงาน'
+            flash(f'ไม่สามารถส่งคำขอรับรองเวลา{request_type}หลังจากพ้น 3 วันนับจากวันที่ปฏิบัติงานได้', 'danger')
+            return render_template('staff/checkin_request.html', request_record=clock_request)
         if work_datetime >= datetime.now(tz):
             flash('ไม่สามารถส่งคำขอก่อนเวลาปัจจุบันได้', 'warning')
             return render_template('staff/checkin_request.html', request_record=clock_request)
@@ -5081,7 +5098,7 @@ def edit_clockin_clockout_request(request_id):
         clock_request.work_datetime = work_datetime
         clock_request.date_id = StaffRequestWorkLogin.generate_date_id(work_datetime)
         clock_request.reason = request.form.get('reason')
-        clock_request.is_checkin = request.form.get('clock') == 'checkin'
+        clock_request.is_checkin = is_checkin_request
         clock_request.requested_at = datetime.now(pytz.utc)
         db.session.commit()
         flash('แก้ไขคำขอเรียบร้อยแล้ว', 'success')
