@@ -370,37 +370,78 @@ def _approved_half_day_leave_period(staff_account, target_date):
     return None
 
 
-def get_home_attendance_badges(staff_account, today):
+def _get_attendance_medal_progress(staff_account, today):
     snapshots = staff_account.daily_attendance.filter(
         StaffDailyAttendance.attendance_date < today,
         StaffDailyAttendance.status.in_(('present', 'absent')),
     ).order_by(StaffDailyAttendance.attendance_date.desc()).limit(20).all()
-    if len(snapshots) < 20:
-        return []
-
-    complete_days = 0
-    punctual_days = 0
+    complete_flags = []
+    punctual_flags = []
     for snapshot in snapshots:
         checkin = _to_bangkok(snapshot.first_checkin_at)
         checkout = _to_bangkok(snapshot.last_checkout_at)
-        if snapshot.status != 'present' or not checkin or not checkout or checkout <= checkin:
+        complete = bool(
+            snapshot.status == 'present'
+            and checkin and checkout and checkout > checkin
+            and checkin.date() == snapshot.attendance_date
+        )
+        complete_flags.append(complete)
+        if not complete:
+            punctual_flags.append(False)
             continue
-        if checkin.date() != snapshot.attendance_date:
-            continue
-        complete_days += 1
         half_day = _approved_half_day_leave_period(staff_account, snapshot.attendance_date)
         latest_arrival = datetime.strptime('13:00' if half_day == 'morning' else '09:00', '%H:%M').time()
         earliest_departure = datetime.strptime('12:00' if half_day == 'afternoon' else '16:30', '%H:%M').time()
         departure_cutoff = tz.localize(datetime.combine(snapshot.attendance_date, earliest_departure))
-        if checkin.time() <= latest_arrival and checkout >= departure_cutoff:
-            punctual_days += 1
+        punctual_flags.append(checkin.time() <= latest_arrival and checkout >= departure_cutoff)
 
+    def future_days_needed(qualifying_flags, target_days):
+        for future_days in range(21):
+            if len(qualifying_flags) + future_days < 20:
+                continue
+            retained_old_days = max(0, 20 - future_days)
+            retained_qualifying = sum(qualifying_flags[:retained_old_days])
+            if retained_qualifying + future_days >= target_days:
+                return future_days
+        return 20
+
+    complete_days = sum(complete_flags)
+    punctual_days = sum(punctual_flags)
+    double_tap_days_needed = future_days_needed(complete_flags, 19)
+    clockwork_days_needed = future_days_needed(punctual_flags, 20)
+    return {
+        'double-tap': {
+            'earned': len(snapshots) >= 20 and complete_days >= 19,
+            'qualifying_days': complete_days,
+            'target_days': 19,
+            'days_needed': double_tap_days_needed,
+        },
+        'clockwork': {
+            'earned': len(snapshots) >= 20 and punctual_days == 20,
+            'qualifying_days': punctual_days,
+            'target_days': 20,
+            'days_needed': clockwork_days_needed,
+        },
+        'snapshot_count': len(snapshots),
+    }
+
+
+def get_home_attendance_badges(staff_account, today):
+    progress = _get_attendance_medal_progress(staff_account, today)
     badges = []
-    if complete_days >= 19:
+    if progress['double-tap']['earned']:
         badges.append('double-tap')
-    if punctual_days == 20:
+    if progress['clockwork']['earned']:
         badges.append('clockwork')
     return badges
+
+
+@staff.route('/attendance/medals')
+@login_required
+def attendance_medals():
+    today = datetime.now(tz).date()
+    progress = _get_attendance_medal_progress(current_user, today)
+    return render_template('staff/attendance_medals.html', medal_progress=progress)
 
 
 def _build_login_quota_summary(staff_personal_info):
