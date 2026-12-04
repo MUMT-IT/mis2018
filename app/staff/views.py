@@ -5311,6 +5311,79 @@ def _build_missing_checkout_recipients(target_date, round_time, records=None):
     return recipients
 
 
+def _build_next_day_missing_checkout_recipients(target_date, records=None,
+                                                checkout_requests=None):
+    """Find staff with a check-in but no checkout or active checkout request."""
+    date_id = StaffWorkLogin.generate_date_id(target_date)
+    if records is None:
+        records = StaffWorkLogin.query.filter_by(date_id=date_id).all()
+    if checkout_requests is None:
+        checkout_requests = StaffRequestWorkLogin.query.filter_by(
+            date_id=date_id, is_checkin=False,
+        ).filter(StaffRequestWorkLogin.cancelled_at.is_(None)).all()
+
+    requested_staff_ids = {item.staff_account_id for item in checkout_requests}
+    grouped = defaultdict(list)
+    for record in records:
+        start = _to_bangkok(record.start_datetime)
+        if record.staff_id and start and start.date() == target_date:
+            grouped[record.staff_id].append(record)
+
+    recipients = []
+    for account in StaffAccount.get_active_accounts():
+        day_records = grouped.get(account.id, [])
+        if not account.line_id or not day_records or account.id in requested_staff_ids:
+            continue
+        if len(day_records) > 1 or any(
+            record.end_datetime or getattr(record, 'correction_type', None) == 'checkout'
+            for record in day_records
+        ):
+            continue
+        recipients.append(account)
+    return recipients
+
+
+@csrf.exempt
+@staff.route('/admin/line-remind-next-day-missing-checkout', methods=['GET', 'POST'])
+def line_remind_next_day_missing_checkout():
+    if not (os.environ.get('JOB_TOKEN') and _is_valid_checkin_scheduler_request()):
+        if not current_user.is_authenticated:
+            abort(401)
+        if not admin_permission.can():
+            abort(403)
+
+    now = datetime.now(tz)
+    target_date = now.date() - timedelta(days=1)
+    recipients = _build_next_day_missing_checkout_recipients(target_date)
+    payload = {
+        'date': target_date.isoformat(),
+        'recipient_count': len(recipients),
+        'recipients': [{'staff_id': account.id, 'staff_name': account.fullname}
+                       for account in recipients],
+        'sent_count': 0,
+        'failed_count': 0,
+        'message': 'preview' if request.method == 'GET' else 'success',
+    }
+    if request.method == 'GET':
+        return jsonify(payload)
+
+    request_url = url_for('staff.request_for_clockin_clockout', _external=True, _scheme='https')
+    for account in recipients:
+        try:
+            line_bot_api.push_message(
+                to=account.line_id,
+                messages=TextSendMessage(text=(
+                    f'แจ้งเตือน: ไม่พบเวลาออกงานของท่านประจำวันที่ {target_date:%d/%m/%Y}\n'
+                    'กรุณาส่งคำขอรับรองเวลาออกงานภายใน 3 วันนับจากวันที่ปฏิบัติงาน '
+                    f'ได้ที่ {request_url}'
+                )),
+            )
+            payload['sent_count'] += 1
+        except LineBotApiError:
+            payload['failed_count'] += 1
+    return jsonify(payload)
+
+
 @csrf.exempt
 @staff.route('/admin/line-remind-missing-checkout', methods=['GET', 'POST'])
 def line_remind_missing_checkout():
