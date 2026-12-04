@@ -932,8 +932,9 @@ def edit_poll(poll_id=None):
     if request.method == 'POST':
         selected_participants = []
         for staff_id in request.form.getlist('participants'):
-            staffs = StaffAccount.query.filter(StaffAccount.personal_id==staff_id).first()
-            selected_participants.append(staffs)
+            staff_account = StaffAccount.query.get(int(staff_id))
+            if staff_account:
+                selected_participants.append(staff_account)
 
     start_vote = form.start_vote.data.astimezone(localtz) if form.start_vote.data else None
     close_vote = form.close_vote.data.astimezone(localtz) if form.close_vote.data else None
