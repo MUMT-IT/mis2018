@@ -23,6 +23,7 @@ from flask import (abort, jsonify, render_template, render_template_string, requ
                    redirect, url_for, flash, session, send_from_directory,
                    make_response, current_app, send_file)
 from datetime import date, timedelta, datetime, time
+from dateutil.relativedelta import relativedelta
 from collections import defaultdict, namedtuple
 import pytz
 from sqlalchemy import and_, desc, cast, Date, or_, extract, func
@@ -370,37 +371,86 @@ def _approved_half_day_leave_period(staff_account, target_date):
     return None
 
 
-def get_home_attendance_badges(staff_account, today):
-    snapshots = staff_account.daily_attendance.filter(
-        StaffDailyAttendance.attendance_date < today,
-        StaffDailyAttendance.status.in_(('present', 'absent')),
-    ).order_by(StaffDailyAttendance.attendance_date.desc()).limit(20).all()
-    if len(snapshots) < 20:
-        return []
-
+def _get_attendance_medal_progress(
+    staff_account, today, working_dates=None, snapshots=None, first_attendance_date=None
+):
+    end_date = today
+    start_date = today - relativedelta(months=3)
+    if working_dates is None:
+        working_dates = _working_dates_between(start_date, end_date)
+    if snapshots is None:
+        snapshots = StaffDailyAttendance.query.filter(
+            StaffDailyAttendance.staff_id == staff_account.id,
+            StaffDailyAttendance.attendance_date.between(start_date, end_date),
+        ).all()
+    if first_attendance_date is None:
+        first_attendance_date = db.session.query(
+            func.min(StaffDailyAttendance.attendance_date)
+        ).filter(StaffDailyAttendance.staff_id == staff_account.id).scalar()
+    snapshots = {snapshot.attendance_date: snapshot for snapshot in snapshots}
     complete_days = 0
-    punctual_days = 0
-    for snapshot in snapshots:
+    clockwork_days = 0
+    for work_date in working_dates:
+        snapshot = snapshots.get(work_date)
+        if not snapshot:
+            continue
         checkin = _to_bangkok(snapshot.first_checkin_at)
         checkout = _to_bangkok(snapshot.last_checkout_at)
-        if snapshot.status != 'present' or not checkin or not checkout or checkout <= checkin:
-            continue
-        if checkin.date() != snapshot.attendance_date:
+        complete = bool(
+            snapshot.status == 'present'
+            and checkin and checkout and checkout > checkin
+            and checkin.date() == snapshot.attendance_date
+        )
+        if not complete:
             continue
         complete_days += 1
-        half_day = _approved_half_day_leave_period(staff_account, snapshot.attendance_date)
-        latest_arrival = datetime.strptime('13:00' if half_day == 'morning' else '09:00', '%H:%M').time()
-        earliest_departure = datetime.strptime('12:00' if half_day == 'afternoon' else '16:30', '%H:%M').time()
-        departure_cutoff = tz.localize(datetime.combine(snapshot.attendance_date, earliest_departure))
-        if checkin.time() <= latest_arrival and checkout >= departure_cutoff:
-            punctual_days += 1
+        worked_hours = _calculate_work_hours(checkin, checkout)
+        if worked_hours is not None and worked_hours >= 8:
+            clockwork_days += 1
 
+    workday_count = len(working_dates)
+    double_tap_target = int(workday_count * 0.8) + 1
+    clockwork_target = int(workday_count * 0.8) + 1
+    has_more_than_three_months_data = bool(
+        first_attendance_date and first_attendance_date < start_date
+    )
+    return {
+        'double-tap': {
+            'earned': has_more_than_three_months_data and workday_count > 0 and complete_days >= double_tap_target,
+            'qualifying_days': complete_days,
+            'target_days': double_tap_target,
+            'days_needed': max(0, double_tap_target - complete_days),
+        },
+        'clockwork': {
+            'earned': has_more_than_three_months_data and workday_count > 0 and clockwork_days >= clockwork_target,
+            'qualifying_days': clockwork_days,
+            'target_days': clockwork_target,
+            'days_needed': max(0, clockwork_target - clockwork_days),
+        },
+        'workday_count': workday_count,
+        'period_start': start_date,
+        'period_end': end_date,
+        'has_more_than_three_months_data': has_more_than_three_months_data,
+        'first_attendance_date': first_attendance_date,
+    }
+
+
+def get_home_attendance_badges(staff_account, today):
+    progress = _get_attendance_medal_progress(staff_account, today)
     badges = []
-    if complete_days >= 19:
+    if progress['double-tap']['earned']:
         badges.append('double-tap')
-    if punctual_days == 20:
+    if progress['clockwork']['earned']:
         badges.append('clockwork')
     return badges
+
+
+@staff.route('/attendance/medals')
+@login_required
+def attendance_medals():
+    today = datetime.now(tz).date()
+    progress = _get_attendance_medal_progress(current_user, today)
+    return render_template('staff/attendance_medals.html', medal_progress=progress)
 
 
 def _build_login_quota_summary(staff_personal_info):
