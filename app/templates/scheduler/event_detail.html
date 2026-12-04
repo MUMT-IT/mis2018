@@ -324,16 +324,22 @@
                                         <p>{{ event.refreshment or '-' }} ชุด</p>
                                     </div>
                                     <div class="event-meta-card">
-                                        <strong>รายละเอียดอาหาร</strong>
+                                        <strong>ประเภทอาหาร</strong>
+                                        <p>
+                                            {% if event.snack and event.lunch %}
+                                                อาหารว่าง, อาหารกลางวัน{% elif event.snack %}อาหารว่าง{% elif event.lunch %}อาหารกลางวัน{% else %}-{% endif %}</p>
+                                    </div>
+                                    <div class="event-meta-card">
+                                        <strong>ข้อมูลเพิ่มเติม</strong>
                                         <p>{{ event.refreshment_detail or '-' }}</p>
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>รหัสศูนย์ต้นทุน</strong>
-                                        <p>{{ event.cost_center.id if event.cost_center else '-' }}</p>
+                                        <p>{{ event.cost_center.cost_center if event.cost_center else '-' }}</p>
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>รหัสใบสั่งงานภายใน</strong>
-                                        <p>{{ event.iocode.id if event.iocode else '-' }}</p>
+                                        <p>{{ event.iocode.io_code if event.iocode else '-' }}</p>
                                     </div>
                                     <div class="event-meta-card">
                                         <strong>ผลผลิต / หมวดค่าใช้จ่าย</strong>
