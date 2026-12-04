@@ -358,10 +358,10 @@
                 <thead>
                     <tr>
                         <th>บุคลากร</th>
+                        <th>วันทำงานรวม</th>
                         <th>ลงเวลาปกติ</th>
                         <th>อนุมัติคำขอ</th>
                         <th>บันทึกโดย HR</th>
-                        <th>อื่น ๆ</th>
                         <th>เข้างานสาย (วัน)</th>
                         <th>ทำงานไม่ครบเวลา (วัน)</th>
                         <th>ไม่พบการลงเวลา</th>
@@ -380,10 +380,10 @@
                                     {{ row.name }}
                                 </a>
                             </td>
+                            <td>{{ '{:,}'.format(row.work_days) }}</td>
                             <td>{{ '{:,}'.format(row.normal_checkin) }}</td>
                             <td>{{ '{:,}'.format(row.approved_request) }}</td>
                             <td>{{ '{:,}'.format(row.hr_manual) }}</td>
-                            <td>{{ '{:,}'.format(row.other_present) }}</td>
                             {% for count in [row.late_checkins, row.short_hours_days] %}
                                 <td>
                                     <span{% if count %} class="attendance-alert-count"

@@ -1019,6 +1019,19 @@ def _daily_attendance_alerts(snapshot, half_day_period):
     worked_hours = _calculate_work_hours(checkin, checkout)
     required_hours = 3.5 if half_day_period else 8.0
     is_short_hours = worked_hours is not None and worked_hours < required_hours
+    if checkin and not checkout:
+        attendance_date = snapshot.attendance_date
+        if datetime.now(tz).date() > attendance_date + timedelta(days=3):
+            request_deadline = tz.localize(datetime.combine(
+                attendance_date + timedelta(days=4), datetime.min.time(),
+            )).astimezone(pytz.utc)
+            timely_checkout_request = StaffRequestWorkLogin.query.filter(
+                StaffRequestWorkLogin.staff_account_id == snapshot.staff_id,
+                StaffRequestWorkLogin.date_id == StaffRequestWorkLogin.generate_date_id(attendance_date),
+                StaffRequestWorkLogin.is_checkin.is_(False),
+                StaffRequestWorkLogin.requested_at < request_deadline,
+            ).first()
+            is_short_hours = timely_checkout_request is None
     return is_late, is_short_hours
 
 
@@ -3871,22 +3884,24 @@ def hr_daily_attendance_report():
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
-    active_org_ids = [
-        org_id for (org_id,) in (
-            db.session.query(StaffPersonalInfo.org_id)
-            .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
-            .filter(*_active_staff_filters())
-            .filter(StaffPersonalInfo.org_id.isnot(None))
-            .distinct()
-            .all()
-        )
-    ]
-    organizations = (
-        Org.query
-        .filter(Org.id.in_(active_org_ids))
-        .order_by(Org.name.asc())
+    active_org_ids = {
+        org_id for (org_id,) in db.session.query(StaffPersonalInfo.org_id)
+        .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
+        .filter(*_active_staff_filters())
+        .filter(StaffPersonalInfo.org_id.isnot(None))
+        .distinct()
         .all()
-        if active_org_ids else []
+        if org_id is not None
+    }
+    all_orgs = Org.query.all()
+    parent_by_id = {org.id: org.parent_id for org in all_orgs}
+    selectable_org_ids = organization_ids_with_ancestors(active_org_ids, parent_by_id)
+    organizations = (
+        sorted(
+            (org for org in all_orgs if org.id in selectable_org_ids),
+            key=lambda org: (org.name or '').casefold(),
+        )
+        if selectable_org_ids else []
     )
 
     selected_org = next((org for org in organizations if org.id == selected_org_id), None)
@@ -3914,7 +3929,19 @@ def hr_daily_attendance_report():
         )
     staff_filters = list(_active_staff_filters())
     if selected_org is not None:
-        staff_filters.append(StaffPersonalInfo.org_id == selected_org_id)
+        children_by_parent = defaultdict(list)
+        for org in all_orgs:
+            if org.parent_id is not None:
+                children_by_parent[org.parent_id].append(org.id)
+        organization_scope_ids = {selected_org_id}
+        pending_org_ids = [selected_org_id]
+        while pending_org_ids:
+            parent_org_id = pending_org_ids.pop()
+            for child_org_id in children_by_parent.get(parent_org_id, []):
+                if child_org_id not in organization_scope_ids:
+                    organization_scope_ids.add(child_org_id)
+                    pending_org_ids.append(child_org_id)
+        staff_filters.append(StaffPersonalInfo.org_id.in_(organization_scope_ids))
     if staff_type_filter is not None:
         staff_filters.append(staff_type_filter)
     snapshot_filters = [
@@ -3975,6 +4002,32 @@ def hr_daily_attendance_report():
         .all()
     )
     staff_rows_by_id = {}
+    active_staff_rows = (
+        db.session.query(StaffPersonalInfo, StaffAccount)
+        .join(StaffAccount, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(*staff_filters)
+        .order_by(StaffPersonalInfo.th_firstname.asc(), StaffPersonalInfo.en_firstname.asc())
+        .all()
+    )
+    for personal_info, staff_account in active_staff_rows:
+        staff_rows_by_id[staff_account.id] = {
+            'staff_id': staff_account.id,
+            'name': personal_info.fullname,
+            'quota_limit': _current_login_quota_period(end_date, personal_info)[2],
+            'normal_checkin': 0,
+            'approved_request': 0,
+            'hr_manual': 0,
+            'other_present': 0,
+            'late_checkins': 0,
+            'short_hours_days': 0,
+            'absent': 0,
+            'leave': 0,
+            'work_from_home': 0,
+            'holiday': 0,
+            'weekend': 0,
+            'total': 0,
+            'work_days': 0,
+        }
     for snapshot, personal_info in staff_snapshot_rows:
         row = staff_rows_by_id.setdefault(snapshot.staff_id, {
             'staff_id': snapshot.staff_id,
@@ -3992,8 +4045,11 @@ def hr_daily_attendance_report():
             'holiday': 0,
             'weekend': 0,
             'total': 0,
+            'work_days': 0,
         })
         row['total'] += 1
+        if snapshot.status not in ('holiday', 'weekend'):
+            row['work_days'] += 1
         half_day_period = _approved_half_day_leave_period(
             personal_info.staff_account, snapshot.attendance_date
         )
