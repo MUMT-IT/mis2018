@@ -48,7 +48,7 @@
         htmx.removeClass(htmx.find('#test-result-modal'), "is-active", 500)
     })
     $(document).ready(() => {
-        $('.js-example-basic-single').select2({
+        $('#test-result-modal [id$="issue"]').select2({
             width: '100%',
         });
     });

@@ -825,8 +825,7 @@
             const requesterUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
             const requesterListPromise = $.getJSON(requesterUrl);
 
-            $('.js-example-basic-single').select2({
-                placeholder: 'กรุณาเลือกผู้ส่งคำขอ',
+            $('[id$="created_by"]').select2({
                 ajax: {
                     url: requesterUrl,
                     dataType: 'json',
