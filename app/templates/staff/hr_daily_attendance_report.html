@@ -413,6 +413,14 @@
         <p class="daily-attendance-report-subtitle">
             สีจะเข้มขึ้นตามสัดส่วนจำนวนวันในช่วงที่เลือกเทียบกับโควตาต่อรอบของบุคลากรแต่ละคน
         </p>
+        {% if selected_org %}
+        <div class="has-text-centered mt-5">
+            <a class="button is-info is-light"
+               href="{{ url_for('staff.hr_daily_attendance_report', start=start_date.isoformat(), end=end_date.isoformat(), org_id=selected_org.id, staff_type=staff_type, email_preview=1) }}">
+                <i class="fas fa-envelope-open-text" aria-hidden="true"></i>&nbsp;ดูตัวอย่างอีเมลสรุปสำหรับหัวหน้างาน
+            </a>
+        </div>
+        {% endif %}
         {% else %}
             <p class="daily-attendance-report-subtitle">เลือกหน่วยงานและกดแสดงสถิติเพื่อดูรายงาน</p>
         {% endif %}

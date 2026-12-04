@@ -441,6 +441,24 @@ def send_next_day_missing_checkout_reminder():
     _run_job(job_name, _job)
 
 
+def send_monthly_staff_attendance_summary():
+    job_name = 'send_monthly_staff_attendance_summary'
+
+    def _job():
+        params = {}
+        if JOB_TOKEN:
+            params['job_token'] = JOB_TOKEN
+        _request_or_raise(
+            job_name,
+            'POST',
+            f'{BASE_URL}/staff/admin/email-monthly-attendance-summary',
+            params=params or None,
+            timeout=600,
+        )
+
+    _run_job(job_name, _job)
+
+
 def send_overdue_checkin_request_reminder():
     job_name = 'send_overdue_checkin_request_reminder'
 
@@ -619,6 +637,8 @@ for checkout_round in ('16:30', '16:40', '16:50', '17:00'):
                       timezone='Asia/Bangkok')
 scheduler.add_job(send_next_day_missing_checkout_reminder,
                   'cron', hour='9', minute='00', timezone='Asia/Bangkok')
+scheduler.add_job(send_monthly_staff_attendance_summary,
+                  'cron', day='1', hour='9', minute='30', timezone='Asia/Bangkok')
 scheduler.add_job(send_overdue_checkin_request_reminder,
                   'cron',
                   hour='10',
