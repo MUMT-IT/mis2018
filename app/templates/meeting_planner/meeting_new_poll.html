@@ -178,7 +178,7 @@
                             <div class="control">
                                 <select id="participants" class="js-example-basic-multiple" name="participants" multiple="multiple">
                                     {% for participant in selected_participants %}
-                                        <option value="{{ participant.personal_id }}" selected>{{ participant.fullname }}</option>
+                                        <option value="{{ participant.id }}" selected>{{ participant.fullname }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -252,6 +252,8 @@
     </script>
     <script>
         $(document).ready(() => {
+            const staffUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
+            const staffListPromise = $.getJSON(staffUrl);
             $('#groups').select2({
                 width: '100%',
                 ajax: {
@@ -263,8 +265,32 @@
             $('#participants').select2({
                 width: '100%',
                 ajax: {
-                    url: "{{ url_for('staff.get_all_employees') }}",
+                    url: staffUrl,
                     dataType: 'json',
+                    transport: function (params, success, failure) {
+                        let aborted = false;
+                        staffListPromise.done(function (staff) {
+                            if (!aborted) success(staff);
+                        }).fail(function (error) {
+                            if (!aborted) failure(error);
+                        });
+                        return { abort: function () { aborted = true; } };
+                    },
+                    processResults: function (staff, params) {
+                        const term = (params.term || '').toLocaleLowerCase();
+                        return {
+                            results: staff
+                                .filter(function (person) {
+                                    const name = (person.fullname || '').toLocaleLowerCase();
+                                    const email = (person.email || '').toLocaleLowerCase();
+                                    return person.account_id && (name.includes(term) || email.includes(term));
+                                })
+                                .map(function (person) {
+                                    return { id: person.account_id, text: person.fullname };
+                                })
+                        };
+                    },
+                    cache: true
                 }
             });
         });
