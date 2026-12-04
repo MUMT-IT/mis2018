@@ -708,6 +708,7 @@ def _login_location_frequencies(records, staff_ids, start_date, end_date):
 def _build_login_summary_dashboard(start_date, end_date, dept_id):
     office_start_time = datetime.strptime('09:00', '%H:%M').time()
     office_end_time = datetime.strptime('16:30', '%H:%M').time()
+    today = datetime.now(tz).date()
     selected_org = Org.query.get(dept_id)
     org_ids = get_org_and_children_ids(selected_org) if selected_org else [dept_id]
 
@@ -865,7 +866,10 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             'leave': leave_dates,
             'wfh': wfh_dates,
             'seminar': seminar_dates,
-            'missing': set(working_days) - accounted_dates,
+            'missing': {
+                day for day in set(working_days) - accounted_dates
+                if day <= today
+            },
         }
 
     total_complete_days = 0
