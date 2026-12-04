@@ -708,6 +708,7 @@ def _login_location_frequencies(records, staff_ids, start_date, end_date):
 def _build_login_summary_dashboard(start_date, end_date, dept_id):
     office_start_time = datetime.strptime('09:00', '%H:%M').time()
     office_end_time = datetime.strptime('16:30', '%H:%M').time()
+    today = datetime.now(tz).date()
     selected_org = Org.query.get(dept_id)
     org_ids = get_org_and_children_ids(selected_org) if selected_org else [dept_id]
 
@@ -865,7 +866,10 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             'leave': leave_dates,
             'wfh': wfh_dates,
             'seminar': seminar_dates,
-            'missing': set(working_days) - accounted_dates,
+            'missing': {
+                day for day in set(working_days) - accounted_dates
+                if day <= today
+            },
         }
 
     total_complete_days = 0
@@ -3883,6 +3887,11 @@ def hr_daily_attendance_report():
     end_date = parse_date(request.args.get('end'), today)
     if start_date > end_date:
         start_date, end_date = end_date, start_date
+    email_preview_requested = request.args.get('email_preview') == '1'
+    if email_preview_requested:
+        staff_type = 'non_academic'
+        end_date = today.replace(day=1) - timedelta(days=1)
+        start_date = end_date.replace(day=1)
 
     active_org_ids = {
         org_id for (org_id,) in db.session.query(StaffPersonalInfo.org_id)
@@ -4131,20 +4140,221 @@ def hr_daily_attendance_report():
         or 0
     )
 
-    return render_template(
-        template_name,
+    report_context = {
         **filters,
-        status_order=status_order,
-        status_labels=status_labels,
-        totals=totals,
-        source_counts=source_counts,
-        snapshot_rows=snapshot_rows,
-        staff_count=staff_count,
-        total_worked_minutes=total_worked_minutes,
-        staff_rows=staff_rows,
-        daily_rows=daily_rows,
-        location_checkins=location_checkins,
+        'status_order': status_order,
+        'status_labels': status_labels,
+        'totals': totals,
+        'source_counts': source_counts,
+        'snapshot_rows': snapshot_rows,
+        'staff_count': staff_count,
+        'total_worked_minutes': total_worked_minutes,
+        'staff_rows': staff_rows,
+        'daily_rows': daily_rows,
+        'location_checkins': location_checkins,
+    }
+    if email_preview_requested and selected_org is not None:
+        quota_dashboard = _build_login_summary_dashboard(start_date, end_date, selected_org.id)
+        quota_dashboard['employees'] = [
+            employee for employee in quota_dashboard['employees']
+            if not employee.get('academic_staff')
+        ]
+        quota_groups = {'low': 0, 'medium': 0, 'high': 0}
+        for employee in quota_dashboard['employees']:
+            usage_percent = (
+                100 * employee['quota_used'] / employee['quota_limit']
+                if employee['quota_limit'] else 0
+            )
+            employee['quota_percent'] = min(100, usage_percent)
+            if usage_percent > 80:
+                quota_groups['high'] += 1
+            elif usage_percent > 50:
+                quota_groups['medium'] += 1
+            else:
+                quota_groups['low'] += 1
+        return render_template(
+            'staff/hr_daily_attendance_email_preview.html',
+            **report_context,
+            total_work_days=len(_working_dates_between(start_date, end_date)) * len(staff_rows),
+            quota_dashboard=quota_dashboard,
+            quota_groups=quota_groups,
+            report_url=url_for(
+                'staff.hr_daily_attendance_report',
+                start=start_date.isoformat(), end=end_date.isoformat(),
+                org_id=selected_org.id, staff_type=staff_type,
+            ),
+        )
+    return render_template(template_name, **report_context)
+
+
+def _organization_descendant_ids(root_org_id, organizations=None):
+    organizations = organizations if organizations is not None else Org.query.all()
+    children_by_parent = defaultdict(list)
+    for organization in organizations:
+        if organization.parent_id is not None:
+            children_by_parent[organization.parent_id].append(organization.id)
+    result = {root_org_id}
+    pending = [root_org_id]
+    while pending:
+        parent_id = pending.pop()
+        for child_id in children_by_parent.get(parent_id, []):
+            if child_id not in result:
+                result.add(child_id)
+                pending.append(child_id)
+    return result
+
+
+def _build_monthly_attendance_email_context(organization, start_date, end_date):
+    organizations = Org.query.all()
+    organization_ids = _organization_descendant_ids(organization.id, organizations)
+    non_academic_filter = or_(
+        StaffPersonalInfo.academic_staff.is_(False),
+        StaffPersonalInfo.academic_staff.is_(None),
     )
+    active_staff = (
+        db.session.query(StaffPersonalInfo, StaffAccount)
+        .join(StaffAccount, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(
+            StaffPersonalInfo.org_id.in_(organization_ids),
+            *_active_staff_filters(),
+            non_academic_filter,
+        )
+        .order_by(StaffPersonalInfo.th_firstname.asc(), StaffPersonalInfo.en_firstname.asc())
+        .all()
+    )
+    staff_ids = [account.id for _, account in active_staff]
+    personal_info_by_staff_id = {account.id: personal_info for personal_info, account in active_staff}
+    snapshots = (
+        StaffDailyAttendance.query.filter(
+            StaffDailyAttendance.staff_id.in_(staff_ids),
+            StaffDailyAttendance.attendance_date.between(start_date, end_date),
+        ).order_by(StaffDailyAttendance.attendance_date.asc()).all()
+        if staff_ids else []
+    )
+    totals = defaultdict(int)
+    late_days = 0
+    underworked_days = 0
+    for snapshot in snapshots:
+        totals[snapshot.status] += 1
+        if snapshot.status == 'present':
+            personal_info = personal_info_by_staff_id.get(snapshot.staff_id)
+            half_day_period = _approved_half_day_leave_period(
+                personal_info.staff_account, snapshot.attendance_date,
+            ) if personal_info else None
+            is_late, is_underworked = _daily_attendance_alerts(snapshot, half_day_period)
+            late_days += int(is_late)
+            underworked_days += int(is_underworked)
+
+    quota_dashboard = _build_login_summary_dashboard(start_date, end_date, organization.id)
+    quota_employees = [
+        employee for employee in quota_dashboard['employees']
+        if not employee.get('academic_staff')
+    ]
+    quota_groups = {'low': 0, 'medium': 0, 'high': 0}
+    for employee in quota_employees:
+        usage_percent = (
+            100 * employee['quota_used'] / employee['quota_limit']
+            if employee['quota_limit'] else 0
+        )
+        employee['quota_percent'] = min(100, usage_percent)
+        if usage_percent > 80:
+            quota_groups['high'] += 1
+        elif usage_percent > 50:
+            quota_groups['medium'] += 1
+        else:
+            quota_groups['low'] += 1
+
+    attendance_metrics = [
+        ('วันทำงานรวม', len(_working_dates_between(start_date, end_date)) * len(active_staff)),
+        ('วันลงเวลาเข้างาน', totals['present']),
+        ('วันทำงานไม่ครบเวลา', underworked_days),
+        ('วันเข้างานสาย', late_days),
+        ('วันไม่พบการลงเวลา', totals['absent']),
+        ('วันลา', totals['leave']),
+    ]
+    report_url = url_for(
+        'staff.hr_daily_attendance_report',
+        start=start_date.isoformat(), end=end_date.isoformat(),
+        org_id=organization.id, staff_type='non_academic',
+        _external=True, _scheme='https',
+    )
+    login_summary_url = url_for('staff.login_summary', _external=True, _scheme='https')
+    return {
+        'organization': organization,
+        'start_date': start_date,
+        'end_date': end_date,
+        'staff_count': len(active_staff),
+        'attendance_metrics': attendance_metrics,
+        'attendance_max': max((value for _, value in attendance_metrics), default=0),
+        'quota_groups': quota_groups,
+        'quota_employees': quota_employees,
+        'login_summary_url': login_summary_url,
+        'report_url': report_url,
+    }
+
+
+@csrf.exempt
+@staff.route('/admin/email-monthly-attendance-summary', methods=['POST'])
+def email_monthly_attendance_summary():
+    if not (os.environ.get('JOB_TOKEN') and _is_valid_checkin_scheduler_request()):
+        if not current_user.is_authenticated:
+            abort(401)
+        if not admin_permission.can():
+            abort(403)
+
+    now = datetime.now(tz)
+    end_date = now.date().replace(day=1) - timedelta(days=1)
+    start_date = end_date.replace(day=1)
+    organizations = Org.query.filter(Org.head.isnot(None)).order_by(Org.name.asc()).all()
+    sent_count = 0
+    skipped_count = 0
+    failed_count = 0
+    delivery_results = []
+    for organization in organizations:
+        head_value = (organization.head or '').strip()
+        head_account = StaffAccount.get_account_by_email(head_value)
+        email_address = (head_account.email if head_account else head_value) or ''
+        email_address = email_address.strip()
+        if email_address and '@' not in email_address:
+            email_address += '@mahidol.ac.th'
+        if not email_address:
+            skipped_count += 1
+            delivery_results.append({'organization': organization.name, 'status': 'skipped_missing_email'})
+            continue
+        try:
+            email_context = _build_monthly_attendance_email_context(
+                organization, start_date, end_date,
+            )
+            html = render_template('staff/emails/monthly_attendance_summary.html', **email_context)
+            month_label = start_date.strftime('%B %Y')
+            mail.send(Message(
+                subject=f"สรุปโควตาและการลงเวลาบุคลากร {organization.display_name} ประจำเดือน {month_label}",
+                recipients=[email_address],
+                html=html,
+                body=(
+                    f"สรุปโควตาและการลงเวลาบุคลากร {organization.display_name} "
+                    f"ประจำเดือน {month_label} (เฉพาะบุคลากรสายสนับสนุน)"
+                ),
+            ))
+            sent_count += 1
+            delivery_results.append({'organization': organization.name, 'status': 'sent'})
+        except Exception:
+            failed_count += 1
+            current_app.logger.exception(
+                'Failed to send monthly attendance summary for organization %s',
+                organization.id,
+            )
+            delivery_results.append({'organization': organization.name, 'status': 'failed'})
+
+    return jsonify({
+        'message': 'success',
+        'period': {'start': start_date.isoformat(), 'end': end_date.isoformat()},
+        'organization_count': len(organizations),
+        'sent_count': sent_count,
+        'skipped_count': skipped_count,
+        'failed_count': failed_count,
+        'organizations': delivery_results,
+    })
 
 
 @staff.route('/for-hr/daily-attendance-report/staff/<int:staff_id>')
