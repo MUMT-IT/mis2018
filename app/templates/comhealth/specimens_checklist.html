@@ -51,6 +51,11 @@
                                 </span>
                             <span>อัพเดตข้อมูล</span>
                         </a>
+                        <a class="button is-success"
+                           href="{{ url_for('comhealth.export_specimens_summary', service_id=service.id) }}">
+                            <span class="icon"><i class="fas fa-file-excel"></i></span>
+                            <span>Export Excel</span>
+                        </a>
                     </div>
                 </div>
             </div>
