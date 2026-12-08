@@ -3479,27 +3479,12 @@ def delete_service_group(service_id=None, group_id=None):
 
 
 def _get_service_specimen_containers(service_id):
-    containers = {}
-    profile_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(profile_service_assoc_table,
-              profile_service_assoc_table.c.profile_id == ComHealthTestItem.profile_id) \
-        .filter(profile_service_assoc_table.c.service_id == service_id) \
-        .all()
-    group_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(group_service_assoc_table,
-              group_service_assoc_table.c.group_id == ComHealthTestItem.group_id) \
-        .filter(group_service_assoc_table.c.service_id == service_id) \
-        .all()
-
-    for container in profile_containers + group_containers:
-        if container:
-            containers[container.id] = container
-
-    return sorted(containers.values(), key=lambda container: container.name or '')
+    return db.session.query(ComHealthContainer).select_from(ComHealthRecord) \
+        .join(ComHealthRecord.ordered_tests) \
+        .join(ComHealthTestItem.test) \
+        .join(ComHealthContainer, ComHealthTest.container_id == ComHealthContainer.id) \
+        .filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '') \
+        .distinct().order_by(ComHealthContainer.name, ComHealthContainer.id).all()
 
 
 @comhealth.route('/services/<int:service_id>/specimens-summary')
@@ -3509,10 +3494,31 @@ def summarize_specimens(service_id):
 
     columns = [{'data': 'labno', 'searchable': True}]
     headers = _get_service_specimen_containers(service_id)
+    checkin = ComHealthSpecimensCheckinRecord
+    required = db.session.query(
+        ComHealthRecord.id.label('record_id'),
+        ComHealthTest.container_id.label('container_id'),
+    ).select_from(ComHealthRecord).join(ComHealthRecord.ordered_tests).join(
+        ComHealthTestItem.test
+    ).filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '').distinct().subquery()
+    received = db.session.query(checkin.record_id, checkin.container_id).join(
+        ComHealthRecord, ComHealthRecord.id == checkin.record_id
+    ).filter(ComHealthRecord.service_id == service_id, checkin.checkin_datetime.isnot(None)).distinct().subquery()
+    counts = db.session.query(
+        required.c.container_id,
+        db.func.count(required.c.record_id),
+        db.func.count(received.c.record_id),
+    ).outerjoin(
+        received, and_(received.c.record_id == required.c.record_id,
+                       received.c.container_id == required.c.container_id)
+    ).group_by(
+        required.c.container_id
+    ).all()
     for ct in headers:
-        columns.append({'data': str(ct.id)})
+        columns.append({'data': str(ct.id), 'defaultContent': ''})
 
     return render_template('comhealth/specimens_checklist.html',
+                           container_counts={ct_id: (required, received) for ct_id, required, received in counts},
                            summary_date=datetime.now(tz=bangkok),
                            columns=columns,
                            headers=headers,
@@ -3535,25 +3541,29 @@ def get_specimens_summary_data(service_id):
     search = request.values.get('search[value]')
     if search:
         query = query.filter(ComHealthRecord.labno.like('%{}%'.format(search)))
-    filtered_count = query.count()
+    filtered_count = query.count() if search else total_count
 
     containers = _get_service_specimen_containers(service_id)
     records = query.options(
         selectinload(ComHealthRecord.ordered_tests)
-        .joinedload(ComHealthTestItem.test)
-        .joinedload(ComHealthTest.container)
+        .joinedload(ComHealthTestItem.test),
+        selectinload(ComHealthRecord.container_checkins)
     ).order_by(ComHealthRecord.labno).offset(start).limit(length)
 
     data = []
     for rec in records:
         if rec.labno:
             d = {'labno': rec.labno}
+            required_ids = {item.test.container_id for item in rec.ordered_tests if item.test}
+            received_ids = {entry.container_id for entry in rec.container_checkins
+                            if entry.checkin_datetime is not None}
             for ct in containers:
-                if ct.name in rec.container_set:
-                    d[
-                        str(ct.id)] = '''<td><span class="icon"><i class="fa-solid fa-circle-check has-text-success"></i></span></td>'''
-                else:
-                    d[str(ct.id)] = None
+                if ct.id not in required_ids:
+                    d[str(ct.id)] = ''
+                    continue
+                color, label = ('has-text-success', 'ส่งแล้ว') if ct.id in received_ids else ('has-text-grey', 'ยังไม่ส่ง')
+                d[str(ct.id)] = (f'<span class="icon {color}" role="img" aria-label="{label}" title="{label}">'
+                                 '<i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>')
             data.append(d)
     return jsonify({'data': data,
                     'recordsFiltered': filtered_count,
@@ -3637,13 +3647,41 @@ def list_tests_in_container(service_id, container_id):
                     tests[rec].append(test_item.test.code)
         records = sorted(tests.keys(), key=lambda x: x.labno)
         for rec1 in records:
-            if rec1.get_container_checkin(container.id):
+            if any(checkin.container_id == container.id and checkin.checkin_datetime
+                   for checkin in rec1.container_checkins):
                 checkincount += 1
     else:
         flash('The service no longer exists.', 'danger')
     return render_template('comhealth/container_tests.html',
                            records=records, tests=tests,
                            service=service, container=container, labnocount=len(records), checkincount=checkincount)
+
+
+@comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/status', methods=['POST'])
+@login_required
+def set_container_status(service_id, record_id, container_id):
+    record = ComHealthRecord.query.filter_by(id=record_id, service_id=service_id).with_for_update().first_or_404()
+    if not record.checkin_datetime or not any(
+        item.test and item.test.container_id == container_id for item in record.ordered_tests
+    ):
+        return jsonify({'message': 'ไม่พบรายการตรวจที่ใช้ Container นี้'}), 400
+    status = request.form.get('received')
+    if status not in ('yes', 'no'):
+        return jsonify({'message': 'สถานะไม่ถูกต้อง'}), 400
+    entries = ComHealthSpecimensCheckinRecord.query.filter_by(
+        record_id=record.id, container_id=container_id
+    ).all()
+    checked_at = None
+    if status == 'yes':
+        checked_at = datetime.now(tz=bangkok)
+        entry = entries.pop(0) if entries else ComHealthSpecimensCheckinRecord(record.id, container_id, checked_at)
+        entry.checkin_datetime = checked_at
+        db.session.add(entry)
+    for entry in entries:
+        db.session.delete(entry)
+    db.session.commit()
+    return jsonify({'received': status == 'yes',
+                    'checked_at': checked_at.strftime('%d/%m/%Y %H:%M:%S') if checked_at else ''})
 
 
 @comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/check')

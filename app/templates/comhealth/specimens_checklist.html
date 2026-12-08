@@ -6,6 +6,14 @@
             width: 1600px;
             margin: 0 auto;
         }
+        .container-summary-card {
+            font-size: 1.1rem;
+        }
+        .container-summary-card .tag {
+            font-size: 1.1rem;
+            height: auto;
+            padding: 0.25em 0.75em;
+        }
     </style>
 {% endblock %}
 {% block page_content %}
@@ -46,8 +54,33 @@
                     </div>
                 </div>
             </div>
+            <div class="columns is-multiline">
+                {% for ct in headers %}
+                    {% set required, received = container_counts.get(ct.id, (0, 0)) %}
+                    <div class="column is-half-tablet is-one-third-desktop">
+                        <a class="box is-block container-summary-card"
+                           href="{{ url_for('comhealth.list_tests_in_container', service_id=service.id, container_id=ct.id) }}"
+                           aria-label="ดูรายละเอียด {{ ct.name }}">
+                            <h2 class="title is-5 mb-2">{{ ct.name }}</h2>
+                            {% if required == 0 %}
+                                <span class="tag is-light">ไม่มีรายการที่ต้องส่ง</span>
+                            {% elif received == required %}
+                                <span class="tag is-success">ส่งครบแล้ว</span>
+                            {% else %}
+                                <span class="tag is-warning">ขาด {{ required - received }} ราย</span>
+                            {% endif %}
+                            <p class="mt-2">ส่งแล้ว {{ received }} จาก {{ required }} ราย</p>
+                            <span class="has-text-link"><i class="fa-solid fa-eye" aria-hidden="true"></i> ดูรายละเอียด</span>
+                        </a>
+                    </div>
+                {% endfor %}
+            </div>
             <div class="columns">
                 <div class="column">
+                    <p class="mb-2">
+                        <i class="fa-solid fa-circle-check has-text-grey" aria-hidden="true"></i> ยังไม่ส่ง
+                        <i class="fa-solid fa-circle-check has-text-success ml-3" aria-hidden="true"></i> ส่งแล้ว
+                    </p>
                     <table id="specimensTable" class="table is-striped is-narrowed is-fullwidth">
                         <thead>
                         <th>Lab No.</th>
