@@ -763,7 +763,8 @@ def summarize_petty_cash_month(month_start, fund_requests, claims):
     pending = []
     pending_amount = Decimal("0.00")
     for fr in requests:
-        if fr.form_type != FUND_REQUEST_FORM_PETTY_CASH or not fr.request_date:
+        if (fr.form_type != FUND_REQUEST_FORM_PETTY_CASH or not fr.request_date
+                or record_status_code(fr) == "SETTLED"):
             continue
         remaining = max(
             Decimal(str(fr.amount or 0))
@@ -916,7 +917,7 @@ def generate_petty_cash_monthly_report_pdf(*, setting, month_start, remaining_bu
 
 
 def _build_fnar02_context(ticket, approver_signatures=None):
-    """Collect the values shared by both Chromium-rendered FNAR02 pages."""
+    """Collect values shared by the FNAR02 PDF and Word renderers."""
     borrower_name = getattr(ticket, "borrower_name", None) or PDF_BLANK
     borrower_user = (
         getattr(ticket, "borrower_user", None)
@@ -1006,6 +1007,75 @@ def _build_fnar02_context(ticket, approver_signatures=None):
     }
 
 
+def _build_fnar02_content(context):
+    """Keep FNAR02 wording shared by Chromium, ReportLab, and Word."""
+    amount = context["amount_numeric"]
+    amount_text = context["amount_text"]
+    borrower = context["borrower_name"]
+    return {
+        "subject": "ขออนุมัติยืมเงินทดรองจ่าย",
+        "recipient": "คณบดีคณะเทคนิคการแพทย์",
+        "memo_paragraphs": (
+            f"ด้วย{context['department_name']} มีความประสงค์จะขอยืมเงินทดรองจ่าย "
+            f"จำนวนเงิน {amount} บาท ({amount_text}) "
+            f"เพื่อทดรองจ่าย{context['borrowing_purpose']} ตั้งแต่วันที่ "
+            f"{context['start_date_str']} - {context['end_date_str']}",
+            f"ทั้งนี้ ขอมอบหมายให้ {borrower} เป็นผู้ยืมเงิน "
+            f"โดยโปรดโอนเงินเข้าบัญชี เลขที่ {context['account_number']} "
+            f"ชื่อบัญชี {context['account_name']} โดยมีระยะเวลาในการดำเนินภายในวันที่ "
+            f"{context['due_date_thai']}",
+            "จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ และลงนามในสัญญาการยืมเงินที่แนบมาพร้อมนี้ด้วยจักเป็นพระคุณยิ่ง",
+        ),
+        "contract_title": "สัญญาการยืมเงิน",
+        "contract_recipient": "ยื่นต่อ คณบดีคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล",
+        "contract_number": f"เลขที่.................................../{context['fiscal_year_label']}",
+        "due_label": "วันครบกำหนด",
+        "due_date": context["due_date_thai"],
+        "borrower_lines": (
+            f"ข้าพเจ้า  {borrower}  ตำแหน่ง  {context['borrower_position']}",
+            f"สังกัด  {context['department_name']} มหาวิทยาลัยมหิดล",
+            "มีความประสงค์ขอยืมเงินจาก คณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล",
+            f"เพื่อทดรองจ่าย  {context['borrowing_purpose']}",
+        ),
+        "amount_words": f"(ตัวอักษร) ({amount_text})",
+        "amount_digits": f"(ตัวเลข) {amount} บาท",
+        "signature_date_label": "วันที่",
+        "sections": (
+            {
+                "title": "",
+                "body": "ข้าพเจ้าสัญญาว่าจะปฏิบัติตามระเบียบของมหาวิทยาลัยมหิดลทุกประการ "
+                        "และจะนำใบสำคัญคู่จ่ายที่ถูกต้อง พร้อมทั้งเงินเหลือจ่าย (ถ้ามี) "
+                        "ส่งใช้ภายในกำหนด 15 วัน หลังจากเสร็จสิ้นภารกิจ "
+                        f"คือวันที่ {context['due_date_thai']} ถ้าข้าพเจ้าไม่ส่งตามกำหนด "
+                        "ข้าพเจ้ายินยอมให้หักเงินเดือน ค่าจ้าง เบี้ยหวัด บำเหน็จ "
+                        "บำนาญหรือเงินอื่นใด ที่ข้าพเจ้าพึงได้รับจากมหาวิทยาลัยมหิดล "
+                        "ชดใช้จำนวนเงินที่ยืมไปจนครบถ้วนได้ทันที",
+                "signature_label": "ลงชื่อ", "signer": borrower,
+                "position": "", "suffix": "ผู้ยืม",
+            },
+            {
+                "title": "เสนอ คณบดี",
+                "body": f"ได้ตรวจสอบแล้ว เห็นสมควรอนุมัติให้ยืมตามใบยืมฉบับนี้ได้ จำนวนเงิน {amount} บาท ({amount_text})",
+                "signature_label": "ลงชื่อ", "signer": _get_finance_deputy_dean_name(),
+                "position": "รองคณบดีฝ่ายการคลังและสินทรัพย์", "suffix": "",
+            },
+            {
+                "title": "คำอนุมัติ",
+                "body": f"อนุมัติให้ยืมตามเงื่อนไขข้างต้นได้ เป็นจำนวนเงิน {amount} บาท ({amount_text})",
+                "signature_label": "ลงชื่อผู้อนุมัติ", "signer": _get_dean_name(),
+                "position": "คณบดีคณะเทคนิคการแพทย์", "suffix": "",
+            },
+            {
+                "title": "ใบรับเงิน",
+                "body": f"ได้รับเงินยืมจำนวนเงิน {amount} บาท ({amount_text}) ไว้เป็นการถูกต้องแล้ว",
+                "signature_label": "ลายมือชื่อ", "signer": borrower,
+                "position": "", "suffix": "ผู้รับเงิน",
+            },
+        ),
+        "footer": "หมายเหตุ: ใบเสร็จแต่ละใบจะต้องมียอดไม่เกิน -100,000- บาท",
+    }
+
+
 def _pdf_asset_data_uri(path, mime_type):
     """Embed a local font or image so Chromium can render self-contained HTML."""
     asset_path = Path(path)
@@ -1023,34 +1093,19 @@ PDF_LOGO_DATA_URI = _pdf_asset_data_uri(PDF_LOGO_PATH, "image/png")
 
 def _build_fnar02_html(memo_context):
     """Build both FNAR02 pages as Thai print HTML for Chromium."""
-    escaped = {
-        key: html.escape(str(value), quote=True)
-        for key, value in memo_context.items()
-        if key != "leave_approver_signatures"
-    }
+    content = _build_fnar02_content(memo_context)
+    agreement, proposal, approval, receipt = content["sections"]
+    escape = lambda value: html.escape(str(value), quote=True)
     signatures_html = "".join(
         _letter_signature_html(name, position, class_name="signature")
         for name, position in memo_context["leave_approver_signatures"]
-    )
-
-    paragraph_one = (
-        f"ด้วย{escaped['department_name']} มีความประสงค์จะขอยืมเงินทดรองจ่าย "
-        f"จำนวนเงิน {escaped['amount_numeric']} บาท ({escaped['amount_text']}) "
-        f"เพื่อทดรองจ่าย{escaped['borrowing_purpose']} ตั้งแต่วันที่ "
-        f"{escaped['start_date_str']} - {escaped['end_date_str']}"
-    )
-    paragraph_two = (
-        f"ทั้งนี้ ขอมอบหมายให้ {escaped['borrower_name']} เป็นผู้ยืมเงิน "
-        f"โดยโปรดโอนเงินเข้าบัญชี เลขที่ {escaped['account_number']} "
-        f"ชื่อบัญชี {escaped['account_name']} โดยมีระยะเวลาในการดำเนินภายในวันที่ "
-        f"{escaped['due_date_thai']}"
     )
 
     return f"""<!doctype html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<title>บันทึกข้อความ - ขออนุมัติยืมเงินทดรองจ่าย</title>
+<title>บันทึกข้อความ - {escape(content['subject'])}</title>
 <style>
   @font-face {{
     font-family: "TH Sarabun New";
@@ -1203,11 +1258,11 @@ def _build_fnar02_html(memo_context):
 <body>
 <main class="page memo-page">
   {_letterhead_html(memo_context['header_department_name'], memo_context['telephone_number'])}
-  {_letter_document_info_html('ขออนุมัติยืมเงินทดรองจ่าย', 'คณบดีคณะเทคนิคการแพทย์')}
+  {_letter_document_info_html(content['subject'], content['recipient'])}
   <section class="memo-body">
-    <p class="government-text">{paragraph_one}</p>
-    <p class="government-text">{paragraph_two}</p>
-    <p class="government-text">จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ และลงนามในสัญญาการยืมเงินที่แนบมาพร้อมนี้ด้วยจักเป็นพระคุณยิ่ง</p>
+    <p class="government-text">{escape(content['memo_paragraphs'][0])}</p>
+    <p class="government-text">{escape(content['memo_paragraphs'][1])}</p>
+    <p class="government-text">{escape(content['memo_paragraphs'][2])}</p>
   </section>
   <section class="signatures">{signatures_html}</section>
 </main>
@@ -1219,82 +1274,82 @@ def _build_fnar02_html(memo_context):
     </colgroup>
     <tr class="contract-header">
       <td class="contract-center">
-        <div class="contract-title">สัญญาการยืมเงิน</div>
-        <div>ยื่นต่อ คณบดีคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล</div>
+        <div class="contract-title">{escape(content['contract_title'])}</div>
+        <div>{escape(content['contract_recipient'])}</div>
       </td>
       <td class="contract-center">
-        <div class="contract-line">เลขที่.................................../{escaped['fiscal_year_label']}</div>
-        <div class="contract-section-title">วันครบกำหนด</div>
-        <div>{escaped['due_date_thai']}</div>
+        <div class="contract-line">{escape(content['contract_number'])}</div>
+        <div class="contract-section-title">{escape(content['due_label'])}</div>
+        <div>{escape(content['due_date'])}</div>
       </td>
     </tr>
     <tr class="contract-borrower">
       <td colspan="2">
-        <div class="contract-line">ข้าพเจ้า&nbsp;&nbsp;{escaped['borrower_name']}&nbsp;&nbsp;ตำแหน่ง&nbsp;&nbsp;{escaped['borrower_position']}</div>
-        <div class="contract-line">สังกัด&nbsp;&nbsp;{escaped['department_name']} มหาวิทยาลัยมหิดล</div>
-        <div class="contract-line">มีความประสงค์ขอยืมเงินจาก คณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล</div>
-        <div>เพื่อทดรองจ่าย&nbsp;&nbsp;{escaped['borrowing_purpose']}</div>
+        <div class="contract-line">{escape(content['borrower_lines'][0]).replace('  ', '&nbsp;&nbsp;')}</div>
+        <div class="contract-line">{escape(content['borrower_lines'][1]).replace('  ', '&nbsp;&nbsp;')}</div>
+        <div class="contract-line">{escape(content['borrower_lines'][2])}</div>
+        <div>{escape(content['borrower_lines'][3]).replace('  ', '&nbsp;&nbsp;')}</div>
       </td>
     </tr>
     <tr class="contract-amount">
-      <td class="contract-center">(ตัวอักษร)&nbsp;(&nbsp;{escaped['amount_text']}&nbsp;)</td>
-      <td class="contract-center">(ตัวเลข)&nbsp;&nbsp;{escaped['amount_numeric']}&nbsp;&nbsp;บาท</td>
+      <td class="contract-center">{escape(content['amount_words'])}</td>
+      <td class="contract-center">{escape(content['amount_digits'])}</td>
     </tr>
     <tr class="contract-agreement">
       <td colspan="2">
-        <p class="contract-indent">ข้าพเจ้าสัญญาว่าจะปฏิบัติตามระเบียบของมหาวิทยาลัยมหิดลทุกประการ และจะนำใบสำคัญคู่จ่ายที่ถูกต้อง พร้อมทั้งเงินเหลือจ่าย (ถ้ามี) ส่งใช้ภายในกำหนด 15 วัน หลังจากเสร็จสิ้นภารกิจ คือวันที่ {escaped['due_date_thai']} ถ้าข้าพเจ้าไม่ส่งตามกำหนด ข้าพเจ้ายินยอมให้หักเงินเดือน ค่าจ้าง เบี้ยหวัด บำเหน็จ บำนาญหรือเงินอื่นใด ที่ข้าพเจ้าพึงได้รับจากมหาวิทยาลัยมหิดล ชดใช้จำนวนเงินที่ยืมไปจนครบถ้วนได้ทันที</p>
+        <p class="contract-indent">{escape(agreement['body'])}</p>
         <div class="signature-grid">
           <div class="signature-block">
-            <div class="signature-line"><span>ลงชื่อ</span><span class="signature-rule"></span><span>ผู้ยืม</span></div>
-            <div class="signature-name">(&nbsp;{escaped['borrower_name']}&nbsp;)</div>
+            <div class="signature-line"><span>{escape(agreement['signature_label'])}</span><span class="signature-rule"></span><span>{escape(agreement['suffix'])}</span></div>
+            <div class="signature-name">(&nbsp;{escape(agreement['signer'])}&nbsp;)</div>
           </div>
-          <div class="date-line"><span>วันที่</span><span class="signature-rule"></span></div>
+          <div class="date-line"><span>{escape(content['signature_date_label'])}</span><span class="signature-rule"></span></div>
         </div>
       </td>
     </tr>
     <tr class="contract-proposal">
       <td colspan="2">
-        <div>เสนอ คณบดี</div>
-        <p class="contract-indent">ได้ตรวจสอบแล้ว เห็นสมควรอนุมัติให้ยืมตามใบยืมฉบับนี้ได้ จำนวนเงิน {escaped['amount_numeric']} บาท ({escaped['amount_text']})</p>
+        <div>{escape(proposal['title'])}</div>
+        <p class="contract-indent">{escape(proposal['body'])}</p>
         <div class="signature-grid">
           <div class="signature-block">
-            <div class="signature-line"><span>ลงชื่อ</span><span class="signature-rule"></span><span></span></div>
-            <div class="signature-name">(&nbsp;{html.escape(_get_finance_deputy_dean_name())}&nbsp;)</div>
-            <div class="signature-position">รองคณบดีฝ่ายการคลังและสินทรัพย์</div>
+            <div class="signature-line"><span>{escape(proposal['signature_label'])}</span><span class="signature-rule"></span><span>{escape(proposal['suffix'])}</span></div>
+            <div class="signature-name">(&nbsp;{escape(proposal['signer'])}&nbsp;)</div>
+            <div class="signature-position">{escape(proposal['position'])}</div>
           </div>
-          <div class="date-line"><span>วันที่</span><span class="signature-rule"></span></div>
+          <div class="date-line"><span>{escape(content['signature_date_label'])}</span><span class="signature-rule"></span></div>
         </div>
       </td>
     </tr>
     <tr class="contract-approval">
       <td colspan="2">
-        <div class="contract-section-title">คำอนุมัติ</div>
-        <p class="contract-indent">อนุมัติให้ยืมตามเงื่อนไขข้างต้นได้ เป็นจำนวนเงิน {escaped['amount_numeric']} บาท ({escaped['amount_text']})</p>
+        <div class="contract-section-title">{escape(approval['title'])}</div>
+        <p class="contract-indent">{escape(approval['body'])}</p>
         <div class="signature-grid">
           <div class="signature-block">
-            <div class="signature-line"><span>ลงชื่อผู้อนุมัติ</span><span class="signature-rule"></span><span></span></div>
-            <div class="signature-name">(&nbsp;{html.escape(_get_dean_name())}&nbsp;)</div>
-            <div class="signature-position">คณบดีคณะเทคนิคการแพทย์</div>
+            <div class="signature-line"><span>{escape(approval['signature_label'])}</span><span class="signature-rule"></span><span>{escape(approval['suffix'])}</span></div>
+            <div class="signature-name">(&nbsp;{escape(approval['signer'])}&nbsp;)</div>
+            <div class="signature-position">{escape(approval['position'])}</div>
           </div>
-          <div class="date-line"><span>วันที่</span><span class="signature-rule"></span></div>
+          <div class="date-line"><span>{escape(content['signature_date_label'])}</span><span class="signature-rule"></span></div>
         </div>
       </td>
     </tr>
     <tr class="contract-receipt">
       <td colspan="2">
-        <div class="contract-section-title">ใบรับเงิน</div>
-        <p class="contract-indent">ได้รับเงินยืมจำนวนเงิน {escaped['amount_numeric']} บาท ({escaped['amount_text']}) ไว้เป็นการถูกต้องแล้ว</p>
+        <div class="contract-section-title">{escape(receipt['title'])}</div>
+        <p class="contract-indent">{escape(receipt['body'])}</p>
         <div class="signature-grid">
           <div class="signature-block">
-            <div class="signature-line"><span>ลายมือชื่อ</span><span class="signature-rule"></span><span>ผู้รับเงิน</span></div>
-            <div class="signature-name">(&nbsp;{escaped['borrower_name']}&nbsp;)</div>
+            <div class="signature-line"><span>{escape(receipt['signature_label'])}</span><span class="signature-rule"></span><span>{escape(receipt['suffix'])}</span></div>
+            <div class="signature-name">(&nbsp;{escape(receipt['signer'])}&nbsp;)</div>
           </div>
-          <div class="date-line"><span>วันที่</span><span class="signature-rule"></span></div>
+          <div class="date-line"><span>{escape(content['signature_date_label'])}</span><span class="signature-rule"></span></div>
         </div>
       </td>
     </tr>
   </table>
-  <div class="contract-footer">หมายเหตุ: ใบเสร็จแต่ละใบจะต้องมียอดไม่เกิน -100,000- บาท</div>
+  <div class="contract-footer">{escape(content['footer'])}</div>
 </main>
 </body>
 </html>"""
@@ -1693,8 +1748,9 @@ def _render_fund_request_with_reportlab(context):
 
 def _render_fnar02_with_reportlab(context):
     """Memo and boxed loan contract, following the attached FNAR02 layout."""
+    content = _build_fnar02_content(context)
     output = BytesIO()
-    doc = _rl_doc(output, "บันทึกข้อความ - ขออนุมัติยืมเงินทดรองจ่าย",
+    doc = _rl_doc(output, f"บันทึกข้อความ - {content['subject']}",
                   left=45, right=45, top=35, bottom=20)
     width = doc.width
     memo_style = ParagraphStyle(
@@ -1710,19 +1766,10 @@ def _render_fnar02_with_reportlab(context):
     ),
              Spacer(1, 14 + styles["ThaiNormal"].leading),
              _rl_document_info(
-                 "ขออนุมัติยืมเงินทดรองจ่าย", "คณบดีคณะเทคนิคการแพทย์",
+                 content["subject"], content["recipient"],
                  width, styles["ThaiNormal"],
              ), Spacer(1, 18)]
-    paragraphs = [
-        f"ด้วย{context['department_name']} มีความประสงค์จะขอยืมเงินทดรองจ่าย จำนวนเงิน "
-        f"{context['amount_numeric']} บาท ({context['amount_text']}) เพื่อทดรองจ่าย"
-        f"{context['borrowing_purpose']} ตั้งแต่วันที่ {context['start_date_str']} - {context['end_date_str']}",
-        f"ทั้งนี้ โดยมอบหมายให้ {context['borrower_name']} เป็นผู้ยืมเงิน โดยโปรดโอนเงินเข้าบัญชี "
-        f"เลขที่ {context['account_number']} ชื่อบัญชี {context['account_name']} "
-        f"โดยมีระยะเวลาในการดำเนินภายในวันที่ {context['due_date_thai']}",
-        "จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ และลงนามในสัญญาการยืมเงินที่แนบมาพร้อมนี้ด้วยจักเป็นพระคุณยิ่ง",
-    ]
-    for paragraph in paragraphs:
+    for paragraph in content["memo_paragraphs"]:
         story.extend([_rl_thai_edge_paragraph(paragraph, memo_style, width), Spacer(1, 12)])
     for index, (name, position) in enumerate(context["leave_approver_signatures"]):
         sign = Table([["", _letter_signature_paragraph(name, position, styles["ThaiCenter"])]],
@@ -1754,7 +1801,7 @@ def _render_fnar02_with_reportlab(context):
         ]))
         fields = Table([[
             left,
-            cell("วันที่ .......................................................", styles["ThaiCenter"]),
+            cell(f"{content['signature_date_label']} .......................................................", styles["ThaiCenter"]),
         ]], colWidths=[300, 175], hAlign="CENTER")
         fields.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -1766,50 +1813,38 @@ def _render_fnar02_with_reportlab(context):
         ]))
         return fields
     contract_rows = [
-        [[cell("สัญญาการยืมเงิน", styles["ThaiCenterBold"]),
-          cell("ยื่นต่อ คณบดีคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล", styles["ThaiCenter"])],
-         [cell(f"เลขที่........................../{context['fiscal_year_label']}", styles["ThaiCenter"]),
-          cell("วันครบกำหนด", styles["ThaiCenterBold"]),
-          cell(context["due_date_thai"], styles["ThaiCenter"])]],
+        [[cell(content["contract_title"], styles["ThaiCenterBold"]),
+          cell(content["contract_recipient"], styles["ThaiCenter"])],
+         [cell(content["contract_number"], styles["ThaiCenter"]),
+          cell(content["due_label"], styles["ThaiCenterBold"]),
+          cell(content["due_date"], styles["ThaiCenter"])]],
         [[Paragraph(
-            f"ข้าพเจ้า {html.escape(str(context['borrower_name']))} "
-            f"ตำแหน่ง {html.escape(str(context['borrower_position']))}<br/>"
-            f"สังกัด {html.escape(str(context['department_name']))} มหาวิทยาลัยมหิดล<br/>"
-            "มีความประสงค์ขอยืมเงินจาก คณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล<br/>"
-            f"เพื่อทดรองจ่าย {html.escape(str(context['borrowing_purpose']))}",
+            "<br/>".join(html.escape(line) for line in content["borrower_lines"]),
             styles["ThaiNormal"],
         )], ""],
-        [cell(f"(ตัวอักษร) ({context['amount_text']})", styles["ThaiCenter"]),
-         cell(f"(ตัวเลข) {context['amount_numeric']} บาท", styles["ThaiCenter"])],
+        [cell(content["amount_words"], styles["ThaiCenter"]),
+         cell(content["amount_digits"], styles["ThaiCenter"])],
     ]
-    agreement_before_break = (
-        "ข้าพเจ้าสัญญาว่าจะปฏิบัติตามระเบียบของมหาวิทยาลัยมหิดลทุกประการ "
-        "และจะนำใบสำคัญคู่จ่ายที่ถูกต้อง พร้อมทั้งเงินเหลือจ่าย (ถ้ามี) ส่งใช้ภายในกำหนด "
-        f"15 วัน หลังจากเสร็จสิ้นภารกิจ คือวันที่ {context['due_date_thai']} ถ้า"
-    )
-    agreement_after_break = (
-        "ข้าพเจ้าไม่ส่งตามกำหนด ข้าพเจ้ายินยอมให้หักเงินเดือน ค่าจ้าง "
-        "หรือเงินอื่นใดที่ข้าพเจ้าพึงได้รับจากมหาวิทยาลัยมหิดลชดใช้จำนวนเงินที่ยืมไปจนครบถ้วน"
-    )
+    agreement, proposal, approval, receipt = content["sections"]
+    agreement_before_break, separator, agreement_after_break = agreement["body"].partition(" ถ้าข้าพเจ้า")
     agreement_continuation_style = ParagraphStyle(
         "ThaiFnar02AgreementContinuation", parent=agreement_style, firstLineIndent=0,
     )
+    agreement_paragraphs = [_rl_thai_edge_paragraph(agreement_before_break, agreement_style, width)]
+    if separator:
+        agreement_paragraphs.append(_rl_thai_edge_paragraph(
+            "ถ้าข้าพเจ้า" + agreement_after_break, agreement_continuation_style, width,
+        ))
     sections = [
-        [_rl_thai_edge_paragraph(agreement_before_break, agreement_style, width),
-         _rl_thai_edge_paragraph(agreement_after_break, agreement_continuation_style, width),
-         signature(context["borrower_name"], suffix="ผู้ยืม")],
-        [cell("เสนอ คณบดี", styles["ThaiBold"]),
-         cell(f"ได้ตรวจสอบแล้ว เห็นสมควรอนุมัติให้ยืมตามใบยืมฉบับนี้ได้ จำนวนเงิน "
-              f"{context['amount_numeric']} บาท ({context['amount_text']})"),
-         signature(_get_finance_deputy_dean_name(), "รองคณบดีฝ่ายการคลังและสินทรัพย์")],
-        [cell("คำอนุมัติ", styles["ThaiCenterBold"]),
-         cell(f"อนุมัติให้ยืมตามเงื่อนไขข้างต้นได้ เป็นจำนวนเงิน {context['amount_numeric']} บาท "
-              f"({context['amount_text']})"),
-         signature(_get_dean_name(), "คณบดีคณะเทคนิคการแพทย์", "ลงชื่อผู้อนุมัติ")],
-        [cell("ใบรับเงิน", styles["ThaiCenterBold"]),
-         cell(f"ได้รับเงินยืมจำนวนเงิน {context['amount_numeric']} บาท "
-              f"({context['amount_text']}) ไว้เป็นการถูกต้องแล้ว"),
-         signature(context["borrower_name"], label="ลายมือชื่อ", suffix="ผู้รับเงิน")],
+        agreement_paragraphs + [signature(
+            agreement["signer"], agreement["position"], agreement["signature_label"], agreement["suffix"],
+        )],
+        [cell(proposal["title"], styles["ThaiBold"]), cell(proposal["body"]),
+         signature(proposal["signer"], proposal["position"], proposal["signature_label"], proposal["suffix"])],
+        [cell(approval["title"], styles["ThaiCenterBold"]), cell(approval["body"]),
+         signature(approval["signer"], approval["position"], approval["signature_label"], approval["suffix"])],
+        [cell(receipt["title"], styles["ThaiCenterBold"]), cell(receipt["body"]),
+         signature(receipt["signer"], receipt["position"], receipt["signature_label"], receipt["suffix"])],
     ]
     contract_rows.extend([[section, ""] for section in sections])
     contract = Table(contract_rows, colWidths=[width / 2] * 2)
@@ -1823,7 +1858,7 @@ def _render_fnar02_with_reportlab(context):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     story.extend([contract, Spacer(1, 4), cell(
-        "หมายเหตุ: ใบเสร็จแต่ละใบจะต้องมียอดไม่เกิน -100,000- บาท", styles["ThaiFooter"])])
+        content["footer"], styles["ThaiFooter"])])
     doc.build(story)
     return output.getvalue()
 
@@ -1845,6 +1880,154 @@ def generate_fnar02_pdf(ticket, approver_signatures=None):
         lambda: _render_fnar02_with_reportlab(fnar02_context),
         "FNAR02",
     )
+
+
+def generate_fnar02_docx(ticket, approver_signatures=None):
+    """Render the shared FNAR02 content as an editable two-page Word file."""
+    from docx import Document
+    from docx.enum.section import WD_SECTION
+    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE, WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt
+
+    context = _build_fnar02_context(ticket, approver_signatures)
+    content = _build_fnar02_content(context)
+    document = Document()
+    font_name = "TH SarabunPSK"
+    normal = document.styles["Normal"]
+    normal.font.name = font_name
+    normal.font.size = Pt(16)
+    fonts = normal._element.get_or_add_rPr().rFonts
+    for kind in ("ascii", "hAnsi", "eastAsia", "cs"):
+        fonts.set(qn(f"w:{kind}"), font_name)
+    normal.paragraph_format.space_after = Pt(0)
+    normal.paragraph_format.line_spacing = 1.15
+
+    def set_font(run, *, bold=False, size=16):
+        run.font.name = font_name
+        run.font.size = Pt(size)
+        run.bold = bold
+        rfonts = run._element.get_or_add_rPr().rFonts
+        for kind in ("ascii", "hAnsi", "eastAsia", "cs"):
+            rfonts.set(qn(f"w:{kind}"), font_name)
+        return run
+
+    def paragraph(parent, text, *, align=None, indent=None, before=0, after=0, bold=False, size=16):
+        p = parent.add_paragraph() if hasattr(parent, "add_paragraph") else None
+        p.alignment = align
+        p.paragraph_format.space_before = Cm(before)
+        p.paragraph_format.space_after = Cm(after)
+        if indent is not None:
+            p.paragraph_format.first_line_indent = Cm(indent)
+        set_font(p.add_run(str(text)), bold=bold, size=size)
+        return p
+
+    def fill_cell(cell, lines, *, align=None, bold=False):
+        cell.text = ""
+        p = cell.paragraphs[0]
+        p.alignment = align
+        for index, line in enumerate(lines):
+            if index:
+                p.add_run().add_break()
+            set_font(p.add_run(str(line)), bold=bold)
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        return p
+
+    def borders(table):
+        tbl_pr = table._tbl.tblPr
+        edges = OxmlElement("w:tblBorders")
+        for name in ("top", "left", "bottom", "right", "insideH", "insideV"):
+            edge = OxmlElement(f"w:{name}")
+            edge.set(qn("w:val"), "single")
+            edge.set(qn("w:sz"), "6")
+            edges.append(edge)
+        tbl_pr.append(edges)
+
+    section = document.sections[0]
+    section.page_height, section.page_width = Cm(29.7), Cm(21)
+    section.top_margin, section.bottom_margin = Cm(.78), Cm(.7)
+    section.left_margin = section.right_margin = Cm(1.94)
+    logo = document.add_paragraph()
+    logo.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    logo.add_run().add_picture(str(PDF_LOGO_PATH), width=Cm(2.33))
+    paragraph(document, context["header_department_name"], align=WD_ALIGN_PARAGRAPH.RIGHT)
+    paragraph(document, "คณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล", align=WD_ALIGN_PARAGRAPH.RIGHT)
+    paragraph(document, f"โทร.{context['telephone_number']}", align=WD_ALIGN_PARAGRAPH.RIGHT, after=.6)
+    for line in ("ที่", "วันที่", f"เรื่อง   {content['subject']}", f"เรียน   {content['recipient']}"):
+        paragraph(document, line)
+    for index, wording in enumerate(content["memo_paragraphs"]):
+        paragraph(
+            document, wording, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=2.47,
+            before=.4 if index == 0 else 0, after=.42 if index < 2 else 0,
+        )
+    for index, (name, position) in enumerate(context["leave_approver_signatures"]):
+        sign = document.add_table(rows=1, cols=2)
+        sign.autofit = False
+        sign.columns[0].width, sign.columns[1].width = Cm(8.7), Cm(8.4)
+        fill_cell(sign.cell(0, 1), [f"({name})", position], align=WD_ALIGN_PARAGRAPH.CENTER)
+        sign.cell(0, 1).paragraphs[0].paragraph_format.space_before = Cm(1.6 if index == 0 else 2.2)
+
+    contract_section = document.add_section(WD_SECTION.NEW_PAGE)
+    contract_section.page_height, contract_section.page_width = Cm(29.7), Cm(21)
+    contract_section.top_margin, contract_section.bottom_margin = Cm(1.48), Cm(.5)
+    contract_section.left_margin = contract_section.right_margin = Cm(1)
+    contract_top_space = document.add_paragraph()
+    contract_top_space.paragraph_format.line_spacing = Pt(1)
+    contract_top_space.paragraph_format.space_after = Pt(0)
+    contract = document.add_table(rows=7, cols=2)
+    contract.autofit = False
+    contract.alignment = WD_TABLE_ALIGNMENT.CENTER
+    contract.columns[0].width = contract.columns[1].width = Cm(9.5)
+    for row, height in zip(contract.rows, (2.5, 3.1, .65, 5.0, 4.6, 4.5, 4.05)):
+        row.height = Cm(height)
+        row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+    borders(contract)
+    fill_cell(contract.cell(0, 0), [content["contract_title"], content["contract_recipient"]], align=WD_ALIGN_PARAGRAPH.CENTER)
+    fill_cell(contract.cell(0, 1), [content["contract_number"], content["due_label"], content["due_date"]], align=WD_ALIGN_PARAGRAPH.CENTER)
+    fill_cell(contract.cell(1, 0).merge(contract.cell(1, 1)), content["borrower_lines"])
+    fill_cell(contract.cell(2, 0), [content["amount_words"]], align=WD_ALIGN_PARAGRAPH.CENTER)
+    fill_cell(contract.cell(2, 1), [content["amount_digits"]], align=WD_ALIGN_PARAGRAPH.CENTER)
+    for row_index, section_content in enumerate(content["sections"], 3):
+        title = section_content["title"]
+        label = section_content["signature_label"]
+        name = section_content["signer"]
+        position = section_content["position"]
+        suffix = section_content["suffix"]
+        cell = contract.cell(row_index, 0).merge(contract.cell(row_index, 1))
+        fill_cell(
+            cell, [title] if title else [],
+            align=WD_ALIGN_PARAGRAPH.CENTER if row_index >= 5 else None,
+            bold=row_index >= 5,
+        )
+        paragraph(cell, section_content["body"], indent=1.2, after=.1 if row_index == 3 else .35)
+        signature_dots = {"ลงชื่อ": 87, "ลงชื่อผู้อนุมัติ": 76, "ลายมือชื่อ": 67}[label]
+        signature_line = paragraph(
+            cell,
+            f"{label} {'.' * signature_dots}{' ' if label != 'ลงชื่อผู้อนุมัติ' else ''}{suffix}"
+            f"\t{content['signature_date_label']} {'.' * 61}",
+            before=.1 if row_index == 3 else .35,
+        )
+        signature_line.paragraph_format.tab_stops.add_tab_stop(Cm(11.4))
+        name_paragraph = paragraph(cell, f"({name})")
+        name_paragraph.paragraph_format.left_indent = Cm(2.5)
+        if position:
+            position_paragraph = paragraph(cell, position)
+            position_paragraph.paragraph_format.left_indent = Cm(2.5)
+    for row in contract.rows:
+        for cell in row.cells:
+            for contract_paragraph in cell.paragraphs:
+                contract_paragraph.paragraph_format.line_spacing = 1.05
+                for run in contract_paragraph.runs:
+                    run.font.size = Pt(15)
+    contract.cell(0, 0).paragraphs[0].runs[0].bold = True
+    contract.cell(0, 0).paragraphs[0].runs[0].font.size = Pt(16)
+    contract.cell(0, 1).paragraphs[0].runs[2].bold = True
+    paragraph(document, content["footer"], align=WD_ALIGN_PARAGRAPH.CENTER, size=11)
+    output = BytesIO()
+    document.save(output)
+    return output.getvalue()
 
 
 def _build_reimbursement_letter_html(context):
