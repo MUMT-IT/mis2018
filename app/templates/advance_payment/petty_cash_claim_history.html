@@ -115,7 +115,7 @@
 <section class="mb-4">
   <div class="row g-3">
     <div class="col-md-6">
-      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='รอตรวจสอบ') }}" class="text-decoration-none text-dark d-block h-100">
+      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='PENDING,IN_PROCESS,IN_PROGRESS', type='all') }}" class="text-decoration-none text-dark d-block h-100">
         <div class="card border rounded-4 shadow-sm bg-white p-3 h-100 clickable-card">
           <div class="text-muted small fw-bold text-uppercase d-flex justify-content-between">
             <span>รายการที่รอการตรวจสอบ</span>
@@ -130,7 +130,7 @@
     </div>
 
     <div class="col-md-6">
-      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='ผ่านการตรวจสอบ') }}" class="text-decoration-none text-dark d-block h-100">
+      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='CASH_TRANSFER_COMPLETED', type='all') }}" class="text-decoration-none text-dark d-block h-100">
         <div class="card border rounded-4 shadow-sm bg-white p-3 h-100 clickable-card">
           <div class="text-muted small fw-bold text-uppercase d-flex justify-content-between">
             <span>รอการตั้งฎีกา</span>
@@ -145,7 +145,7 @@
     </div>
 
     <div class="col-md-6">
-      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='ผ่านการตรวจสอบ') }}" class="text-decoration-none text-dark d-block h-100">
+      <a href="{{ url_for('advance_payment.petty_cash_claim_history', status='APPROVED', type='petty_cash') }}" class="text-decoration-none text-dark d-block h-100">
         <div class="card border rounded-4 shadow-sm bg-white p-3 h-100 clickable-card">
           <div class="text-muted small fw-bold text-uppercase d-flex justify-content-between">
             <span>รายการเงินสดย่อยที่รอการโอนคืน</span>
@@ -204,11 +204,13 @@
       <label for="statusFilter" class="form-label fw-bold text-secondary small">กรองตามสถานะ</label>
       <select id="statusFilter" class="form-select style-select" onchange="filterHistoryTable()">
         <option value="all">แสดงสถานะทั้งหมด</option>
+        <option value="PENDING,IN_PROCESS,IN_PROGRESS">รายการที่รอการตรวจสอบ</option>
         <option value="PENDING">{{ advance_payment_status_name('petty_cash_claim', 'PENDING') }}</option>
         <option value="IN_PROCESS">{{ advance_payment_status_name('petty_cash_claim', 'IN_PROCESS') }}</option>
+        <option value="IN_PROGRESS">{{ advance_payment_status_name('parcel_return', 'IN_PROGRESS') }}</option>
         <option value="APPROVED">{{ advance_payment_status_name('petty_cash_claim', 'APPROVED') }}</option>
         <option value="CASH_TRANSFER_COMPLETED">{{ advance_payment_status_name('petty_cash_claim', 'CASH_TRANSFER_COMPLETED') }}</option>
-        <option value="เอกสารตั้งฎีกา">เอกสารตั้งฎีกา</option>
+        <option value="DOCUMENT_RECEIVED">{{ advance_payment_status_name('parcel_return', 'DOCUMENT_RECEIVED') }}</option>
         <option value="SETTLED">{{ advance_payment_status_name('petty_cash_claim', 'SETTLED') }}</option>
         <option value="REJECTED">{{ advance_payment_status_name('petty_cash_claim', 'REJECTED') }}</option>
       </select>
@@ -280,7 +282,7 @@
                 data-org="{{ record.org_name or '' }}"
                 data-account-name="{{ record.account_name or '' }}"
                 data-account-number="{{ record.account_number or '' }}"
-                data-status="{{ 'CLOSING' if record.closing_document_name not in [none, '', '-'] else (record.status_code or '') }}"
+                data-status="{{ record.status_code or '' }}"
                 data-type="{{ record.record_type or 'petty_cash' }}"
                 data-submitdate="{{ record.created_at.strftime('%Y-%m-%d') if record.created_at else '-' }}"
                 data-เอกสารตั้งฎีกาdate="{{ record.เอกสารตั้งฎีกา_at.strftime('%Y-%m-%d') if record.เอกสารตั้งฎีกา_at else '-' }}"
@@ -471,19 +473,13 @@
       const closingDoc = row.getAttribute("data-closingdoc").toLowerCase();
       const rType = (row.getAttribute("data-type") || "petty_cash").toLowerCase();
       
-      let rStatusRaw = row.getAttribute("data-status").toLowerCase();
-      let rStatus = rStatusRaw;
-
-      // รวมเฉพาะสถานะต่างชื่อที่ต้องอยู่ในตัวกรองกลุ่มเดียวกัน
-      if (rStatusRaw === 'พัสดุกำลังดำเนินการ') rStatus = 'รอตรวจสอบ';
-      else if (['ได้รับเอกสารแล้ว', 'ยืนยันการตรวจสอบ'].includes(rStatusRaw)) rStatus = 'ผ่านการตรวจสอบ';
-      else if (rStatusRaw === 'โอนคืนเงินสดย่อย') rStatus = 'โอนเงินสดย่อยสำเร็จ';
+      const rStatus = (row.getAttribute("data-status") || "").toLowerCase();
 
       // ตรวจสอบเงื่อนไขการกรอง (Tab + Search + Status)
       const matchesTab = (currentSystemTab === "all") || (rType === currentSystemTab);
       const matchesSearch = ticket.includes(q) || borrower.includes(q) || closingDoc.includes(q) || orgName.includes(q) || accountName.includes(q) || accountNumber.includes(q);
       const matchesOrg = (org === "all") || (orgId === org);
-      const matchesStatus = (status === "all") || (rStatus.toLowerCase() === status);
+      const matchesStatus = (status === "all") || status.split(",").includes(rStatus);
 
       if (matchesTab && matchesSearch && matchesOrg && matchesStatus) {
         row.style.display = "";
@@ -544,7 +540,7 @@
     // ดึงค่าประเภทจาก URL Parameter เพื่อสั่งสลับ Tab อัตโนมัติ (ถ้ามี)
     if (typeParam) {
       typeParam = typeParam.toLowerCase();
-      if (['petty_cash', 'parcel_return'].includes(typeParam)) {
+      if (['petty_cash', 'parcel_return', 'all'].includes(typeParam)) {
         switchSystemTab(typeParam);
       }
     }

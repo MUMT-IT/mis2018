@@ -21,9 +21,9 @@
 
 <!-- Card แสดงข้อมูลสรุปของ PettyCashClaimDetail -->
 <section class="p-4 border rounded-4 bg-white shadow-sm mb-4 text-start">
-  <div class="row align-items-center g-3">
-    <div class="col-md-12">
-      <div class="row g-2">
+  <div class="row align-items-start g-3">
+    <div class="col-12">
+      <div class="row g-2 row-cols-lg-6">
         {% set cash_return_total = namespace(amount=0) %}
         {% for item in claim_detail.items %}
           {% if item.category_type|string == '6' %}
@@ -32,20 +32,18 @@
         {% endfor %}
 
         <!-- เลขที่ใบเบิก -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">เลขที่ใบเบิก</span>
-          <strong class="text-dark">
-            {% if claim_detail.fund_request_id and claim_detail.fund_request and claim_detail.fund_request.ticket_number %}
-              {{ claim_detail.fund_request.ticket_number }}
-            {% else %}
-              {{ claim_detail.claim_number or '-' }}
-            {% endif %}
-          </strong>
+          <strong class="text-dark">{{ claim_detail.fund_request.ticket_number if claim_detail.fund_request and claim_detail.fund_request.ticket_number else '-' }}</strong>
+        </div>
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">เลขอว. ขออนุมัติเบิกจ่าย</span>
+          <strong class="text-dark">{{ claim_detail.claim_number or '-' }}</strong>
         </div>
 
         {% if advance_payment_role != 'finance' %}
         <!-- ยอดที่อนุมัติ -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่อนุมัติ</span>
           <strong class="text-dark">
             {{ "{:,.2f}".format(claim_detail.fund_request.amount if claim_detail.fund_request and claim_detail.fund_request.amount else 0) }} บาท
@@ -55,7 +53,7 @@
 
         <!-- ยอดรวมเบิก -->
         {% if not cash_return_total.amount%}
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่ขอเบิก</span>
           <strong class="text-success fs-5">{{ "{:,.2f}".format(claim_detail.total_amount or 0) }} บาท</strong>
         </div>
@@ -63,63 +61,50 @@
 
         {% if advance_payment_role != 'finance' %}
         <!-- ยอดที่คืนเงินสด -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">ยอดที่คืนเงินสด</span>
           <strong class="text-dark">{{ "{:,.2f}".format(cash_return_total.amount) }} บาท</strong>
         </div>
         {% endif %}
 
-        <!-- วันที่ได้รับคืนเงินสดย่อย -->
-        <div class="col-12 col-sm-6 col-lg-2">
-          {% if claim_detail.transferred_at %}
-            <span class="text-muted small d-block">วันที่ได้รับคืนเงินสดย่อย</span>
-            <strong class="text-primary">{{ claim_detail.transferred_at|thai_date }}</strong>
-            {{ last_edit([claim_detail]) }}
-          {% endif %}
-        </div>
-
-        <!-- สถานะปัจจุบัน -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        {% if advance_payment_role != 'finance' %}
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">สถานะปัจจุบัน</span>
-          {% set c_status = claim_detail.status %}
-          
-          {% if claim_detail.status_code in ['PENDING', 'DRAFT'] %}
-            {% set c_status = 'รอตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'IN_PROCESS' %}
-            {% set c_status = 'กำลังตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'APPROVED' %}
-            {% set c_status = 'ผ่านการตรวจสอบ' %}
-          {% elif claim_detail.status_code == 'CASH_TRANSFER_COMPLETED' %}
-            {% set c_status = 'โอนเงินสดย่อยสำเร็จ' %}
-          {% elif claim_detail.status_code == 'CASH_RETURNED' %}
-            {% set c_status = 'โอนคืนเงินสดย่อย' %}
-          {% elif claim_detail.status_code == 'CLOSING' %}
-            {% set c_status = 'เอกสารตั้งฎีกา' %}
-          {% elif claim_detail.status_code == 'REJECTED' %}
-            {% set c_status = 'ปฏิเสธ' %}
-          {% endif %}
-          {% if claim_detail.status_code == 'EDIT_CONFIRMATION_REQUIRED' %}
-            {% set c_status = 'รอยืนยันการแก้ไข' %}
-          {% endif %}
-          
           <span class="badge {{ status_badge_class(claim_detail.status_code) }} mt-1 px-2 py-1">{{ claim_detail.status }}</span>
         </div>
+        {% endif %}
+
+        <!-- วันที่ได้รับคืนเงินสดย่อย -->
+        {% if claim_detail.transferred_at %}
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">วันที่ได้รับคืนเงินสดย่อย</span>
+          <strong class="text-primary">{{ claim_detail.transferred_at|thai_date }}</strong>
+          {{ last_edit([claim_detail]) }}
+        </div>
+        {% endif %}
 
         <!-- วันที่บันทึกข้อมูล -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">วันที่บันทึกข้อมูล</span>
           <strong class="text-dark">{{ claim_detail.created_at|thai_date if claim_detail.created_at else '-' }}</strong>
         </div>
 
         {% if advance_payment_role == 'finance' %}
+        <div class="col-12 col-sm-6">
+          <span class="text-muted small d-block">สถานะปัจจุบัน</span>
+          <span class="badge {{ status_badge_class(claim_detail.status_code) }} mt-1 px-2 py-1">{{ claim_detail.status }}</span>
+        </div>
+        {% endif %}
+
+        {% if advance_payment_role == 'finance' %}
         <!-- เลขที่บัญชี -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">เลขที่บัญชี</span>
           <strong class="text-dark">{{ claim_detail.setting.account_number if claim_detail.setting and claim_detail.setting.account_number else '-' }}</strong>
         </div>
 
         <!-- หมายเลขฎีกา -->
-        <div class="col-12 col-sm-6 col-lg-2">
+        <div class="col-12 col-sm-6">
           <span class="text-muted small d-block">หมายเลขฎีกา</span>
           <strong class="text-dark">{{ claim_detail.closing_document_name or '-' }}</strong>
           {% if claim_detail.old_document_number %}
@@ -127,6 +112,8 @@
           {% endif %}
         </div>
         {% endif %}
+      </div>
+    </div>
 
         {% if claim_detail.rejection_comment %}
         <div class="col-12 mt-3">
@@ -134,8 +121,95 @@
             <p style="white-space: pre-line;" class="mb-2 p-3{% if claim_detail.status_code == 'REJECTED' %} rounded border text-dark bg-danger-subtle border-danger-subtle{% else %} text-muted small{% endif %}">{{ claim_detail.rejection_comment|latest_rejection_comment }}</p>
         </div>
         {% endif %}
-      </div>
-    </div>
+
+        {% if cash_return_excess > 0 %}
+        <div class="col-12 mt-3">
+          <div class="alert alert-warning mb-0">
+            {% if not claim_detail.excess_return_fund_request_id and cash_return_excess > (claim_detail.excess_withdrawn_amount or 0) %}
+              <span class="text-danger fw-semibold rejected-followup-message"><i class="bi bi-exclamation-triangle-fill me-1"></i>ยอดเงินผิดปกติ</span>
+            {% else %}
+              <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>ตรวจสอบและถอนคืนครบแล้ว</span>
+            {% endif %}
+            <div>ยอดโอนเกิน {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+            {% if claim_detail.excess_reviewed_at %}
+              {% if claim_detail.excess_return_fund_request %}
+                <div class="small">จับคู่กับใบเบิก {{ claim_detail.excess_return_fund_request.ticket_number or claim_detail.excess_return_fund_request.id }} · {{ claim_detail.excess_return_fund_request.request_date|thai_date }} · {{ "{:,.2f}".format(claim_detail.excess_return_fund_request.amount) }} บาท</div>
+                {% if claim_detail.excess_return_fund_request.purpose %}<div class="small">เหตุผลการเบิก: {{ claim_detail.excess_return_fund_request.purpose }}</div>{% endif %}
+              {% else %}
+                <div class="small">ถอนคืน {{ "{:,.2f}".format(claim_detail.excess_withdrawn_amount or 0) }} บาท{% if claim_detail.excess_withdrawn_at %} เมื่อ {{ claim_detail.excess_withdrawn_at|thai_date }}{% endif %}</div>
+              {% endif %}
+              <div class="small text-muted">ตรวจสอบโดย {{ claim_detail.excess_reviewed_by.name if claim_detail.excess_reviewed_by else '-' }} เมื่อ {{ claim_detail.excess_reviewed_at|thai_date }}</div>
+            {% endif %}
+          </div>
+        </div>
+        {% endif %}
+
+        {% if can_review_excess %}
+        <div class="d-flex justify-content-md-end mt-3">
+          <button type="button" class="btn btn-outline-danger btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#excessReviewModal">
+            <i class="bi bi-clipboard-check me-1"></i>ตรวจสอบแล้ว
+          </button>
+        </div>
+        <div class="modal fade" id="excessReviewModal" tabindex="-1" aria-hidden="true">
+          <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content text-start">
+              <form method="post" action="{{ url_for('advance_payment.review_petty_cash_excess', claim_id=claim_detail.id) }}" data-ajax-validation="true" id="excessReviewForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header"><h5 class="modal-title">บันทึกผลตรวจสอบยอดโอนเกิน</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                  <div class="mb-3">ยอดที่ต้องถอนคืน {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+                  <label class="form-label" for="excessReturnFundRequest">ใบเบิกที่ถอนคืนยอดโอนเกิน</label>
+                  <select id="excessReturnFundRequest" name="excess_return_fund_request_id" class="form-select" required>
+                    <option value="">เลือกใบเบิก</option>
+                    {% for fr in excess_return_candidates %}
+                      <option value="{{ fr.id }}" data-number="{{ fr.ticket_number or ('ใบเบิก #' ~ fr.id) }}" data-date="{{ fr.request_date|thai_date }}" data-amount="{{ '{:,.2f}'.format(fr.amount) }}" data-purpose="{{ fr.purpose or '' }}">ใบเบิกที่ {{ fr.ticket_number or ('#' ~ fr.id) }} ยอดเงิน {{ "{:,.2f}".format(fr.amount) }} บาท{% if fr.purpose %} {{ fr.purpose }}{% endif %}</option>
+                    {% endfor %}
+                  </select>
+                  {% if not excess_return_candidates %}<div class="small text-muted mt-2">ยังไม่พบใบเบิกที่เบิกเงินแล้ว ยอดตรงกัน และอยู่ในหน่วยงานเดียวกัน</div>{% endif %}
+                  <div id="excessReviewSummary" class="alert alert-info mt-3 mb-0" hidden aria-live="polite">
+                    <div class="fw-bold mb-2">ตรวจสอบการจับคู่ก่อนยืนยัน</div>
+                    <div>ยอดโอนเกิน: {{ "{:,.2f}".format(cash_return_excess) }} บาท</div>
+                    <div>ใบเบิกที่เลือก: <span id="excessReviewNumber"></span></div>
+                    <div>วันที่เบิกเงิน: <span id="excessReviewDate"></span></div>
+                    <div>จำนวนเงิน: <span id="excessReviewAmount"></span> บาท</div>
+                    <div>เหตุผลการเบิก: <span id="excessReviewPurpose"></span></div>
+                  </div>
+                </div>
+                <div class="modal-footer">
+                  <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                  <button type="button" id="excessReviewPreview" class="btn btn-outline-danger" {% if not excess_return_candidates %}disabled{% endif %}>ตรวจสอบข้อมูล</button>
+                  <button type="submit" id="excessReviewConfirm" class="btn btn-danger d-none">ยืนยันการจับคู่</button>
+                </div>
+              </form>
+              <script>
+                (() => {
+                  const form = document.getElementById('excessReviewForm');
+                  const select = document.getElementById('excessReturnFundRequest');
+                  const summary = document.getElementById('excessReviewSummary');
+                  const preview = document.getElementById('excessReviewPreview');
+                  const confirm = document.getElementById('excessReviewConfirm');
+                  select.addEventListener('change', () => {
+                    summary.hidden = true;
+                    confirm.classList.add('d-none');
+                    preview.classList.remove('d-none');
+                  });
+                  preview.addEventListener('click', () => {
+                    if (!form.reportValidity()) return;
+                    const selected = select.selectedOptions[0].dataset;
+                    document.getElementById('excessReviewNumber').textContent = selected.number;
+                    document.getElementById('excessReviewDate').textContent = selected.date;
+                    document.getElementById('excessReviewAmount').textContent = selected.amount;
+                    document.getElementById('excessReviewPurpose').textContent = selected.purpose || '-';
+                    summary.hidden = false;
+                    preview.classList.add('d-none');
+                    confirm.classList.remove('d-none');
+                  });
+                })();
+              </script>
+            </div>
+          </div>
+        </div>
+        {% endif %}
     
     {% if can_edit_claim %}
     <div class="d-flex gap-2 justify-content-md-end mt-3 flex-wrap">

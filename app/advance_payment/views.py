@@ -1,4 +1,5 @@
 import os
+import mimetypes
 import uuid
 from calendar import monthrange
 from io import BytesIO
@@ -23,6 +24,7 @@ from flask import (
     request,
     session,
     send_file,
+    send_from_directory,
     url_for,
 )
 from flask_login import current_user, login_required as flask_login_required
@@ -349,6 +351,7 @@ def _borrowing_passthrough_validation_message():
 
 from .pdf_utils import (
     generate_fnar02_pdf,
+    generate_fnar02_docx,
     _get_leave_approver_signatures,
     build_reminder_letter,
     generate_overdue_reminders_pdf,
@@ -947,6 +950,24 @@ def _fund_request_can_be_edited(user, fund_request):
     return True
 
 
+def _fund_request_note_can_be_edited(user, fund_request):
+    """Allow request participants and its org head to edit the note at any stage."""
+    user_id = getattr(user, "id", None)
+    return bool(
+        user_id
+        and fund_request
+        and fund_request.form_type == FUND_REQUEST_FORM_PETTY_CASH
+        and (
+            user_id in {
+                getattr(fund_request, "creator_id", None),
+                getattr(fund_request, "requester_id", None),
+                _fund_request_custodian_id(fund_request),
+            }
+            or _is_fund_request_org_head(user, fund_request)
+        )
+    )
+
+
 def _can_download_fund_request_pdf(user, fund_request):
     """Allow the org head, custodian, creator, or requester to export PDF."""
     user_id = getattr(user, "id", None)
@@ -1391,11 +1412,11 @@ def _can_view_petty_cash_claim(user, claim, setting):
 
 
 def _can_download_petty_cash_claim_pdf(user, claim, setting):
-    """Allow claim managers and the linked fund request's requester to export PDF."""
+    """Allow authorized users to export a non-cash claim before approval."""
     if not user or not claim or not setting or not getattr(setting, "id", None):
         return False
-    # if not getattr(claim, "approved_at", None): # allow user to download without approval
-    #     return False
+    if getattr(claim, "approved_at", None) is not None:
+        return False
     if getattr(claim, "petty_cash_setting_id", None) != setting.id:
         return False
     claim_items = getattr(claim, "items", None) or []
@@ -1566,6 +1587,9 @@ def _can_edit_return_detail(user_id, return_detail, borrowing_ticket=None):
 def _can_edit_petty_cash_claim(user, claim, setting):
     """Use one authorization/status rule for inline and full-form edits."""
     if not _can_manage_petty_cash_claim(user, claim, setting):
+        return False
+    if (getattr(claim, "excess_return_fund_request_id", None)
+            or _money_decimal(getattr(claim, "excess_withdrawn_amount", 0)) > 0):
         return False
     if claim.status_id not in _status_ids("petty_cash_claim", PETTY_CASH_CLAIM_EDITABLE_CODES):
         return False
@@ -1851,6 +1875,41 @@ def _claim_has_only_category_six(claim):
     """Return true for claims that contain only the internal transfer category."""
     items = getattr(claim, "items", [])
     return bool(items) and all(int(item.category_type or 0) == 6 for item in items)
+
+
+def _category_six_excess(claim):
+    """Allocate the amount above a request to its category-six returns in ID order."""
+    if (not _claim_has_only_category_six(claim) or not claim.fund_request_id
+            or claim.status_code in {"DRAFT", "REJECTED", "CLAIM_CANCELLED"}):
+        return Decimal("0.00")
+    fund_request = claim.fund_request
+    if not fund_request or fund_request.form_type != FUND_REQUEST_FORM_PETTY_CASH:
+        return Decimal("0.00")
+    claims = db.session.query(PettyCashClaimDetail).filter_by(fund_request_id=fund_request.id).all()
+    ordinary_total = Decimal("0.00")
+    cash_returns = []
+    for linked in claims:
+        if linked.status_code in {"DRAFT", "REJECTED", "CLAIM_CANCELLED"}:
+            continue
+        ordinary_total += sum(
+            (_money_decimal(item.amount) for item in linked.items if int(item.category_type or 0) != 6),
+            Decimal("0.00"),
+        )
+        if _claim_has_only_category_six(linked):
+            cash_returns.append(linked)
+    ordinary_total += sum(
+        (_money_decimal(parcel.amount_spent) for parcel in fund_request.parcel_returns
+         if parcel.status_code not in {"DRAFT", "REJECTED"}),
+        Decimal("0.00"),
+    )
+    available = max(_money_decimal(fund_request.amount) - ordinary_total, Decimal("0.00"))
+    for linked in sorted(cash_returns, key=lambda row: row.id):
+        returned = sum((_money_decimal(item.amount) for item in linked.items), Decimal("0.00"))
+        excess = max(returned - available, Decimal("0.00"))
+        if linked.id == claim.id:
+            return excess
+        available = max(available - returned, Decimal("0.00"))
+    return Decimal("0.00")
 
 
 def _petty_cash_category_groups_are_mixed(category_types):
@@ -2227,6 +2286,9 @@ def _calculate_petty_cash_balance_summary(setting, *, user_id=None):
             # cat_6 is money returned directly to the unit on submission.
             if is_transferred or int(item.category_type or 0) == 6:
                 total_claim_incomes += _money_decimal(item.amount)
+
+        if claim.excess_withdrawn_at and convert_to_fiscal_year(claim.excess_withdrawn_at) == current_fiscal_year:
+            total_claim_incomes -= _money_decimal(claim.excess_withdrawn_amount)
 
     running_balance = initial_budget - total_fund_expenses + total_claim_incomes
     remaining_budget = max(Decimal("0.00"), running_balance)
@@ -3260,6 +3322,8 @@ def cancel_closing_doc(closing_doc_id):
 
     if not selected_links:
         return _validation_error_response("กรุณาเลือกรายการที่ต้องการยกเลิก")
+    if any(link.record.status_id == _status_id_for_record(link.record, "SETTLED") for link in selected_links):
+        return _validation_error_response("ไม่สามารถยกเลิกรายการที่ล้างลูกหนี้แล้วได้")
 
     doc_number = closing_doc.document_number
     event_time = datetime.now(ZoneInfo("Asia/Bangkok"))
@@ -3789,6 +3853,11 @@ def _petty_cash_dashboard_amounts():
         PettyCashClaimDetail.settled_at.isnot(None),
     )
     total_cash_return_amount = sum_claims(settled_cash_return_claim_ids)
+    total_excess_withdrawn_amount = _money_decimal(
+        db.session.query(func.sum(PettyCashClaimDetail.excess_withdrawn_amount))
+        .filter(PettyCashClaimDetail.id.in_(settled_cash_return_claim_ids))
+        .scalar()
+    )
 
     return {
         "initial_budget_amount": initial_budget_amount,
@@ -3802,6 +3871,7 @@ def _petty_cash_dashboard_amounts():
             + total_closing_document_amount
             - total_received_from_closing_amount
             + total_cash_return_amount
+            - total_excess_withdrawn_amount
         ),
     }
 
@@ -4368,7 +4438,9 @@ def _calculate_return_form_group_totals(
     excluded_statuses = {"DRAFT", "REJECTED"}
 
     return_query = db.session.query(ReturnDetail).filter(
-        ReturnDetail.status_id.notin_(_status_ids("return_detail", excluded_statuses)),
+        ReturnDetail.status_id.notin_(
+            _status_ids("return_detail", excluded_statuses | {RETURN_DETAIL_BOUNCED_CODE})
+        ),
         or_(
             ReturnDetail.ticket_id.in_(ticket_ids),
             ReturnDetail.id.in_(
@@ -4725,12 +4797,12 @@ def _return_detail_is_cash(return_detail):
 
 
 def can_download_return_detail(return_detail, role=None):
-    """Allow an approved non-cash return PDF in the advance-payment system."""
+    """Allow a non-cash return PDF before approval in the advance-payment system."""
     role = _current_module_role() if role is None else role
     return bool(
         return_detail
         and role != FINANCE_SYSTEM
-        and (getattr(return_detail, "status", None) or "").lower() == "ผ่านการตรวจสอบ"
+        and return_detail.approved_at is None
         and not _return_detail_is_cash(return_detail)
     )
 
@@ -4744,12 +4816,11 @@ def _is_return_amount_limit_exempt(is_cash):
     return is_cash is True
 
 
-def _proof_file_validation_error(row_count, *, is_draft, row_indices=None):
-    """Validate the one-proof-file-per-row rule before saving receipt rows."""
+def _proof_file_validation_error(row_count, *, row_indices=None):
+    """Validate the maximum number of proof files per receipt row."""
     legacy_files = request.files.getlist("proof_file[]")
-    legacy_existing_paths = request.form.getlist("existing_proof_files[]")
 
-    for position, index in enumerate(row_indices if row_indices is not None else range(row_count)):
+    for index in row_indices if row_indices is not None else range(row_count):
         uploaded_files = request.files.getlist(f"proof_files_{index}[]")
         if not uploaded_files and index < len(legacy_files):
             uploaded_files = [legacy_files[index]]
@@ -4757,14 +4828,6 @@ def _proof_file_validation_error(row_count, *, is_draft, row_indices=None):
 
         if len(uploaded_files) > 1:
             return f"แถวที่ {index + 1} แนบไฟล์หลักฐานได้ไม่เกิน 1 ไฟล์"
-
-        existing_paths = request.form.getlist(f"existing_proof_files_{index}[]")
-        if not existing_paths and index < len(legacy_existing_paths):
-            existing_paths = [legacy_existing_paths[index]] if legacy_existing_paths[index] else []
-        existing_paths = [path for path in existing_paths if path]
-
-        if not is_draft and position == 0 and not uploaded_files and not existing_paths:
-            return "กรุณาแนบไฟล์หลักฐานในแถวแรกก่อนส่งข้อมูล"
 
     return None
 
@@ -5702,6 +5765,15 @@ def export_ticket_pdf(ticket_id):
             )
             for account_id in approver_ids
         ]
+
+    if request.method == "POST" and request.form.get("document_format") == "docx":
+        document_bytes = generate_fnar02_docx(ticket, approver_signatures=approver_signatures)
+        response = current_app.response_class(
+            document_bytes,
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        response.headers['Content-Disposition'] = f'attachment; filename=FNAR02_Ticket_{ticket_id}.docx'
+        return response
 
     pdf_bytes = generate_fnar02_pdf(ticket, approver_signatures=approver_signatures)
 
@@ -7266,6 +7338,8 @@ def verification_view(ticket_id):
             .order_by(BorrowingTicket.id.asc())
             .all()
         ),
+        pdf_reference_options=_pdf_reference_options(),
+        pdf_fiscal_year_default=convert_to_fiscal_year(datetime.now().date()),
         circular_return_reference_document=_get_circular_return_reference_document(),
     )
 
@@ -7351,6 +7425,13 @@ def _recalculate_fund_request_submission_status(fund_request_id):
     fund_request = db.session.query(FundRequest).get(fund_request_id)
     if not fund_request:
         return None
+
+    if db.session.query(PettyCashClaimDetail.id).filter_by(
+        excess_return_fund_request_id=fund_request_id
+    ).first():
+        fund_request.status_id = _status_id_for_record(fund_request, "SETTLED")
+        db.session.commit()
+        return fund_request.status_id
 
     if fund_request.status_id not in _status_ids("fund_request", {
         "WITHDRAWN",
@@ -8216,7 +8297,6 @@ def submit_return_details():
 
     proof_file_error = _proof_file_validation_error(
         len(parsed_rows),
-        is_draft=is_draft,
         row_indices=[row["source_index"] for row in parsed_rows],
     )
     if proof_file_error:
@@ -8461,7 +8541,7 @@ def submit_return_details():
 
     if not is_draft and old_receipt_count > 0:
         flash(
-            f"พบ {old_receipt_count} รายการที่มีใบเสร็จเกิน 10 วัน กรุณาเตรียมเอกสารเพิ่มเติมประกอบการยื่น แต่ยังสามารถส่งได้",
+            f"พบ {old_receipt_count} รายการที่มีใบเสร็จเกิน 10 วัน กรุณาเตรียมเอกสารขออนุมัติเบิกจ่ายล่าช้า",
             "warning",
         )
 
@@ -9224,33 +9304,29 @@ def interest_tracker():
 
 
 def _get_interest_tracker_data():
-    today = datetime.now().date()
-    current_year_be = today.year + 543
-    previous_year_be = current_year_be - 1
+    today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
+    active_settings = db.session.query(PettyCashSetting).filter(
+        PettyCashSetting.valid.is_(True),
+    ).order_by(
+        PettyCashSetting.org_id.asc(),
+        PettyCashSetting.fiscal_year.asc(),
+    ).all()
+    for setting in active_settings:
+        _attach_petty_cash_setting_people(setting)
 
-    # Only show rounds that have been reached.  From January through May the
-    # latest available round is December of the previous year; June is added
-    # when June begins, and December is added when December begins.
-    interest_period_keys = []
-    if today.month < 6:
-        interest_period_keys.append(f"12/{previous_year_be}")
-    else:
-        interest_period_keys.append(f"06/{current_year_be}")
-        if today.month >= 12:
-            interest_period_keys.append(f"12/{current_year_be}")
+    # Include every reached June and December round from valid settings.
+    interest_period_keys = sorted({
+        f"{month:02d}/{setting.fiscal_year + 543}"
+        for setting in active_settings
+        for month in (6, 12)
+        if (setting.fiscal_year, month) <= (today.year, today.month)
+    }, key=lambda period: (int(period[3:]), int(period[:2])))
 
     period_labels = {
         period_key: _format_interest_period_label(period_key)
         for period_key in interest_period_keys
     }
-    current_interest_period = period_labels[interest_period_keys[-1]]
-
-    active_settings = db.session.query(PettyCashSetting).filter(
-        PettyCashSetting.valid == True,
-        PettyCashSetting.fiscal_year == _current_petty_cash_fiscal_year(),
-    ).all()
-    for setting in active_settings:
-        _attach_petty_cash_setting_people(setting)
+    current_interest_period = period_labels[interest_period_keys[-1]] if interest_period_keys else ""
 
     approved_interest_requests = db.session.query(FundRequest).filter(
         FundRequest.form_type == FUND_REQUEST_FORM_INTEREST,
@@ -9289,6 +9365,8 @@ def _get_interest_tracker_data():
         requests_for_org = submitted_requests_by_org.get(setting.org_id, {})
 
         for period_key in interest_period_keys:
+            if setting.fiscal_year != int(period_key.split("/")[1]) - 543:
+                continue
             submitted_request = requests_for_org.get(period_key)
             is_submitted = submitted_request is not None
             pending_interest_departments.append({
@@ -9454,8 +9532,12 @@ def petty_cash_claim_history():
     claim_proofed_count = sum(
         claim.status_id == _status_id("petty_cash_claim", code="APPROVED")
         for claim in claim_details
+    )
+    proofed_count = sum(
+        claim.status_id == _status_id("petty_cash_claim", code=CASH_TRANSFER_CODE)
+        for claim in claim_details
     ) + sum(
-        record.status_id in _status_ids("parcel_return", {"DOCUMENT_RECEIVED", PARCEL_RETURN_CONFIRMED_CODE})
+        record.status_id == _status_id("parcel_return", code=CASH_TRANSFER_CODE)
         for record in parcel_records
     )
     pending_review_count = sum(
@@ -9465,8 +9547,6 @@ def petty_cash_claim_history():
         record.status_id in _status_ids("parcel_return", {"PENDING", "IN_PROGRESS"})
         for record in parcel_records
     )
-    proofed_count = claim_proofed_count
-
     pending_interest_departments, pending_interest_count, current_interest_period = _get_interest_tracker_data()
 
     return render_template(
@@ -10286,6 +10366,103 @@ def api_petty_cash_options():
     ]
     return jsonify(results)
 
+def _closing_document_result(searched_doc, *, include_details=True):
+    """Prepare totals and historical links for one closing document."""
+    doc_returns = [
+        link.ticket_return for link in searched_doc.links
+        if link.ticket_return is not None and link.ticket_return.status_id != _status_id_for_record(link.ticket_return, "DRAFT")
+    ]
+    doc_parcel_returns = [
+        link.parcel_return for link in searched_doc.links
+        if link.parcel_return is not None and link.parcel_return.status_id != _status_id_for_record(link.parcel_return, "DRAFT")
+    ]
+    doc_petty_cash = [
+        link.claim for link in searched_doc.links
+        if link.claim is not None and link.claim.status_id != _status_id_for_record(link.claim, "DRAFT")
+    ]
+
+    if include_details:
+        for petty in doc_petty_cash:
+            related_claim = _attach_petty_cash_claim_context(petty)
+            petty.amount = _money_decimal(petty.total_amount)
+            petty.department_name = (
+                petty.setting.department_name
+                if petty.setting
+                else (petty.user.department if petty.user else "ไม่ระบุ")
+            )
+            petty.requester_name = "-"
+            petty.display_claim_number = "-"
+            if related_claim:
+                fund_request = related_claim.fund_request
+                petty.requester_name = _fund_request_requester_name(fund_request, getattr(related_claim.user, "name", petty.requester_name)) if fund_request else (related_claim.user.name if related_claim.user else petty.requester_name)
+                petty.display_claim_number = (
+                    related_claim.claim_number
+                    or (fund_request.ticket_number if fund_request and fund_request.ticket_number else None)
+                    or f"PC-{related_claim.id}"
+                )
+                petty.name = petty.requester_name
+
+        for ret in doc_returns:
+            if not hasattr(ret, 'borrowing_ticket') or ret.borrowing_ticket is None:
+                ret.borrowing_ticket = db.session.query(BorrowingTicket).filter_by(id=ret.ticket_id).first()
+
+        for pr in doc_parcel_returns:
+            _attach_parcel_return_context(pr)
+
+    # Reopened documents use their new active total. Partly cancelled older
+    # documents retain their original total until they are fully cancelled.
+    current_links = [link for link in searched_doc.links if link.is_active]
+    def category_totals(links):
+        return _closing_document_category_totals(
+            [link.ticket_return for link in links if link.ticket_return is not None],
+            [link.parcel_return for link in links if link.parcel_return is not None],
+            [link.claim for link in links if link.claim is not None],
+        )
+    current_totals = category_totals(current_links)
+    petty_cash_total, loan_total = (
+        current_totals
+        if searched_doc.is_active and sum(current_totals) == searched_doc.total_amount
+        else category_totals(searched_doc.links)
+    )
+    return {
+        "doc": searched_doc,
+        "can_edit": _closing_document_can_edit(searched_doc),
+        "returns": doc_returns,
+        "parcel_returns": doc_parcel_returns,
+        "petty_cash": doc_petty_cash,
+        "historical_return_ids": {link.ticket_return_id for link in searched_doc.links if not link.is_active},
+        "historical_parcel_ids": {link.parcel_return_id for link in searched_doc.links if not link.is_active},
+        "historical_claim_ids": {link.claim_id for link in searched_doc.links if not link.is_active},
+        "petty_cash_total": petty_cash_total,
+        "loan_total": loan_total,
+    }
+
+
+def _closing_document_can_edit(closing_doc):
+    """A closing document can change until any current item has been settled."""
+    return not closing_doc.is_settled and not any(
+        link.is_active and (
+            link.record.status_id == _status_id_for_record(link.record, "SETTLED")
+            or link.record.settled_at is not None
+        )
+        for link in closing_doc.links
+    )
+
+
+@bp.route("/finance/closing-documents/<int:closing_doc_id>", methods=["GET"])
+@module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
+def closing_document_detail(closing_doc_id):
+    closing_doc = db.session.get(ClosingDocument, closing_doc_id)
+    if closing_doc is None:
+        abort(404)
+    return render_template(
+        "closing_document_detail.html",
+        result=_closing_document_result(closing_doc),
+        search_closing_number=request.args.get("search_closing_number", "").strip(),
+        closing_page=max(request.args.get("page", 1, type=int), 1),
+    )
+
+
 @bp.route("/finance/closing-management", methods=["GET", "POST"])
 @module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
 def closing_management(_render_after_post=False, _forced_search_closing_number=None):
@@ -10295,78 +10472,51 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         else request.args.get("search_closing_number", "").strip()
     )
     searched_closing_results = []
-    searched_returns = []
-    searched_parcel_returns = []
-    searched_petty_cash = []
+    show_closing_list = bool(search_closing_number) or request.args.get("view") == "documents"
+    closing_page = max(request.args.get("page", 1, type=int), 1)
+    closing_page_size = 25
+    closing_total = 0
+    edit_closing_doc = None
+    edit_return_ids, edit_parcel_ids, edit_claim_ids = set(), set(), set()
+    if request.method == "GET" and "edit_closing_doc_id" in request.args:
+        edit_doc_id = request.args.get("edit_closing_doc_id", type=int)
+        if edit_doc_id is None:
+            abort(404)
+        edit_closing_doc = db.session.get(ClosingDocument, edit_doc_id)
+        if edit_closing_doc is None:
+            abort(404)
+        if not _closing_document_can_edit(edit_closing_doc):
+            return _validation_error_response("ไม่สามารถแก้ไขฎีกาที่มีรายการล้างลูกหนี้แล้ว")
+        edit_return_ids = {link.ticket_return_id for link in edit_closing_doc.links if link.is_active and link.ticket_return_id is not None}
+        edit_parcel_ids = {link.parcel_return_id for link in edit_closing_doc.links if link.is_active and link.parcel_return_id is not None}
+        edit_claim_ids = {link.claim_id for link in edit_closing_doc.links if link.is_active and link.claim_id is not None}
 
-    if search_closing_number:
+    # The successful POST renders this view again; load the list then as well,
+    # so switching to the documents tab shows the newly created document.
+    if request.method == "GET" or show_closing_list or _render_after_post:
+        closing_query = db.session.query(ClosingDocument)
+        if search_closing_number:
+            closing_query = closing_query.filter(ClosingDocument.document_number.contains(search_closing_number))
+        closing_total = closing_query.count()
+        closing_page = min(closing_page, max(1, (closing_total + closing_page_size - 1) // closing_page_size))
         searched_docs = (
-            db.session.query(ClosingDocument)
-            .filter(ClosingDocument.document_number.contains(search_closing_number))
-            .order_by(ClosingDocument.filing_date.desc(), ClosingDocument.id.desc())
+            closing_query.order_by(ClosingDocument.filing_date.desc(), ClosingDocument.id.desc())
+            .offset((closing_page - 1) * closing_page_size)
+            .limit(closing_page_size)
             .all()
         )
 
         for searched_doc in searched_docs:
-            doc_returns = [
-                link.ticket_return for link in searched_doc.links
-                if link.ticket_return is not None and link.ticket_return.status_id != _status_id_for_record(link.ticket_return, "DRAFT")
-            ]
-            doc_parcel_returns = [
-                link.parcel_return for link in searched_doc.links
-                if link.parcel_return is not None and link.parcel_return.status_id != _status_id_for_record(link.parcel_return, "DRAFT")
-            ]
-            doc_petty_cash = [
-                link.claim for link in searched_doc.links
-                if link.claim is not None and link.claim.status_id != _status_id_for_record(link.claim, "DRAFT")
-            ]
-
-            for petty in doc_petty_cash:
-                related_claim = _attach_petty_cash_claim_context(petty)
-                petty.amount = _money_decimal(petty.total_amount)
-                petty.department_name = (
-                    petty.setting.department_name
-                    if petty.setting
-                    else (petty.user.department if petty.user else "ไม่ระบุ")
-                )
-                petty.requester_name = "-"
-                petty.display_claim_number = "-"
-                if related_claim:
-                    fund_request = related_claim.fund_request
-                    petty.requester_name = _fund_request_requester_name(fund_request, getattr(related_claim.user, "name", petty.requester_name)) if fund_request else (related_claim.user.name if related_claim.user else petty.requester_name)
-                    petty.display_claim_number = (
-                        related_claim.claim_number
-                        or (fund_request.ticket_number if fund_request and fund_request.ticket_number else None)
-                        or f"PC-{related_claim.id}"
-                    )
-                    petty.name = petty.requester_name
-
-            for ret in doc_returns:
-                if not hasattr(ret, 'borrowing_ticket') or ret.borrowing_ticket is None:
-                    ret.borrowing_ticket = db.session.query(BorrowingTicket).filter_by(id=ret.ticket_id).first()
-
-            for pr in doc_parcel_returns:
-                _attach_parcel_return_context(pr)
-
-            petty_cash_total, loan_total = _closing_document_category_totals(
-                doc_returns,
-                doc_parcel_returns,
-                doc_petty_cash,
-            )
-            searched_closing_results.append({
-                "doc": searched_doc,
-                "returns": doc_returns,
-                "parcel_returns": doc_parcel_returns,
-                "petty_cash": doc_petty_cash,
-                "historical_return_ids": {link.ticket_return_id for link in searched_doc.links if not link.is_active},
-                "historical_parcel_ids": {link.parcel_return_id for link in searched_doc.links if not link.is_active},
-                "historical_claim_ids": {link.claim_id for link in searched_doc.links if not link.is_active},
-                "petty_cash_total": petty_cash_total,
-                "loan_total": loan_total,
-            })
+            searched_closing_results.append(_closing_document_result(searched_doc, include_details=False))
 
     if request.method == "POST" and not _render_after_post:
         document_number = request.form.get("document_number", "").strip()
+        edit_doc_id = request.form.get("edit_closing_doc_id", type=int)
+        edit_doc = None
+        if edit_doc_id is not None:
+            edit_doc = db.session.query(ClosingDocument).filter_by(id=edit_doc_id).with_for_update().first()
+            if edit_doc is None or not _closing_document_can_edit(edit_doc):
+                return _validation_error_response("ฎีกานี้ไม่อยู่ในสถานะที่แก้ไขได้")
         try:
             filing_date = parse_date(request.form.get("filing_date", ""))
             selections = [
@@ -10376,16 +10526,22 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
             ]
         except (ValueError, TypeError):
             return _validation_error_response("วันที่หรือรายการตั้งฎีกาไม่ถูกต้อง")
-        if not document_number or len(document_number) > 255 or not any(ids for _, ids in selections):
-            return _validation_error_response("กรุณาระบุเลขที่ฎีกาและเลือกรายการตั้งฎีกา")
-        if db.session.query(ClosingDocument).filter_by(document_number=document_number).first():
-            return _validation_error_response("เลขที่ฎีกานี้มีอยู่แล้ว กรุณาใช้เลขที่ใหม่")
+        if not document_number or len(document_number) > 255:
+            return _validation_error_response("กรุณาระบุเลขที่ฎีกาให้ถูกต้อง")
+        if edit_doc is None and not any(ids for _, ids in selections):
+            return _validation_error_response("กรุณาเลือกรายการตั้งฎีกา")
+        if edit_doc is not None and not any(ids for _, ids in selections) and request.form.get("confirm_empty_edit") != "1":
+            return _validation_error_response("กรุณายืนยันการแก้ไขฎีกาให้เหลือ 0 รายการ")
+        if edit_doc is not None and document_number != edit_doc.document_number:
+            return _validation_error_response("การแก้ไขฎีกาต้องใช้เลขฎีกาเดิม")
+        if edit_doc is None and db.session.query(ClosingDocument).filter_by(document_number=document_number).first():
+            return _validation_error_response("ในระบบมีเลขที่ฎีกานี้อยู่แล้ว กรุณาตรวจสอบข้อมูลอีกครั้ง")
 
         selected_records = []
         for model, ids in selections:
             records = db.session.query(model).filter(model.id.in_(ids)).with_for_update().all()
             invalid_status = any(
-                (
+                not (edit_doc is not None and record.closing_document is edit_doc) and (
                     not _parcel_return_ready_for_closing(record)
                     if isinstance(record, ParcelReturnDetail)
                     else record.status_id != _status_id_for_record(
@@ -10398,7 +10554,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
                 for record in records
             )
             if len(records) != len(ids) or invalid_status or any(
-                record.closing_document is not None for record in records
+                record.closing_document is not None and record.closing_document is not edit_doc
+                for record in records
             ):
                 db.session.rollback()
                 return _validation_error_response("มีรายการที่ไม่พร้อมตั้งฎีกาหรือผูกกับฎีกาอื่นแล้ว กรุณาตรวจสอบอีกครั้ง")
@@ -10407,12 +10564,46 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         total_amount = sum((record.total_amount if isinstance(record, PettyCashClaimDetail)
                             else record.closing_amount if isinstance(record, ReturnDetail)
                             else record.amount_spent) or Decimal("0") for record in selected_records)
-        new_closing_doc = ClosingDocument(
-            document_number=document_number, filing_date=filing_date,
-            total_amount=total_amount, created_at=datetime.now(),
-        )
-        db.session.add(new_closing_doc)
         updated_ticket_ids = set()
+        updated_fund_request_ids = set()
+        if edit_doc is not None:
+            selected_ids_by_type = {
+                ReturnDetail: selections[0][1],
+                ParcelReturnDetail: selections[1][1],
+                PettyCashClaimDetail: selections[2][1],
+            }
+            for link in edit_doc.links:
+                if not link.is_active:
+                    continue
+                record = link.record
+                if record.id in selected_ids_by_type[type(record)]:
+                    continue
+                # Editing corrects a mistaken selection. Remove the link so it
+                # does not become history; cancellation keeps its inactive link.
+                link.is_active = False
+                db.session.delete(link)
+                record.settled_at = None
+                if link.ticket_return_id is not None:
+                    record.status_id = _status_id_for_record(record, "APPROVED")
+                    updated_ticket_ids.update(_return_ticket_ids(record))
+                elif link.parcel_return_id is not None:
+                    record.status_id = _status_id_for_record(record, _parcel_return_status_after_closing_cancel(record))
+                    updated_ticket_ids.update(_parcel_return_ticket_ids(record))
+                    if record.fund_request_id:
+                        updated_fund_request_ids.add(record.fund_request_id)
+                else:
+                    record.status_id = _status_id_for_record(record, CASH_TRANSFER_CODE)
+            new_closing_doc = edit_doc
+            new_closing_doc.filing_date = filing_date
+            new_closing_doc.total_amount = total_amount
+            new_closing_doc.is_active = bool(selected_records)
+            new_closing_doc.settled_at = None
+        else:
+            new_closing_doc = ClosingDocument(
+                document_number=document_number, filing_date=filing_date,
+                total_amount=total_amount, created_at=datetime.now(),
+            )
+            db.session.add(new_closing_doc)
         for record in selected_records:
             if not isinstance(record, PettyCashClaimDetail):
                 record.status_id = _status_id_for_record(record, "CLOSING")
@@ -10422,6 +10613,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
                 updated_ticket_ids.update(_return_ticket_ids(record))
             elif isinstance(record, ParcelReturnDetail):
                 updated_ticket_ids.update(_parcel_return_ticket_ids(record))
+        for fund_request_id in updated_fund_request_ids:
+            _recalculate_fund_request_submission_status(fund_request_id)
         for ticket_id in updated_ticket_ids:
             _recalculate_borrowing_ticket_status(
                 ticket_id,
@@ -10431,8 +10624,15 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
             )
         _recalculate_borrowing_ticket_settlement(updated_ticket_ids)
         db.session.commit()
-        flash(f"บันทึกเอกสารตั้งฎีกาเลขที่ {document_number} ยอดรวม {total_amount:,.2f} บาท สำเร็จ")
-        return closing_management(_render_after_post=True)
+        if edit_doc is not None and not selected_records:
+            flash(f"ยกเลิกการใช้ฎีกาเลขที่ {document_number} เรียบร้อยแล้ว")
+        else:
+            action = "แก้ไขฎีกา" if edit_doc is not None else "บันทึกเอกสารตั้งฎีกา"
+            flash(f"{action}เลขที่ {document_number} ยอดรวม {total_amount:,.2f} บาท สำเร็จ")
+        return closing_management(
+            _render_after_post=True,
+            _forced_search_closing_number=document_number if edit_doc is not None else None,
+        )
 
     # --- ส่วนการดึงข้อมูลเพื่อแสดงผล (GET) ---
     proofed_records = (
@@ -10453,6 +10653,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         )
         .all()
     )
+    if edit_closing_doc is not None:
+        proofed_records.extend(link.ticket_return for link in edit_closing_doc.links if link.is_active and link.ticket_return is not None)
     processed_records = []
     for record in proofed_records:
         closing_amount = record.closing_amount
@@ -10497,6 +10699,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         )
         .all()
     )
+    if edit_closing_doc is not None:
+        proofed_parcels.extend(link.parcel_return for link in edit_closing_doc.links if link.is_active and link.parcel_return is not None)
     processed_parcels = []
     for pr in proofed_parcels:
         _attach_parcel_return_context(pr)
@@ -10541,6 +10745,8 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
         PettyCashClaimDetail.status_id == _status_id("petty_cash_claim", code=CASH_TRANSFER_CODE),
         ~PettyCashClaimDetail.closing_links.any(is_active=True),
     ).all()
+    if edit_closing_doc is not None:
+        transferred_petty_claims.extend(link.claim for link in edit_closing_doc.links if link.is_active and link.claim is not None)
     for petty in transferred_petty_claims:
         _attach_petty_cash_claim_context(petty)
 
@@ -10549,15 +10755,20 @@ def closing_management(_render_after_post=False, _forced_search_closing_number=N
     return render_template(
         "closing_management.html",
         search_closing_number=search_closing_number,
+        show_closing_list=show_closing_list,
+        closing_page=closing_page,
+        closing_page_size=closing_page_size,
+        closing_total=closing_total,
         searched_closing_results=searched_closing_results,
-        searched_returns=searched_returns,
-        searched_parcel_returns=searched_parcel_returns,
-        searched_petty_cash=searched_petty_cash,
         records=processed_records,
         parcel_records=processed_parcels,
         transferred_petty_claims=transferred_petty_claims,
         pending_last_edit_records=[*proofed_records, *proofed_parcels, *transferred_petty_claims],
-        all_petty_settings=all_petty_settings
+        all_petty_settings=all_petty_settings,
+        edit_closing_doc=edit_closing_doc,
+        edit_return_ids=edit_return_ids,
+        edit_parcel_ids=edit_parcel_ids,
+        edit_claim_ids=edit_claim_ids,
     )
 
 @bp.route("/finance/returns/<int:return_id>/update-closing-doc", methods=["POST"])
@@ -10601,6 +10812,24 @@ def update_return_closing_doc(return_id):
     db.session.commit()
     flash(f"อัปเดตเลขฎีกาเป็น {new_doc_number} เรียบร้อยแล้ว", "success")
     return redirect(request.referrer)
+
+@bp.route("/returns/<int:return_id>/return-number", methods=["POST"])
+@module_system_required(ADVANCE_PAYMENT_SYSTEM)
+def update_return_number(return_id):
+    return_detail = db.session.get(ReturnDetail, return_id)
+    if return_detail is None:
+        abort(404)
+    if not _can_access_return_detail(_current_user_id(), return_detail):
+        abort(403)
+
+    return_number = request.form.get("return_number", "").strip()
+    if len(return_number) > 255:
+        abort(400, description="เลขอว. ขออนุมัติเบิกจ่ายต้องไม่เกิน 255 ตัวอักษร")
+    return_detail.return_number = return_number or None
+    db.session.commit()
+    flash("บันทึกเลขอว. ขออนุมัติเบิกจ่ายเรียบร้อยแล้ว", "success")
+    return redirect(url_for("advance_payment.return_proof_detail", return_id=return_id))
+
 
 @bp.route("/finance/returns/<int:return_id>/proof")
 @bp.route("/finance/returns/<int:return_id>/proof", endpoint="return_proof_detail")
@@ -10688,6 +10917,12 @@ def view_return_proof_detail(return_id):
                 _current_user_id(), return_detail, borrowing_ticket
             )
         ),
+        can_edit_return_number=(
+            _selected_system() == ADVANCE_PAYMENT_SYSTEM
+            and _can_access_return_detail(
+                _current_user_id(), return_detail, borrowing_ticket
+            )
+        ),
         pdf_reference_options=_pdf_reference_options(),
         pdf_fiscal_year_default=convert_to_fiscal_year(datetime.now().date()),
     )
@@ -10747,6 +10982,26 @@ def permission_denied(_error):
             message="บัญชีของคุณไม่มีสิทธิ์ดำเนินการรายการนี้ตามบทบาทที่ได้รับ",
         ), 403
     return render_template("advance_payment/403.html"), 403
+
+
+@bp.route("/staff/fund-request/<int:request_id>/note", methods=["POST"])
+@module_system_required(PETTY_CASH_SYSTEM)
+def update_fund_request_note(request_id):
+    fund_request = db.session.query(FundRequest).get(request_id)
+    if fund_request is None:
+        abort(404)
+    if not _fund_request_note_can_be_edited(current_user, fund_request):
+        abort(403)
+
+    note = (request.form.get("personal_note") or "").strip()
+    if len(note) > 2000:
+        return _validation_error_response("หมายเหตุต้องไม่เกิน 2,000 ตัวอักษร")
+
+    fund_request.personal_note = note or None
+    db.session.commit()
+    flash("บันทึกหมายเหตุใบเบิกแล้ว", "success")
+    return redirect(url_for("advance_payment.submit_petty_cash_claim", fund_request_id=request_id))
+
 
 @bp.route("/staff/fund-request", methods=["GET", "POST"])
 @module_system_required(PETTY_CASH_SYSTEM)
@@ -10968,6 +11223,20 @@ def staff_fund_request():
                     "ไม่สามารถเปลี่ยนประเภทแบบฟอร์มขณะแก้ไขรายการได้",
                     form_url(editing_request.form_type),
                 )
+            estimate_file = request.files.get("estimate_proof_file") if form_type == FUND_REQUEST_FORM_PETTY_CASH else None
+            estimate_filename = None
+            if estimate_file and estimate_file.filename:
+                estimate_filename = os.path.basename(estimate_file.filename.replace("\\", "/"))
+                if (
+                    not estimate_filename
+                    or len(estimate_filename) > 255
+                    or os.path.splitext(estimate_filename)[1].lower()
+                    not in {".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif"}
+                ):
+                    return _validation_redirect_response(
+                        "ไฟล์หลักฐานประมาณยอดต้องเป็น PDF หรือรูปภาพ (JPG, PNG, HEIC, HEIF) และชื่อไฟล์ไม่เกิน 255 ตัวอักษร",
+                        form_url(form_type),
+                    )
             selected_borrowing_ticket = None
             requester_id = user.id
             available_budget = _money_decimal(ledger_running_balance)
@@ -11189,6 +11458,12 @@ def staff_fund_request():
 
                 new_request.period_year = period_year_val
 
+            if estimate_filename:
+                new_request.estimate_proof_reference = _store_uploaded_file(
+                    estimate_file, f"fund_requests/{user.id}"
+                )
+                new_request.estimate_proof_filename = estimate_filename
+
             _sync_fund_request_approval_status(new_request)
             if not is_editing:
                 _assign_fund_request_ticket_number(
@@ -11350,6 +11625,10 @@ def record_fund_request_withdrawal(request_id):
     fund_req = db.session.query(FundRequest).get(request_id)
     if not fund_req:
         abort(404)
+    if db.session.query(PettyCashClaimDetail.id).filter_by(
+        excess_return_fund_request_id=request_id
+    ).first():
+        return _validation_error_response("ใบเบิกนี้ใช้เคลียร์ยอดโอนเกินแล้ว")
 
     staff = current_user
     setting = _resolve_petty_cash_setting_for_fund_request(staff, fund_req)
@@ -11632,6 +11911,7 @@ def staff_fund_request_history():
             or f"PC-{claim.id}"
         )
         claim.has_rejected_followup = claim.status_id == _status_id_for_record(claim, "REJECTED")
+        claim.cash_return_excess = _category_six_excess(claim) if _claim_has_only_category_six(claim) else Decimal("0.00")
 
     # Include parcel-return records belonging to the same fund requests as the
     # petty-cash claim history shown on this page.
@@ -11676,6 +11956,12 @@ def staff_fund_request_history():
     for fund_request in fund_requests:
         fund_request.has_rejected_followup = (
             fund_request.id in rejected_followup_fund_request_ids
+        )
+        fund_request.has_abnormal_cash_return = any(
+            claim.fund_request_id == fund_request.id
+            and claim.cash_return_excess > _money_decimal(claim.excess_withdrawn_amount)
+            and not claim.excess_return_fund_request_id
+            for claim in claim_history
         )
 
     fund_request_total_info = {
@@ -11955,6 +12241,30 @@ def export_fund_request_pdf(request_id):
     return response
 
 
+@bp.route("/staff/fund-request/<int:request_id>/withdrawal-proof")
+@module_system_required(PETTY_CASH_SYSTEM)
+def view_fund_request_withdrawal_proof(request_id):
+    fund_req = db.session.get(FundRequest, request_id)
+    if fund_req is None or fund_req.form_type != FUND_REQUEST_FORM_INTEREST:
+        abort(404)
+    if not _can_download_fund_request_pdf(current_user, fund_req):
+        abort(403)
+
+    reference = fund_req.withdrawal_proof_reference or ""
+    filename = os.path.basename(
+        (fund_req.withdrawal_proof_filename or "").replace("\\", "/")
+    ) or "withdrawal_proof"
+    if reference.startswith("uploads/fund_requests/"):
+        return send_from_directory(
+            _upload_root(),
+            reference.removeprefix("uploads/"),
+            as_attachment=False,
+            download_name=filename,
+            mimetype=mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        )
+    abort(404)
+
+
 def _pdf_reference_options():
     return {
         "product_codes": db.session.query(ProductCode).order_by(ProductCode.id.asc()).all(),
@@ -12088,13 +12398,11 @@ def export_ticket_return_pdf(return_id):
     return_detail = db.session.query(ReturnDetail).get(return_id)
     if not return_detail:
         abort(404)
+    if return_detail.approved_at is not None:
+        abort(403)
     if _selected_system() == FINANCE_SYSTEM and return_detail.status_id == _status_id_for_record(return_detail, "DRAFT"):
         abort(404)
-    if _selected_system() == FINANCE_SYSTEM:
-        can_download = bool(return_detail.approved_at)
-    else:
-        can_download = can_download_return_detail(return_detail)
-    if not can_download:
+    if not can_download_return_detail(return_detail):
         abort(403)
 
     borrowing_ticket = db.session.query(BorrowingTicket).get(return_detail.ticket_id)
@@ -12773,7 +13081,6 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
 
         proof_file_error = _proof_file_validation_error(
             len(parsed_items),
-            is_draft=is_draft,
             row_indices=[item["source_index"] for item in parsed_items],
         )
         if proof_file_error:
@@ -13221,6 +13528,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
             claim.items_description_summary = ", ".join(
                 item.description for item in claim.items if (item.description or "").strip()
             ) or "-"
+            claim.cash_return_excess = _category_six_excess(claim) if _claim_has_only_category_six(claim) else Decimal("0.00")
 
         parcel_return_history = (
             db.session.query(ParcelReturnDetail)
@@ -13244,6 +13552,12 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
     verification_fund_request = selected_fund_request
     if verification_fund_request is None and claim_detail:
         verification_fund_request = getattr(claim_detail, "fund_request", None)
+    is_excess_return_request = bool(
+        verification_fund_request
+        and db.session.query(PettyCashClaimDetail.id)
+        .filter(PettyCashClaimDetail.excess_return_fund_request_id == verification_fund_request.id)
+        .first()
+    )
 
     fund_request_status_id = getattr(verification_fund_request, "status_id", None)
     current_is_head = bool(
@@ -13355,6 +13669,10 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
             verification_fund_request,
         )
     )
+    can_edit_fund_request_note = (
+        _selected_system() == PETTY_CASH_SYSTEM
+        and _fund_request_note_can_be_edited(current_user, verification_fund_request)
+    )
     can_download_fund_request_pdf = bool(
         verification_fund_request
         and _can_download_fund_request_pdf(
@@ -13456,6 +13774,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
         can_record_fund_request_withdrawal=can_record_fund_request_withdrawal,
         can_edit_fund_request_withdrawal_date=can_edit_fund_request_withdrawal_date,
         can_edit_fund_request=can_edit_fund_request,
+        can_edit_fund_request_note=can_edit_fund_request_note,
         can_download_fund_request_pdf=can_download_fund_request_pdf,
         current_is_custodian=current_is_custodian,
         current_is_head=current_is_head,
@@ -13466,6 +13785,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
         ),
         can_cancel_fund_request=can_cancel_fund_request,
         verification_fund_request=verification_fund_request,
+        is_excess_return_request=is_excess_return_request,
         verification_creator_name=verification_creator_name,
         verification_requester_name=verification_requester_name,
         verification_ticket_number=verification_ticket_number,
@@ -13628,6 +13948,20 @@ def petty_cash_claim_detail(claim_id):
             setting,
         )
 
+    cash_return_excess = _category_six_excess(claim_detail)
+    can_review_excess = bool(
+        _selected_system() == PETTY_CASH_SYSTEM
+        and setting
+        and _is_petty_cash_custodian(current_user, setting)
+        and cash_return_excess > 0
+        and _money_decimal(claim_detail.excess_withdrawn_amount) == 0
+        and not claim_detail.excess_return_fund_request_id
+    )
+    excess_return_candidates = (
+        _excess_return_fund_request_candidates(claim_detail, cash_return_excess)
+        if can_review_excess else []
+    )
+
     can_download_claim_pdf = bool(
         _selected_system() == PETTY_CASH_SYSTEM
         and _can_download_petty_cash_claim_pdf(current_user, claim_detail, setting)
@@ -13638,6 +13972,9 @@ def petty_cash_claim_detail(claim_id):
         claim_detail=claim_detail,
         borrowing_ticket=borrowing_ticket,
         can_manage_claim=can_manage_claim,
+        cash_return_excess=cash_return_excess,
+        can_review_excess=can_review_excess,
+        excess_return_candidates=excess_return_candidates,
         can_download_claim_pdf=can_download_claim_pdf,
         can_edit_claim=(
             _selected_system() == PETTY_CASH_SYSTEM
@@ -13647,7 +13984,57 @@ def petty_cash_claim_detail(claim_id):
         pdf_fiscal_year_default=convert_to_fiscal_year(datetime.now().date()),
     )
 
-# 1. เปลี่ยนสถานะเป็น "กำลังตรวจสอบ"
+def _excess_return_fund_request_candidates(claim, excess):
+    """Find withdrawn requests available for a one-to-one excess reconciliation."""
+    if excess <= 0 or not claim.petty_cash_setting_id:
+        return []
+    candidates = db.session.query(FundRequest).filter(
+        FundRequest.petty_cash_setting_id == claim.petty_cash_setting_id,
+        FundRequest.form_type == FUND_REQUEST_FORM_PETTY_CASH,
+        FundRequest.amount == excess,
+        FundRequest.status_id == _status_id("fund_request", code="WITHDRAWN"),
+        FundRequest.request_date.isnot(None),
+        FundRequest.approved_at.isnot(None),
+        FundRequest.id != claim.fund_request_id,
+        FundRequest.is_legacy_import.is_(False),
+    ).order_by(FundRequest.request_date.desc(), FundRequest.id.desc()).all()
+    occupied = {
+        row[0] for row in db.session.query(PettyCashClaimDetail.excess_return_fund_request_id)
+        .filter(PettyCashClaimDetail.excess_return_fund_request_id.isnot(None)).all()
+    }
+    return [fr for fr in candidates if fr.id not in occupied and not fr.claims and not fr.parcel_returns]
+
+
+@bp.route("/petty-claims/<int:claim_id>/excess-review", methods=["POST"])
+@module_system_required(PETTY_CASH_SYSTEM)
+def review_petty_cash_excess(claim_id):
+    claim = db.session.query(PettyCashClaimDetail).filter_by(id=claim_id).with_for_update().first()
+    if claim is None:
+        abort(404)
+    setting = db.session.get(PettyCashSetting, claim.petty_cash_setting_id)
+    if not setting or not _is_petty_cash_custodian(current_user, setting) or not _can_access_petty_cash_setting(current_user, setting):
+        abort(403)
+    excess = _category_six_excess(claim)
+    if excess <= 0 or _money_decimal(claim.excess_withdrawn_amount) > 0 or claim.excess_return_fund_request_id:
+        return _validation_error_response("รายการนี้ไม่มียอดเงินโอนเกินให้ตรวจสอบ")
+    try:
+        selected_id = int(request.form.get("excess_return_fund_request_id") or "")
+    except ValueError:
+        return _validation_error_response("กรุณาเลือกใบเบิกที่ใช้ถอนคืนยอดโอนเกิน")
+    candidate = db.session.query(FundRequest).filter_by(id=selected_id).with_for_update().first()
+    if candidate is None or selected_id not in {
+        fr.id for fr in _excess_return_fund_request_candidates(claim, excess)
+    }:
+        return _validation_error_response("ใบเบิกไม่ตรงกับยอดโอนเกิน หรือถูกใช้เคลียร์ยอดแล้ว")
+    claim.excess_reviewed_at = datetime.now()
+    claim.excess_reviewed_by_id = current_user.id
+    claim.excess_return_fund_request_id = candidate.id
+    candidate.status_id = _status_id_for_record(candidate, "SETTLED")
+    db.session.commit()
+    flash("บันทึกผลการตรวจสอบยอดเงินโอนเกินแล้ว", "success")
+    return redirect(url_for("advance_payment.petty_cash_claim_detail", claim_id=claim_id))
+
+
 @bp.route("/finance/petty-claims/<int:claim_id>/checking", methods=["POST"])
 @module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
 def mark_petty_claim_checking(claim_id):
@@ -14092,6 +14479,19 @@ def _build_petty_cash_ledger(staff, *, selected_month_start=None, balance_only=F
                     is_fund_request=False,
                     sort_order=0,
                 )
+        if _claim_has_only_category_six(claim) and claim.excess_withdrawn_at and _money_decimal(claim.excess_withdrawn_amount) > 0:
+            _append_ledger_row(
+                receipt_date=claim.excess_withdrawn_at,
+                created_at=claim.excess_reviewed_at or claim.created_at,
+                description=f"ถอนคืนยอดโอนเกิน ({claim.fund_request.ticket_number if claim.fund_request else '-'})",
+                doc_number=claim.claim_number or "-",
+                bank_expense=_money_decimal(claim.excess_withdrawn_amount),
+                cat_11=_money_decimal(claim.excess_withdrawn_amount),
+                custom_category="ถอนคืนยอดโอนเกิน",
+                submitted_date=None,
+                is_fund_request=False,
+                sort_order=1,
+            )
 
     # 3. ดึงข้อมูล Claim ที่คณะคืน
     transferred_claims = []
