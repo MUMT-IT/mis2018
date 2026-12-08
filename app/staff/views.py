@@ -4885,6 +4885,50 @@ def hr_manual_checkin_calendar_data():
             'type': 'login'
         })
 
+    seminar_attendances = StaffSeminarAttend.query.filter_by(
+        staff_account_id=staff_person.staff_account.id
+    ).all()
+    attend_ids = [attendance.id for attendance in seminar_attendances]
+    final_approved_attend_ids = set()
+    if attend_ids:
+        final_approved_attend_ids = {
+            attend_id for (attend_id,) in db.session.query(
+                StaffSeminarApproval.seminar_attend_id
+            ).filter(
+                StaffSeminarApproval.seminar_attend_id.in_(attend_ids),
+                StaffSeminarApproval.is_final_approved.is_(True),
+            ).distinct().all()
+        }
+    for attendance in seminar_attendances:
+        seminar = attendance.seminar
+        seminar_start = _to_bangkok(
+            (getattr(seminar, 'start_datetime', None) if seminar else None)
+            or attendance.start_datetime
+        )
+        seminar_end = _to_bangkok(
+            (getattr(seminar, 'end_datetime', None) if seminar else None)
+            or attendance.end_datetime
+        )
+        if not seminar_start:
+            continue
+        event_end = seminar_end or seminar_start
+        if event_end < month_start or seminar_start >= next_month_start:
+            continue
+        is_final_approved = attendance.id in final_approved_attend_ids
+        events.append({
+            'id': f'seminar-{attendance.id}',
+            'start': seminar_start.isoformat(),
+            'end': seminar_end.isoformat() if seminar_end else None,
+            'title': '{} {}'.format(
+                staff_person.th_firstname or staff_person.en_firstname or '',
+                seminar.topic if seminar else 'สัมมนา',
+            ).strip(),
+            'type': 'smr',
+            'backgroundColor': '#FF33A5' if is_final_approved else '#FFBDE1',
+            'borderColor': '#ffffff' if is_final_approved else '#109AD3',
+            'textColor': '#ffffff',
+        })
+
     holidays = Holidays.query.filter(
         cast(Holidays.holiday_date, Date).between(
             month_start.date(),
