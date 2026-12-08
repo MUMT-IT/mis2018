@@ -6,16 +6,20 @@
     <style>
         .group-admin-page { padding-top: 1.5rem; }
         .group-admin-page > .container { max-width: 1440px; }
-        .group-admin-heading { margin-bottom: 1.25rem; }
-        .group-admin-heading .eyebrow { color: #71809a; font-size: .76rem; font-weight: 700; letter-spacing: .12em; margin-bottom: .35rem; text-transform: uppercase; }
-        .group-admin-heading .title { color: #1b3157; margin-bottom: .35rem; }
-        .group-admin-heading .subtitle { color: #71809a; font-size: .98rem; margin: 0; }
-        .group-admin-toolbar {
-            align-items: center; background: transparent; border: 0; border-radius: 0;
-            display: flex; justify-content: space-between; margin-bottom: 1.25rem; padding: 0;
+        .group-admin-heading {
+            background: linear-gradient(120deg, #102b54 0%, #1a3d70 100%); border: 1px solid #0b2448;
+            border-radius: 18px; box-shadow: 0 10px 26px rgba(10, 31, 63, .24); margin-bottom: 1rem;
+            padding: 1.35rem 1.5rem; position: relative;
         }
+        .group-admin-heading::before { background: linear-gradient(180deg, #ffe07a, #e5b91d); border-radius: 18px 0 0 18px; content: ""; inset: 0 auto 0 0; position: absolute; width: 5px; }
+        .group-admin-heading .eyebrow { color: #c9d8ed; font-size: .76rem; font-weight: 800; letter-spacing: .12em; margin-bottom: .35rem; text-transform: uppercase; }
+        .group-admin-heading .title { color: #fff; margin-bottom: .35rem; }
+        .group-admin-heading .subtitle { color: #d5e1f2; font-size: .98rem; margin: 0; }
+        .group-admin-toolbar { align-items: center; display: flex; justify-content: flex-start; margin-bottom: 1.25rem; }
         .group-admin-toolbar-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .6rem; }
         .group-admin-toolbar .button { border-radius: 10px; min-height: 2.7rem; }
+        .group-admin-toolbar .button.is-info { background: #f0c419; border-color: #f0c419; box-shadow: 0 4px 10px rgba(0, 0, 0, .16); color: #102b54; }
+        .group-admin-toolbar .button.is-info:hover { background: #ffda42; border-color: #ffda42; color: #102b54; }
         .group-admin-hint { color: #71809a; font-size: .86rem; margin: 0; }
         .group-admin-table-panel { background: #fff; border: 1px solid #dce4ef; border-radius: 16px; box-shadow: 0 5px 16px rgba(18, 39, 84, .04); padding: .5rem .75rem .75rem; }
         #detail_wrapper { color: #536681; }
@@ -43,6 +47,7 @@
         #detail_wrapper .dataTables_paginate .paginate_button { border-radius: 8px !important; }
         @media (max-width: 768px) {
             .group-admin-page { padding: 1rem .75rem; }
+            .group-admin-heading { padding: 1.1rem; }
             .group-admin-heading .title { font-size: 1.5rem; }
             .group-admin-toolbar { align-items: stretch; flex-direction: column; gap: .65rem; padding: 0; }
             .group-admin-toolbar-actions { align-items: stretch; flex-direction: column; }

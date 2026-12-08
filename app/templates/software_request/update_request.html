@@ -40,10 +40,10 @@
         .software-detail-card .textarea:focus,
         .software-detail-card .select select:focus { border-color: #7296c9; box-shadow: 0 0 0 .15rem rgba(64, 113, 180, .12); }
         .software-detail-card .field-body .select,
-        .software-detail-card .field-body .select select { max-width: 32rem; width: 100%; }
+        .software-detail-card .field-body .select select { max-width: none; width: 100%; }
         .software-detail-card .select select,
         .software-detail-card .input { min-height: 2.6rem; }
-        .software-detail-card .select2-container { max-width: 32rem; width: 100% !important; }
+        .software-detail-card .select2-container { max-width: none; width: 100% !important; }
         .software-detail-card .textarea { min-height: 6rem; resize: vertical; }
         .software-detail-card .field-body .field.is-grouped { flex-wrap: wrap; gap: .4rem; }
         .software-detail-card .table thead th { background: #f5f7fb; border-color: #e5ebf3; color: #52647f; font-size: .8rem; white-space: nowrap; }
@@ -65,7 +65,7 @@
             .software-detail-card .select2-container { max-width: none; width: 100% !important; }
             .software-detail-card .field-body .field.is-grouped { align-items: flex-start; }
         }
-        #created_by + .select2-container { width: 50% !important; }
+        #created_by + .select2-container { max-width: none; width: 50% !important; }
     </style>
 {% endblock %}
 {% include "nav.html" %}
@@ -825,7 +825,7 @@
             const requesterUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
             const requesterListPromise = $.getJSON(requesterUrl);
 
-            $('.js-example-basic-single').select2({
+            $('[id$="created_by"]').select2({
                 placeholder: 'กรุณาเลือกผู้ส่งคำขอ',
                 ajax: {
                     url: requesterUrl,
