@@ -950,6 +950,24 @@ def _fund_request_can_be_edited(user, fund_request):
     return True
 
 
+def _fund_request_note_can_be_edited(user, fund_request):
+    """Allow request participants and its org head to edit the note at any stage."""
+    user_id = getattr(user, "id", None)
+    return bool(
+        user_id
+        and fund_request
+        and fund_request.form_type == FUND_REQUEST_FORM_PETTY_CASH
+        and (
+            user_id in {
+                getattr(fund_request, "creator_id", None),
+                getattr(fund_request, "requester_id", None),
+                _fund_request_custodian_id(fund_request),
+            }
+            or _is_fund_request_org_head(user, fund_request)
+        )
+    )
+
+
 def _can_download_fund_request_pdf(user, fund_request):
     """Allow the org head, custodian, creator, or requester to export PDF."""
     user_id = getattr(user, "id", None)
@@ -10887,6 +10905,26 @@ def permission_denied(_error):
         ), 403
     return render_template("advance_payment/403.html"), 403
 
+
+@bp.route("/staff/fund-request/<int:request_id>/note", methods=["POST"])
+@module_system_required(PETTY_CASH_SYSTEM)
+def update_fund_request_note(request_id):
+    fund_request = db.session.query(FundRequest).get(request_id)
+    if fund_request is None:
+        abort(404)
+    if not _fund_request_note_can_be_edited(current_user, fund_request):
+        abort(403)
+
+    note = (request.form.get("personal_note") or "").strip()
+    if len(note) > 2000:
+        return _validation_error_response("หมายเหตุต้องไม่เกิน 2,000 ตัวอักษร")
+
+    fund_request.personal_note = note or None
+    db.session.commit()
+    flash("บันทึกหมายเหตุใบเบิกแล้ว", "success")
+    return redirect(url_for("advance_payment.submit_petty_cash_claim", fund_request_id=request_id))
+
+
 @bp.route("/staff/fund-request", methods=["GET", "POST"])
 @module_system_required(PETTY_CASH_SYSTEM)
 def staff_fund_request():
@@ -13553,6 +13591,10 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
             verification_fund_request,
         )
     )
+    can_edit_fund_request_note = (
+        _selected_system() == PETTY_CASH_SYSTEM
+        and _fund_request_note_can_be_edited(current_user, verification_fund_request)
+    )
     can_download_fund_request_pdf = bool(
         verification_fund_request
         and _can_download_fund_request_pdf(
@@ -13654,6 +13696,7 @@ def submit_petty_cash_claim(_render_after_post=False, _forced_fund_request_id=No
         can_record_fund_request_withdrawal=can_record_fund_request_withdrawal,
         can_edit_fund_request_withdrawal_date=can_edit_fund_request_withdrawal_date,
         can_edit_fund_request=can_edit_fund_request,
+        can_edit_fund_request_note=can_edit_fund_request_note,
         can_download_fund_request_pdf=can_download_fund_request_pdf,
         current_is_custodian=current_is_custodian,
         current_is_head=current_is_head,
