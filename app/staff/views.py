@@ -4902,12 +4902,12 @@ def hr_manual_checkin_calendar_data():
     for attendance in seminar_attendances:
         seminar = attendance.seminar
         seminar_start = _to_bangkok(
-            (getattr(seminar, 'start_datetime', None) if seminar else None)
-            or attendance.start_datetime
+            attendance.start_datetime
+            or (getattr(seminar, 'start_datetime', None) if seminar else None)
         )
         seminar_end = _to_bangkok(
-            (getattr(seminar, 'end_datetime', None) if seminar else None)
-            or attendance.end_datetime
+            attendance.end_datetime
+            or (getattr(seminar, 'end_datetime', None) if seminar else None)
         )
         if not seminar_start:
             continue
@@ -5933,12 +5933,12 @@ def refresh_daily_attendance(target_date, staff_ids=None):
             StaffSeminarAttend.staff_account_id.in_(account_ids),
             cast(func.timezone(
                 'Asia/Bangkok',
-                func.coalesce(StaffSeminar.start_datetime, StaffSeminarAttend.start_datetime),
+                func.coalesce(StaffSeminarAttend.start_datetime, StaffSeminar.start_datetime),
             ), Date) <= target_date,
             cast(func.timezone(
                 'Asia/Bangkok',
-                func.coalesce(StaffSeminar.end_datetime, StaffSeminarAttend.end_datetime,
-                              StaffSeminar.start_datetime, StaffSeminarAttend.start_datetime),
+                func.coalesce(StaffSeminarAttend.end_datetime, StaffSeminar.end_datetime,
+                              StaffSeminarAttend.start_datetime, StaffSeminar.start_datetime),
             ), Date) >= target_date,
             or_(StaffSeminar.id.is_(None), StaffSeminar.cancelled_at.is_(None)),
         ).all()
@@ -6701,13 +6701,11 @@ def send_summary_data():
                     text_color = '#ffffff'
                     bg_color = '#FFBDE1'
                     border_color = '#109AD3'
-                # Attendance records can contain the QR scan time or employee-specific
-                # values. The calendar event represents the seminar itself, so prefer
-                # the shared seminar schedule to keep the event consistent for all
-                # attendees. Fall back to attendance dates for legacy records without
-                # a linked seminar schedule.
-                seminar_start = getattr(smr.seminar, 'start_datetime', None) or smr.start_datetime
-                seminar_end = getattr(smr.seminar, 'end_datetime', None) or smr.end_datetime
+                # Attendance records can reflect the actual time each staff member
+                # attended. Prefer those times and use the shared seminar schedule
+                # only when an attendance date is missing.
+                seminar_start = smr.start_datetime or getattr(smr.seminar, 'start_datetime', None)
+                seminar_end = smr.end_datetime or getattr(smr.seminar, 'end_datetime', None)
                 seminar_start = _to_bangkok(seminar_start) if seminar_start else None
                 seminar_end = _to_bangkok(seminar_end) if seminar_end else None
                 if not seminar_start:
