@@ -1445,6 +1445,7 @@ def _get_borrowing_ticket_by_id(ticket_id):
 
 
 def _can_submit_return_detail(user_id, borrowing_ticket):
+    """Allow ticket owners, same-org staff, and assigned account managers in ancestor orgs."""
     if not user_id or not borrowing_ticket:
         return False
 
@@ -1455,11 +1456,39 @@ def _can_submit_return_detail(user_id, borrowing_ticket):
     borrower = _get_user_by_id(getattr(borrowing_ticket, "borrower_id", None))
     current_org = _get_staff_org(current_user)
     borrower_org = _get_staff_org(borrower)
-    return bool(
-        current_org
-        and borrower_org
-        and getattr(current_org, "id", None) == getattr(borrower_org, "id", None)
-    )
+    current_org_id = getattr(current_org, "id", None)
+    borrower_org_id = getattr(
+        getattr(borrower, "personal_info", None), "org_id", None
+    ) or getattr(borrower_org, "id", None)
+    if current_org_id is None or borrower_org_id is None:
+        return False
+    if current_org_id == borrower_org_id:
+        return True
+
+    # A cash-advance account manager may act for borrowers in sub-units of
+    # the organization that owns their assigned account. Walk upward from the
+    # borrower's organization and match those ancestors against assigned accounts.
+    managed_org_ids = {
+        getattr(account, "org_id", None)
+        for account in _cash_advance_accounts_for_manager(current_user)
+    }
+    managed_org_ids.discard(None)
+    if not managed_org_ids:
+        return False
+
+    org = borrower_org or db.session.get(Org, borrower_org_id)
+    visited_org_ids = set()
+    while org is not None:
+        org_id = getattr(org, "id", None)
+        if org_id is None or org_id in visited_org_ids:
+            break
+        visited_org_ids.add(org_id)
+        if org_id in managed_org_ids:
+            return True
+        parent_id = getattr(org, "parent_id", None)
+        org = db.session.get(Org, parent_id) if parent_id is not None else None
+
+    return False
 
 
 def _can_submit_return(user_id, borrowing_ticket):

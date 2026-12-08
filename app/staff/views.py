@@ -2688,7 +2688,7 @@ def record_each_request_leave_request(request_id):
     lower_approver_obj = StaffLeaveApprover.query.filter_by(staff_account_id=req.staff_account_id,
                                                             is_active=True, is_lower_level=True).first()
     if lower_approver_obj:
-        lower_approver = lower_approver_obj.account.personal_info.fullname
+        lower_approver = lower_approver_obj.account.personal_info.fullname_with_full_position
         lower_head_position = StaffHeadPosition.query.filter_by(
                                                         staff_account_id=lower_approver_obj.approver_account_id).first()
         lower_approver_position = lower_head_position.position if lower_head_position else ''
@@ -2696,7 +2696,7 @@ def record_each_request_leave_request(request_id):
     middle_approver_obj = StaffLeaveApprover.query.filter_by(staff_account_id=req.staff_account_id,
                                                              is_active=True, is_middle_level=True).first()
     if middle_approver_obj:
-        middle_approver = middle_approver_obj.account.personal_info.fullname
+        middle_approver = middle_approver_obj.account.personal_info.fullname_with_full_position
         middle_head_position = StaffHeadPosition.query.filter_by(
                                                     staff_account_id=middle_approver_obj.approver_account_id).first()
         middle_approver_position = middle_head_position.position if middle_head_position else ''
