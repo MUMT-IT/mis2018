@@ -896,10 +896,7 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             if special_wfh_day.work_date in working_days:
                 wfh_dates.add(special_wfh_day.work_date)
         seminar_dates = set()
-        approved_seminar_attendances = account.seminar_attends.join(StaffSeminarApproval).filter(
-            StaffSeminarApproval.is_final_approved.is_(True)
-        ).distinct()
-        for seminar_attendance in approved_seminar_attendances:
+        for seminar_attendance in account.seminar_attends:
             seminar = seminar_attendance.seminar
             seminar_dates.update(covered_dates(
                 getattr(seminar, 'start_datetime', None) or seminar_attendance.start_datetime,
@@ -5884,6 +5881,24 @@ def refresh_daily_attendance(target_date, staff_ids=None):
             staff.id for staff in special_wfh_day.staff
             if staff.id in account_ids
         }
+    seminar_staff_ids = {
+        attendance.staff_account_id
+        for attendance in StaffSeminarAttend.query
+        .outerjoin(StaffSeminar, StaffSeminarAttend.seminar_id == StaffSeminar.id)
+        .filter(
+            StaffSeminarAttend.staff_account_id.in_(account_ids),
+            cast(func.timezone(
+                'Asia/Bangkok',
+                func.coalesce(StaffSeminar.start_datetime, StaffSeminarAttend.start_datetime),
+            ), Date) <= target_date,
+            cast(func.timezone(
+                'Asia/Bangkok',
+                func.coalesce(StaffSeminar.end_datetime, StaffSeminarAttend.end_datetime,
+                              StaffSeminar.start_datetime, StaffSeminarAttend.start_datetime),
+            ), Date) >= target_date,
+            or_(StaffSeminar.id.is_(None), StaffSeminar.cancelled_at.is_(None)),
+        ).all()
+    }
     holiday = _get_holiday_for_date(target_date)
     is_weekend = target_date.weekday() >= 5
     calculated_at = datetime.now(pytz.utc)
@@ -5964,6 +5979,13 @@ def refresh_daily_attendance(target_date, staff_ids=None):
             source_record_id = special_wfh_day.id
             created_by_id = special_wfh_day.created_by_id
             approved_by_id = special_wfh_day.created_by_id
+        elif staff_account.id in seminar_staff_ids:
+            status = 'seminar'
+            source = 'seminar_attendance'
+            note = 'Seminar attendance'
+            source_record_id = None
+            created_by_id = None
+            approved_by_id = None
         else:
             status = 'absent'
             source = 'attendance_reconciliation'

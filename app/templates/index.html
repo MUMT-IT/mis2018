@@ -1329,16 +1329,6 @@
             color: rgba(18, 39, 84, 0.68);
         }
 
-        .home-ai-policy-link {
-            border-color: rgba(46, 139, 87, 0.55);
-            box-shadow: 0 0 10px rgba(46, 139, 87, 0.18);
-        }
-
-        .home-ai-policy-link:hover {
-            border-color: var(--theme-green);
-            box-shadow: 0 0 14px rgba(46, 139, 87, 0.3);
-        }
-
         .home-ai-policy-modal .modal-card {
             display: flex;
             flex-direction: column;
@@ -1612,10 +1602,10 @@
                                     </span>
                                     <span class="icon"><i class="fa-solid fa-arrow-right"></i></span>
                                 </a>
-                                <a class="home-link-item" href="{{ url_for('staff.index') }}">
+                                <a class="home-link-item" href="{{ url_for('staff.geo_checkin') }}">
                                     <span class="home-link-copy">
-                                        <span class="icon"><i class="fa-solid fa-users"></i></span>
-                                        <span>บุคลากร</span>
+                                        <span class="icon"><i class="fa-solid fa-location-dot"></i></span>
+                                        <span>ลงชื่อเข้างานด้วย GPS</span>
                                     </span>
                                     <span class="icon"><i class="fa-solid fa-arrow-right"></i></span>
                                 </a>
@@ -1647,7 +1637,7 @@
                                     </span>
                                     <span class="icon"><i class="fa-solid fa-arrow-right"></i></span>
                                 </a>
-                                <a class="home-link-item home-ai-policy-link" href="#ai-policy-modal" data-ai-policy-open aria-haspopup="dialog" aria-controls="ai-policy-modal">
+                                <a class="home-link-item" href="#ai-policy-modal" data-ai-policy-open aria-haspopup="dialog" aria-controls="ai-policy-modal">
                                     <span class="home-link-copy">
                                         <span class="icon"><i class="fa-solid fa-robot"></i></span>
                                         <span>นโยบายการพัฒนาและใช้ AI ในระบบ MIS</span>
