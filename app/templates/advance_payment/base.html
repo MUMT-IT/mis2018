@@ -994,6 +994,11 @@
                   <i class="bi bi-people-fill me-2"></i> ตั้งค่าผู้จัดการบัญชีเงินยืม
                 </a>
               </li>
+              <li class="nav-item">
+                <a href="{{ url_for('advance_payment.petty_cash_settings') }}#tab-current-budget" class="nav-link nav-subitem {% if request.endpoint == 'advance_payment.petty_cash_settings' %}active{% endif %}">
+                  <i class="bi bi-people-fill me-2"></i> ตั้งค่าผู้จัดการบัญชีเงินสดย่อย
+                </a>
+              </li>
             {% endif %}
 
             {% if session.get('advance_payment_system') == 'petty_cash' %}
