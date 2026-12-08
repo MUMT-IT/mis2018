@@ -6,19 +6,27 @@
     <style>
         .staff-group-page { padding-top: 1.5rem; }
         .staff-group-page > .container { max-width: 1440px; }
-        .group-page-heading { margin: 0 0 1.35rem; }
-        .group-page-heading .eyebrow { color: #71809a; font-size: .76rem; font-weight: 700; letter-spacing: .12em; margin-bottom: .35rem; text-transform: uppercase; }
-        .group-page-heading .title { color: #1b3157; margin-bottom: .35rem; }
-        .group-page-heading .subtitle { color: #71809a; font-size: .98rem; margin: 0; }
+        .group-page-top {
+            align-items: flex-end; background: linear-gradient(120deg, #102b54 0%, #1a3d70 100%);
+            border: 1px solid #0b2448; border-radius: 18px; box-shadow: 0 10px 26px rgba(10, 31, 63, .24);
+            display: flex; gap: 1.5rem; justify-content: space-between; margin-bottom: 1.25rem; padding: 1.35rem 1.5rem;
+            position: relative;
+        }
+        .group-page-top::before { background: linear-gradient(180deg, #ffe07a, #e5b91d); border-radius: 18px 0 0 18px; content: ""; inset: 0 auto 0 0; position: absolute; width: 5px; }
+        .group-page-heading { margin: 0; }
+        .group-page-heading .eyebrow { color: #c9d8ed; font-size: .76rem; font-weight: 800; letter-spacing: .12em; margin-bottom: .35rem; text-transform: uppercase; }
+        .group-page-heading .title { color: #fff; margin-bottom: .35rem; }
+        .group-page-heading .subtitle { color: #d5e1f2; font-size: .98rem; margin: 0; }
         .group-toolbar {
             align-items: flex-end; background: transparent; border: 0; border-radius: 0;
-            display: flex; gap: 1rem; justify-content: space-between; margin-bottom: 1.25rem; padding: 0;
+            display: flex; flex: 0 0 auto; gap: .85rem; justify-content: flex-end; margin: 0; padding: 0;
         }
-        .group-toolbar .button { border-radius: 10px; min-height: 2.7rem; }
+        .group-toolbar .button { background: #f0c419; border-color: #f0c419; border-radius: 10px; box-shadow: 0 4px 10px rgba(0, 0, 0, .16); color: #102b54; min-height: 2.7rem; white-space: nowrap; }
+        .group-toolbar .button:hover { background: #ffda42; border-color: #ffda42; color: #102b54; }
         .group-year-filter { min-width: 11rem; }
-        .group-year-filter .label { color: #536681; font-size: .82rem; margin-bottom: .35rem; }
+        .group-year-filter .label { color: #e0e9f5; font-size: .82rem; font-weight: 700; margin-bottom: .35rem; }
         .group-year-filter .select, .group-year-filter select { width: 100%; }
-        .group-year-filter select { border-color: #d9e1ed; border-radius: 10px; min-height: 2.7rem; }
+        .group-year-filter select { border-color: #a8bbd5; border-radius: 10px; min-height: 2.7rem; }
         .group-tabs { margin-bottom: 0 !important; }
         .group-tabs ul { border-bottom: 1px solid #dce4ef; gap: .35rem; }
         .group-tabs li a { border-radius: 11px 11px 0 0; color: #61738e; gap: .45rem; padding: .7rem 1rem; }
@@ -49,9 +57,9 @@
         #detail_wrapper .dataTables_paginate .paginate_button { border-radius: 8px !important; }
         @media (max-width: 768px) {
             .staff-group-page { padding: 1rem .75rem; }
-            .group-page-heading { margin-bottom: 1rem; }
+            .group-page-top { align-items: stretch; flex-direction: column; gap: 1rem; padding: 1.1rem; }
             .group-page-heading .title { font-size: 1.5rem; }
-            .group-toolbar { align-items: stretch; flex-direction: column; padding: .9rem; }
+            .group-toolbar { align-items: stretch; flex-direction: column; }
             .group-toolbar .button { width: 100%; }
             .group-year-filter { min-width: 0; width: 100%; }
             .group-tabs ul { display: flex; }
@@ -68,24 +76,26 @@
 {% block page_content %}
     <section class="section staff-group-page">
         <div class="container" id="app">
-            <header class="group-page-heading">
-                <p class="eyebrow">Staff / Groups</p>
-                <h1 class="title">กลุ่มและคณะกรรมการ</h1>
-                <p class="subtitle">ดูรายชื่อกลุ่ม หน้าที่ และช่วงเวลาการปฏิบัติงาน</p>
-            </header>
             {% include 'messages.html' %}
             <div id="group-detail-modal"></div>
-            <div class="group-toolbar">
-                <a class="button is-info" href="{{ url_for('staff.list_group_detail') }}">
-                    <span class="icon"><i class="fas fa-user-edit"></i></span>
-                    <span>จัดการรายชื่อกลุ่ม</span>
-                </a>
-                <div class="group-year-filter">
-                    <label class="label" for="groupYear">ปีที่แสดง</label>
-                    <div class="select">
-                        <select id="groupYear" v-model="year" v-on:change="proceed()">
-                            <option v-for="y in years" v-bind:value="y.year"><% y.year %></option>
-                        </select>
+            <div class="group-page-top">
+                <header class="group-page-heading">
+                    <p class="eyebrow">Staff / Groups</p>
+                    <h1 class="title">กลุ่มและคณะกรรมการ</h1>
+                    <p class="subtitle">ดูรายชื่อกลุ่ม หน้าที่ และช่วงเวลาการปฏิบัติงาน</p>
+                </header>
+                <div class="group-toolbar">
+                    <a class="button is-info" href="{{ url_for('staff.list_group_detail') }}">
+                        <span class="icon"><i class="fas fa-user-edit"></i></span>
+                        <span>จัดการรายชื่อกลุ่ม</span>
+                    </a>
+                    <div class="group-year-filter">
+                        <label class="label" for="groupYear">ปีที่แสดง</label>
+                        <div class="select">
+                            <select id="groupYear" v-model="year" v-on:change="proceed()">
+                                <option v-for="y in years" v-bind:value="y.year"><% y.year %></option>
+                            </select>
+                        </div>
                     </div>
                 </div>
             </div>
