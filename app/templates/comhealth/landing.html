@@ -378,6 +378,7 @@
                                     </div>
                                 </a>
                             </div>
+                            {% if comhealth_finance_visible %}
                             <div class="column">
                                 <a class="comhealth-action-card" href="{{ url_for('comhealth.finance_landing') }}">
                                     <div class="comhealth-action-top">
@@ -394,6 +395,7 @@
                                     </div>
                                 </a>
                             </div>
+                            {% endif %}
                             {% if comhealth_approve_lab_visible %}
                             <div class="column">
                                 <a class="comhealth-action-card" href="{{ url_for('comhealth.schedules_lab') }}">

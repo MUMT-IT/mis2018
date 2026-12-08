@@ -27,6 +27,7 @@ from flask import (render_template, flash, redirect,
 from flask_admin import BaseView, expose
 from flask_cors import cross_origin
 from flask_login import login_required, current_user
+from flask_principal import Permission
 from flask_mail import Message
 from flask_wtf.csrf import generate_csrf
 from itsdangerous.url_safe import URLSafeTimedSerializer as TimedJSONWebSignatureSerializer
@@ -74,6 +75,7 @@ from .models import *
 from ..e_sign_api import e_sign
 
 bangkok = pytz.timezone('Asia/Bangkok')
+comhealth_finance_permission = Permission(('finance', None, None))
 
 ALLOWED_EXTENSIONS = ['xlsx', 'xls']
 
@@ -221,6 +223,7 @@ def _inject_comhealth_admin_flags():
     return {
         'comhealth_admin_tools_visible': current_user.is_authenticated and admin_permission.can(),
         'comhealth_admin_menu_visible': current_user.is_authenticated and comhealth_admin_permission.can(),
+        'comhealth_finance_visible': current_user.is_authenticated and comhealth_finance_permission.can(),
         'comhealth_approve_lab_visible': current_user.is_authenticated and approve_lab_permission.can(),
     }
 
@@ -1882,6 +1885,7 @@ def verify_email_registration_email():
 
 @comhealth.route('/services/finance')
 @login_required
+@comhealth_finance_permission.require(http_exception=403)
 def finance_index():
     services = ComHealthService.query.all()
     services_data = []
@@ -2018,7 +2022,7 @@ def _paid_amount_for_record(record):
     ])
 
 
-def _comhealth_export_records_query(service_id):
+def _comhealth_export_records_query(service_id, checked_in_only=False):
     return (
         ComHealthRecord.query
         .execution_options(stream_results=True)
@@ -2030,12 +2034,12 @@ def _comhealth_export_records_query(service_id):
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.test),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.profile),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.group),
-            selectinload(ComHealthRecord.receipts),
+            selectinload(ComHealthRecord.receipts).selectinload(ComHealthReceipt.invoices),
         )
         .filter(
             ComHealthRecord.service_id == service_id,
-            ComHealthRecord.labno.isnot(None),
-            ComHealthRecord.labno != ''
+            ComHealthRecord.checkin_datetime.isnot(None) if checked_in_only else ComHealthRecord.labno.isnot(None),
+            True if checked_in_only else ComHealthRecord.labno != ''
         )
         .order_by(ComHealthRecord.labno.asc(), ComHealthRecord.id.asc())
     )
@@ -2231,6 +2235,31 @@ def export_finance_test_items(service_id, schedule_date_thaiform):
 @login_required
 def export_finance_test_items_from_form(service_id):
     return export_finance_test_items(service_id, 'all')
+
+
+@comhealth.route('/services/<int:service_id>/finance/billing.xlsx', methods=['POST'])
+@login_required
+def export_billing_workbook(service_id):
+    from .billing_export import build_billing_workbook
+    service = ComHealthService.query.get_or_404(service_id)
+    records = list(_comhealth_export_records_query(service_id, checked_in_only=True))
+    prices = None
+    if service.prices_frozen_at:
+        prices = {entry.test_item_id: entry.unit_price for entry in service.frozen_test_prices}
+        missing = {item.id for record in records for item in record.ordered_tests if item.test and item.id not in prices}
+        if missing:
+            flash('ไม่สามารถ Export ได้ เนื่องจากไม่มีราคาที่ตรึงไว้สำหรับรายการตรวจ ID: {}'.format(', '.join(map(str, sorted(missing)))), 'danger')
+            return redirect(url_for('comhealth.finance_summary', service_id=service_id))
+    def receipt_link(record):
+        receipts = [receipt for receipt in record.receipts if receipt.code and not receipt.cancelled]
+        if len(receipts) == 1:
+            return url_for('comhealth.show_receipt_pdf', receipt_id=receipts[0].id, _external=True)
+        if receipts:
+            return url_for('comhealth.list_all_receipts', record_id=record.id, _external=True)
+        return None
+    output = build_billing_workbook(service, records, prices, _customer_citizen_id, _receipt_codes_for_record, receipt_link)
+    return send_file(output, download_name='comhealth_billing_{}.xlsx'.format(service_id),
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True)
 
 @comhealth.route('/services/<int:service_id>/finance/summary',methods=('GET', 'POST'))
 @login_required
