@@ -53,6 +53,11 @@
             overflow-x: auto;
         }
 
+        .plan-count-chart {
+            min-height: 360px;
+            width: 100%;
+        }
+
         .procurement-progress-chart svg {
             display: block;
             width: 100%;
@@ -104,6 +109,18 @@
             fill: #344563;
             font-size: 13px;
             font-weight: 600;
+        }
+
+        .stage-duration-chart {
+            overflow-x: auto;
+            width: 100%;
+        }
+
+        .stage-duration-chart svg {
+            display: block;
+            height: auto;
+            min-width: 850px;
+            width: 100%;
         }
 
         @media screen and (max-width: 768px) {
@@ -160,30 +177,52 @@
 
                     <div class="box mt-5">
                         <h3 class="title is-5">จำนวนแผนในแต่ละขั้นตอน</h3>
-                        <div class="procurement-progress-chart">
-                            <svg viewBox="0 0 1200 390" role="img" aria-label="กราฟแสดงจำนวนและการไหลของแผนผ่านแต่ละขั้นตอน ปีงบประมาณ {{ fiscal_year }}">
-                                {% set stage_xs = [100, 267, 434, 601, 768, 935, 1102] %}
-                                {% for tick in [0, 25, 50, 75, 100] %}
-                                    {% set tick_y = 280 - tick * 1.9 %}
-                                    <line class="procurement-progress-grid" x1="55" y1="{{ tick_y }}" x2="1150" y2="{{ tick_y }}" />
-                                    <text class="procurement-progress-axis-label" x="45" y="{{ tick_y + 4 }}" text-anchor="end">{{ tick }}%</text>
+                        <p class="is-size-7 has-text-grey mb-4">แสดงจำนวนแผนในแต่ละขั้นตอน แยกตามแหล่งงบประมาณ</p>
+                        <div id="plan-count-chart" class="plan-count-chart" role="img" aria-label="กราฟจำนวนแผนในแต่ละขั้นตอน แยกตามแหล่งงบประมาณ ปีงบประมาณ {{ fiscal_year }}"></div>
+                    </div>
+
+                    <div class="box mt-5">
+                        <h3 class="title is-5">การกระจายจำนวนวันในแต่ละขั้นตอน</h3>
+                        <p class="is-size-7 has-text-grey mb-4">รวมทุกแหล่งงบประมาณ กล่องแสดงช่วงเปอร์เซ็นไทล์ที่ 25–75 เส้นกลางคือค่ามัธยฐาน และปลายเส้นคือค่าต่ำสุด–สูงสุด</p>
+                        <div class="stage-duration-chart" role="img" aria-label="แผนภาพกล่องแสดงการกระจายจำนวนวันในแต่ละขั้นตอน รวมทุกแหล่งงบประมาณ">
+                            <svg viewBox="0 0 1200 {{ 150 + (duration_stages|length * 105) }}" xmlns="http://www.w3.org/2000/svg">
+                                {% set plot_left = 300 %}
+                                {% set plot_right = 1150 %}
+                                {% set max_days = namespace(value=0) %}
+                                {% for stage in stage_duration_boxplots %}
+                                    {% for distribution in stage.distributions %}
+                                        {% if distribution.maximum > max_days.value %}{% set max_days.value = distribution.maximum %}{% endif %}
+                                    {% endfor %}
                                 {% endfor %}
-                                {% for flow in progress_flows %}
-                                    {% set source = progress_stages[loop.index0] %}
-                                    {% set target = progress_stages[loop.index0 + 1] %}
-                                    {% set source_y = 280 - source.percentage * 1.9 %}
-                                    {% set target_y = 280 - target.percentage * 1.9 %}
-                                    {% set flow_width = (flow.count / total_plans * 18) if total_plans else 1 %}
-                                    <path class="procurement-progress-flow-line" d="M {{ stage_xs[loop.index0] + 12 }} {{ source_y }} C {{ stage_xs[loop.index0] + 65 }} {{ source_y }}, {{ stage_xs[loop.index0 + 1] - 65 }} {{ target_y }}, {{ stage_xs[loop.index0 + 1] - 12 }} {{ target_y }}" stroke-width="{{ flow_width if flow_width > 0 else 1 }}" />
+                                {% set axis_max = ((max_days.value / 10)|round(0, 'ceil')|int * 10) if max_days.value else 10 %}
+                                {% for tick in range(0, 6) %}
+                                    {% set tick_x = plot_left + (plot_right - plot_left) * tick / 5 %}
+                                    <line class="procurement-progress-grid" x1="{{ tick_x }}" y1="35" x2="{{ tick_x }}" y2="{{ 75 + duration_stages|length * 105 }}" />
+                                    <text class="procurement-progress-axis-label" x="{{ tick_x }}" y="25" text-anchor="middle">{{ (axis_max * tick / 5)|round|int }} วัน</text>
                                 {% endfor %}
-                                {% for stage in progress_stages %}
-                                    {% set bar_height = stage.percentage * 1.9 %}
-                                    {% set bar_y = 280 - bar_height %}
-                                    <rect class="procurement-progress-bar {% if loop.first %}procurement-progress-bar-start{% elif loop.last %}procurement-progress-bar-complete{% endif %}" x="{{ stage_xs[loop.index0] - 12 }}" y="{{ bar_y }}" width="24" height="{{ bar_height if bar_height > 0 else 2 }}" rx="4" />
-                                    <circle class="procurement-progress-point" cx="{{ stage_xs[loop.index0] }}" cy="{{ bar_y }}" r="5" />
-                                    <text class="procurement-progress-value" x="{{ stage_xs[loop.index0] }}" y="{{ bar_y - 13 }}" text-anchor="middle">{{ stage.count }} แผน</text>
-                                    <text class="procurement-progress-label" x="{{ stage_xs[loop.index0] }}" y="315" text-anchor="middle">{{ stage.label }}</text>
-                                    <text class="procurement-progress-axis-label" x="{{ stage_xs[loop.index0] }}" y="337" text-anchor="middle">{{ "{:.1f}".format(stage.percentage) }}%</text>
+                                    {% for stage in stage_duration_boxplots %}
+                                    {% set stage_y = 65 + loop.index0 * 105 %}
+                                    <text class="procurement-progress-label" x="15" y="{{ stage_y + 5 }}">{{ stage.label }}</text>
+                                    {% if stage.distributions %}
+                                        {% for distribution in stage.distributions %}
+                                            {% set y = stage_y %}
+                                            {% set min_x = plot_left + distribution.minimum / axis_max * (plot_right - plot_left) %}
+                                            {% set q1_x = plot_left + distribution.q1 / axis_max * (plot_right - plot_left) %}
+                                            {% set median_x = plot_left + distribution.median / axis_max * (plot_right - plot_left) %}
+                                            {% set q3_x = plot_left + distribution.q3 / axis_max * (plot_right - plot_left) %}
+                                            {% set max_x = plot_left + distribution.maximum / axis_max * (plot_right - plot_left) %}
+                                            <g fill="none" stroke-width="2" stroke="#3273dc">
+                                                <line x1="{{ min_x }}" y1="{{ y }}" x2="{{ max_x }}" y2="{{ y }}" />
+                                                <line x1="{{ min_x }}" y1="{{ y - 6 }}" x2="{{ min_x }}" y2="{{ y + 6 }}" />
+                                                <line x1="{{ max_x }}" y1="{{ y - 6 }}" x2="{{ max_x }}" y2="{{ y + 6 }}" />
+                                                <rect x="{{ q1_x }}" y="{{ y - 7 }}" width="{{ q3_x - q1_x if q3_x > q1_x else 1 }}" height="14" fill-opacity=".22" />
+                                                <line x1="{{ median_x }}" y1="{{ y - 7 }}" x2="{{ median_x }}" y2="{{ y + 7 }}" stroke-width="3" />
+                                            </g>
+                                            <title>n={{ distribution.count }}, min={{ distribution.minimum }}, Q1={{ "%.1f"|format(distribution.q1) }}, median={{ "%.1f"|format(distribution.median) }}, Q3={{ "%.1f"|format(distribution.q3) }}, max={{ distribution.maximum }}; days: {{ distribution.values }}</title>
+                                        {% endfor %}
+                                    {% else %}
+                                        <text class="procurement-progress-axis-label" x="{{ plot_left }}" y="{{ stage_y + 4 }}">ไม่มีข้อมูลวันที่ครบ</text>
+                                    {% endif %}
                                 {% endfor %}
                             </svg>
                         </div>
@@ -229,11 +268,12 @@
 
 {% block scripts %}
     {{ super() }}
-    {% if total_amount > 0 %}
+    {% if total_amount > 0 or duration_stages or plan_count_stages %}
         <script src="https://www.gstatic.com/charts/loader.js"></script>
         <script>
             google.charts.load('current', { packages: ['corechart'], language: 'th' });
             google.charts.setOnLoadCallback(function () {
+                {% if total_amount > 0 %}
                 const data = google.visualization.arrayToDataTable([
                     ['แหล่งงบประมาณ', 'วงเงิน (บาท)'],
                     {% for item in funding_summary %}
@@ -258,6 +298,40 @@
                     clearTimeout(resizeTimer);
                     resizeTimer = setTimeout(drawChart, 150);
                 });
+                {% endif %}
+
+                const planCountData = new google.visualization.DataTable();
+                planCountData.addColumn('string', 'ขั้นตอน');
+                {% for category in plan_count_series %}
+                    planCountData.addColumn('number', {{ category.label | tojson }});
+                    planCountData.addColumn({ type: 'string', role: 'annotation' });
+                {% endfor %}
+                planCountData.addRows([
+                    {% for row in plan_count_chart_rows %}
+                        [{{ row.label | tojson }}, {% for count in row.counts %}{{ count | tojson }}, {% if plan_count_series[loop.index0].counts[0] %}{{ ("{:.1f}%".format(count * 100 / plan_count_series[loop.index0].counts[0])) | tojson }}{% else %}{{ "0.0%" | tojson }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}]{% if not loop.last %},{% endif %}
+                    {% endfor %}
+                ]);
+                const planCountChart = new google.visualization.ColumnChart(document.getElementById('plan-count-chart'));
+                function drawPlanCountChart() {
+                    planCountChart.draw(planCountData, {
+                        chartArea: { left: 60, top: 20, width: '88%', height: '68%' },
+                        legend: { position: 'bottom', textStyle: { fontSize: 11 } },
+                        isStacked: false,
+                        annotations: { alwaysOutside: true, textStyle: { color: '#122754', fontSize: 10, bold: true } },
+                        colors: ['#122754', '#3273dc', '#23a88c', '#f2b134', '#9656a6', '#e76f51'],
+                        vAxis: { title: 'แผน', minValue: 0, viewWindow: { min: 0 }, format: '0' },
+                        hAxis: { textStyle: { fontSize: 12 } },
+                        tooltip: { isHtml: false },
+                        fontName: 'sans-serif'
+                    });
+                }
+                drawPlanCountChart();
+                let planCountResizeTimer;
+                window.addEventListener('resize', function () {
+                    clearTimeout(planCountResizeTimer);
+                    planCountResizeTimer = setTimeout(drawPlanCountChart, 150);
+                });
+
             });
         </script>
     {% endif %}

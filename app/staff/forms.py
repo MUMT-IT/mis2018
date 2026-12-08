@@ -1,13 +1,13 @@
 # -*- coding:utf-8 -*-
 
 from flask_wtf import FlaskForm
-from wtforms import widgets, FieldList, FormField, FileField
+from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, SelectField, SubmitField
 from wtforms_alchemy import (model_form_factory, QuerySelectField, QuerySelectMultipleField)
 from .models import (StaffSeminar, StaffSeminarMission, StaffSeminarAttend, StaffSeminarObjective, StaffLeaveApprover
 , StaffAccount, StaffGroupPosition, StaffGroupDetail, StaffGroupAssociation, StaffHeadPosition)
 from ..models import Org
 from app.main import db
-from wtforms.validators import DataRequired
+from wtforms.validators import DataRequired, Length, NumberRange
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -23,14 +23,24 @@ class StaffSeminarForm(ModelForm):
         model = StaffSeminar
 
 
-def create_seminar_attend_form(current_user):
+def create_seminar_attend_form(current_user, selected_approver_account_id=None):
     def get_seminar_approvers():
         active_approvers = StaffLeaveApprover.query.filter_by(
             staff_account_id=current_user.id,
             is_active=True
         ).all()
         if len(active_approvers) == 2:
-            return [approver for approver in active_approvers if approver.is_middle_level]
+            approvers = [approver for approver in active_approvers if approver.is_middle_level]
+            if selected_approver_account_id and not any(
+                    approver.approver_account_id == selected_approver_account_id
+                    for approver in approvers):
+                selected_approver = next((
+                    approver for approver in active_approvers
+                    if approver.approver_account_id == selected_approver_account_id
+                ), None)
+                if selected_approver:
+                    approvers.append(selected_approver)
+            return approvers
         return active_approvers
 
     class StaffSeminarAttendForm(ModelForm):
@@ -80,9 +90,11 @@ class StaffPositionForm(ModelForm):
         model = StaffGroupAssociation
 
     staff = QuerySelectField('ชื่อ', query_factory=lambda: StaffAccount.get_active_accounts(), get_label='fullname',
-                             allow_blank=True, blank_text='กรุณาเลือกชื่อ')
+                             allow_blank=True, blank_text='กรุณาเลือกชื่อ',
+                             validators=[DataRequired(message='กรุณาเลือกชื่อกรรมการ')])
     position = QuerySelectFieldAppendable('ตำแหน่ง', query_factory=lambda: StaffGroupPosition.query.all(),
-                                allow_blank=True, blank_text='กรุณาเลือกตำแหน่ง', get_label='position')
+                                allow_blank=True, blank_text='กรุณาเลือกตำแหน่ง', get_label='position',
+                                validators=[DataRequired(message='กรุณาเลือกตำแหน่งกรรมการ')])
 
 
 class StaffGroupDetailForm(ModelForm):
@@ -103,3 +115,23 @@ class HeadPositionForm(ModelForm):
                              allow_blank=True,
                              blank_text='ไม่ระบุหน่วยงาน',
                              query_factory=lambda: Org.query.all())
+
+
+class StaffLuckyDrawRoundForm(FlaskForm):
+    name = StringField('ชื่อรอบ', validators=[DataRequired(), Length(max=255)])
+    submit = SubmitField('สร้างรอบ')
+
+
+class StaffLuckyDrawPrizeForm(FlaskForm):
+    name = StringField('ชื่อรางวัล', validators=[DataRequired(), Length(max=255)])
+    quantity = IntegerField('จำนวนรางวัล', validators=[DataRequired(), NumberRange(min=1)])
+    submit = SubmitField('เพิ่มรางวัล')
+
+
+class StaffLuckyDrawStatusForm(FlaskForm):
+    status = SelectField(
+        'สถานะรอบ',
+        choices=[('draft', 'ฉบับร่าง'), ('open', 'เปิดให้จับรางวัล'), ('closed', 'ปิดรอบ')],
+        validators=[DataRequired()],
+    )
+    submit = SubmitField('บันทึกสถานะ')

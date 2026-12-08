@@ -30,7 +30,6 @@
                             <th>Name</th>
                             <th>Active</th>
                             <th></th>
-                            <th></th>
                         </thead>
                         <tbody>
                         {% for record in io_code %}
@@ -41,7 +40,7 @@
                                 <td>{{ record.org.name }}</td>
                                 <td>{{ record.name }}</td>
                                 <td>{{ record.is_active }}</td>
-                                <td>
+                                {#<td>
                                     <a href="{{ url_for('receipt_printing.io_code_change_active_status', iocode_id=record.id) }}"
                                        class="button is-small is-warning is-outlined">
                                         {% if record.is_active == True %}
@@ -56,7 +55,7 @@
                                         <span class="fas has-text-success">เปลี่ยนเป็นสถานะใช้งาน</span>
                                         {% endif %}
                                     </a>
-                                </td>
+                                </td>#}
                                 <td>
                                     <a href="{{ url_for('receipt_printing.new_IOCode', io_code=record.id ) }}">
                                       <span class="icon">

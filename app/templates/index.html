@@ -59,6 +59,15 @@
             width: 80%;
         }
 
+        .home-checkin-banner-image {
+            border-radius: 18px;
+            box-shadow: var(--theme-shadow);
+            display: block;
+            height: auto;
+            margin: 0 auto 1.25rem;
+            width: 60%;
+        }
+
         .docs-query-home-card {
             margin: 1.5rem 0;
             padding: 1.2rem;
@@ -526,10 +535,10 @@
             flex-shrink: 0;
             font-size: 0.78rem;
             font-weight: 800;
-            height: 3.8rem;
+            height: 4.5rem;
             justify-content: center;
             overflow: hidden;
-            width: 3.8rem;
+            width: 4.5rem;
         }
 
         .home-checkin-avatar img {
@@ -547,8 +556,8 @@
 
         .attendance-badge {
             display: block;
-            height: 2rem;
-            width: 2rem;
+            height: 3rem;
+            width: 3rem;
         }
 
         .attendance-badge.is-unearned {
@@ -1280,6 +1289,17 @@
             transform: translateY(-1px);
         }
 
+        .home-link-item.is-checkin-records {
+            border-color: rgba(46, 139, 87, .38);
+            box-shadow: 0 0 14px rgba(46, 139, 87, .3);
+        }
+
+        .home-link-item.is-checkin-records:hover,
+        .home-link-item.is-checkin-records:focus-visible {
+            border-color: rgba(46, 139, 87, .62);
+            box-shadow: 0 0 20px rgba(46, 139, 87, .48);
+        }
+
         .home-link-item.is-disabled,
         .home-link-item.is-disabled:hover {
             box-shadow: none;
@@ -1451,6 +1471,10 @@
         <div class="container">
             {% include "messages.html" %}
 
+            <img class="home-checkin-banner-image"
+                 src="{{ 'ui-assets/Gemini_Generated_Image_q4s3e7q4s3e7q4s3.jpg'|s3_asset }}"
+                 alt="">
+
             {% if current_user.is_authenticated %}
             <section class="home-hero">
                 <div class="columns is-variable is-6 m-0">
@@ -1602,10 +1626,10 @@
                                     </span>
                                     <span class="icon"><i class="fa-solid fa-arrow-right"></i></span>
                                 </a>
-                                <a class="home-link-item" href="{{ url_for('staff.geo_checkin') }}">
+                                <a class="home-link-item is-checkin-records" href="{{ url_for('staff.show_time_report') }}">
                                     <span class="home-link-copy">
-                                        <span class="icon"><i class="fas fa-map-marker-alt"></i></span>
-                                        <span>ลงชื่อเข้าปฏิบัติงานออนไลน์</span>
+                                        <span class="icon"><i class="fa-solid fa-calendar-check"></i></span>
+                                        <span>ข้อมูลการเข้า-ออกงาน</span>
                                     </span>
                                     <span class="icon"><i class="fa-solid fa-arrow-right"></i></span>
                                 </a>

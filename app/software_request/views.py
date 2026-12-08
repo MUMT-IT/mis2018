@@ -11,7 +11,7 @@ from dateutil import parser
 from app.main import mail
 from flask_mail import Message
 from sqlalchemy import or_, func, case, and_
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 from flask import render_template, redirect, flash, url_for, jsonify, request, make_response, current_app
 from flask_login import login_required, current_user
 from app.auth.views import line_bot_api
@@ -21,7 +21,7 @@ from app.software_request import software_request
 from app.software_request.forms import create_request_form, create_timeline_form, SoftwareRequestIssueForm, \
     create_test_result_form, create_bdd_feature_form
 from app.software_request.models import *
-from app.staff.models import Role
+from app.staff.models import Role, StaffPersonalInfo
 from app.google_credential_utils import load_google_credentials_json
 from werkzeug.utils import secure_filename
 from pydrive.auth import ServiceAccountCredentials, GoogleAuth
@@ -846,7 +846,8 @@ def _build_admin_request_listing_query(base_query):
         # Eager-load requester/org data because the table always renders these fields.
         joinedload(SoftwareRequestDetail.created_by)
             .joinedload(StaffAccount.personal_info)
-            .joinedload('org')
+            .joinedload('org'),
+        selectinload(SoftwareRequestDetail.staffs)
     ).outerjoin(
         active_timeline_counts,
         active_timeline_counts.c.request_id == SoftwareRequestDetail.id
@@ -1083,7 +1084,17 @@ def admin_index():
                 _priority_text_expression().ilike(search_term),
                 _urgency_text_expression().ilike(search_term),
                 SoftwareRequestDetail.description.ilike(search_term),
-                SoftwareRequestDetail.status.ilike(search_term)
+                SoftwareRequestDetail.status.ilike(search_term),
+                SoftwareRequestDetail.staffs.any(
+                    StaffAccount.personal_info.has(or_(
+                        func.concat_ws(
+                            ' ',
+                            StaffPersonalInfo.th_title,
+                            StaffPersonalInfo.th_firstname,
+                            StaffPersonalInfo.th_lastname,
+                        ).ilike(search_term)
+                    ),
+                ))
             ))
 
         start = request.args.get('start', type=int)
@@ -1097,9 +1108,9 @@ def admin_index():
             2: SoftwareRequestDetail.priority,
             3: SoftwareRequestDetail.urgency,
             4: SoftwareRequestDetail.description,
-            7: SoftwareRequestDetail.created_date,
+            8: SoftwareRequestDetail.created_date,
         }
-        sort_column_index = request.args.get('order[0][column]', default=5, type=int)
+        sort_column_index = request.args.get('order[0][column]', default=8, type=int)
         sort_direction = request.args.get('order[0][dir]', default='desc')
         sort_column = sort_columns.get(sort_column_index, SoftwareRequestDetail.created_date)
         if sort_direction == 'asc':
@@ -1517,17 +1528,20 @@ def update_request(detail_id):
         file_url = None
     appointment_date = form.appointment_date.data.astimezone(localtz) if form.appointment_date.data else None
     if form.validate_on_submit():
-        form.populate_obj(detail)
-        if not form.created_by.data or not detail.created_by:
+        created_by_id = request.form.get('created_by', type=int)
+        created_by = StaffAccount.query.get(created_by_id) if created_by_id else None
+        if detail.status not in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ'] and not created_by:
             flash('กรุณาเลือกผู้ส่งคำขอ', 'danger')
             return render_template('software_request/update_request.html', form=form, tab=tab, detail=detail,
                                    file_url=file_url, appointment_date=appointment_date)
+        form.populate_obj(detail)
         if 'staffs' not in request.form:
             detail.staffs = old_staffs
         detail.updated_date = arrow.now('Asia/Bangkok').datetime
         detail.approver_id = current_user.id
         detail.appointment_date = arrow.get(form.appointment_date.data, 'Asia/Bangkok').datetime if form.appointment_date.data else None
         detail.status = form.status.data if form.status.data else status
+        detail.created_by = created_by if created_by else None
         if form.status.data in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ']:
             if detail.timelines:
                 for timeline in detail.timelines:
@@ -1547,7 +1561,6 @@ def update_request(detail_id):
         scheme = 'http' if current_app.debug else 'https'
         link = url_for("software_request.view_request", detail_id=detail_id, _external=True, _scheme=scheme)
 
-        # Consolidate notifications so submit does not block on multiple synchronous mail sends.
         message_sections = []
         if old_created_by != detail.created_by:
             message_sections.append(
@@ -1577,9 +1590,12 @@ def update_request(detail_id):
             message += f'''ขอบคุณค่ะ\n'''
             message += f'''ระบบขอรับบริการพัฒนา Software\n'''
             message += f'''คณะเทคนิคการแพทย์'''
-            send_mail([detail.created_by.email + '@mahidol.ac.th'], title, message)
 
-        # PRG avoids re-running the heavy page setup on POST and prevents duplicate submits on refresh.
+            if not current_app.debug:
+                send_mail([detail.created_by.email + '@mahidol.ac.th'], title, message)
+            else:
+                print('message', message, 'email', detail.created_by.email)
+
         if form.status.data:
             flash('อัพเดตสถานะสำเร็จ', 'success')
         else:

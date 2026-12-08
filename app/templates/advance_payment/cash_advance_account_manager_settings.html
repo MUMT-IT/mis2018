@@ -154,7 +154,7 @@
     const list = document.getElementById('staffPickerList');
     const empty = document.getElementById('staffPickerEmpty');
     const matchingStaff = staffOptions.filter((staff) => {
-      if (String(staff.org_id) !== String(activeAccount.org_id)) return false;
+      if (!activeAccount.org_ids.map(String).includes(String(staff.org_id))) return false;
       const haystack = `${staff.name} ${staff.position} ${staff.email}`.toLocaleLowerCase('th');
       return !query || haystack.includes(query);
     });

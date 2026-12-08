@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}จัดการรอบ {{ draw_round.name }} · Lucky Draw{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        {% include "messages.html" %}
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Lucky Draw · Admin</p>
+                    <h1 class="title is-3">{{ draw_round.name }}</h1>
+                </div>
+                <a class="button is-light" href="{{ url_for('staff.lucky_draw_admin') }}">กลับรายการรอบ</a>
+            </div>
+
+            <div class="box">
+                <div class="columns is-vcentered">
+                    <div class="column">
+                        <p class="heading">สถานะรอบ</p>
+                        <span class="tag is-medium {% if draw_round.status == 'open' %}is-success{% elif draw_round.status == 'closed' %}is-dark{% else %}is-warning{% endif %} is-light">{{ {'draft': 'ฉบับร่าง', 'open': 'เปิดให้จับรางวัล', 'closed': 'ปิดรอบ'}[draw_round.status] }}</span>
+                    </div>
+                    <div class="column is-two-thirds">
+                        <form method="post" class="field has-addons is-justify-content-flex-end">
+                            {{ status_form.hidden_tag() }}
+                            <input type="hidden" name="action" value="set_status">
+                            <div class="control"><div class="select">{{ status_form.status() }}</div></div>
+                            <div class="control">{{ status_form.submit(class="button is-link") }}</div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">เพิ่มรางวัล</h2>
+                <form method="post">
+                    {{ prize_form.hidden_tag() }}
+                    <input type="hidden" name="action" value="add_prize">
+                    <div class="columns is-vcentered">
+                        <div class="column is-two-thirds">
+                            <div class="field">
+                                {{ prize_form.name.label(class="label") }}
+                                <div class="control">{{ prize_form.name(class="input", maxlength="255", placeholder="เช่น บัตรของขวัญ") }}</div>
+                                {% for error in prize_form.name.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="column">
+                            <div class="field">
+                                {{ prize_form.quantity.label(class="label") }}
+                                <div class="control">{{ prize_form.quantity(class="input", min="1", type="number") }}</div>
+                                {% for error in prize_form.quantity.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="column is-narrow"><div class="field">{{ prize_form.submit(class="button is-primary") }}</div></div>
+                    </div>
+                </form>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">รายการรางวัลในรอบนี้</h2>
+                <div class="table-container">
+                    <table class="table is-fullwidth is-hoverable">
+                        <thead><tr><th>รางวัล</th><th class="has-text-right">จำนวน</th></tr></thead>
+                        <tbody>
+                            {% for prize in draw_round.prizes %}
+                                <tr><td>{{ prize.name }}</td><td class="has-text-right">{{ prize.quantity }}</td></tr>
+                            {% else %}
+                                <tr><td colspan="2" class="has-text-centered has-text-grey">ยังไม่มีรางวัลในรอบนี้</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+{% endblock %}

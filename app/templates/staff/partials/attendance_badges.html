@@ -4,8 +4,11 @@
 ] %}
     {% set earned = badge in attendance_badges %}
     {% set label = name if earned else name ~ ' (ยังไม่ได้รับ)' %}
-    <img class="attendance-badge{% if not earned %} is-unearned{% endif %}"
-         width="32" height="32"
-         src="{{ url_for('static', filename='img/attendance/' ~ badge ~ '.svg') }}"
-         alt="{{ label }}" title="{{ label }}">
+    <a href="{{ url_for('staff.attendance_medals', medal=badge) }}"
+       aria-label="เปิดข้อมูลเหรียญ {{ label }}" title="เปิดข้อมูลเหรียญ {{ label }}">
+        <img class="attendance-badge{% if not earned %} is-unearned{% endif %}"
+             width="32" height="32"
+             src="{{ url_for('static', filename='img/attendance/' ~ badge ~ '.svg') }}"
+             alt="{{ label }}">
+    </a>
 {% endfor %}

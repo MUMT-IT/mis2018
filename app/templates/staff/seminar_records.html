@@ -61,12 +61,18 @@
                             {% endif %}
                         </td>
                         <td>
+                            {% if not record["cancelled_at"] %}
                             <a href="{{ url_for('staff.seminar_attend_info_for_hr', seminar_id=record['id']) }}">
                             {{ record["name"] }}
                                 <span class="icon">
                                     <i class="fas fa-user-plus"></i>
                                 </span>
                             </a>
+                            {% else %}
+                                <a href="{{ url_for('staff.seminar_attend_info_for_hr', seminar_id=record['id']) }}"style="color: inherit; text-decoration: none;">
+                                    <span>{{ record["name"] }}</span>
+                                </a>
+                            {% endif %}
                         </td>
                         <td>
                             {{ record["start"]|localdatetime }}

@@ -23,6 +23,7 @@ from flask import (abort, jsonify, render_template, render_template_string, requ
                    redirect, url_for, flash, session, send_from_directory,
                    make_response, current_app, send_file)
 from datetime import date, timedelta, datetime, time
+from dateutil.relativedelta import relativedelta
 from collections import defaultdict, namedtuple
 import pytz
 from sqlalchemy import and_, desc, cast, Date, or_, extract, func
@@ -40,7 +41,15 @@ from flask_mail import Message
 from flask_admin import BaseView, expose
 from itsdangerous.url_safe import URLSafeTimedSerializer as TimedJSONWebSignatureSerializer
 import qrcode
-from app.staff.forms import StaffSeminarForm, create_seminar_attend_form, StaffGroupDetailForm, HeadPositionForm
+from app.staff.forms import (
+    StaffSeminarForm,
+    create_seminar_attend_form,
+    StaffGroupDetailForm,
+    HeadPositionForm,
+    StaffLuckyDrawRoundForm,
+    StaffLuckyDrawPrizeForm,
+    StaffLuckyDrawStatusForm,
+)
 from app.roles import (admin_permission, hr_permission, secretary_permission, manager_permission,
                        event_staff_permission, head_permission)
 from app.staff.models import *
@@ -362,37 +371,86 @@ def _approved_half_day_leave_period(staff_account, target_date):
     return None
 
 
-def get_home_attendance_badges(staff_account, today):
-    snapshots = staff_account.daily_attendance.filter(
-        StaffDailyAttendance.attendance_date < today,
-        StaffDailyAttendance.status.in_(('present', 'absent')),
-    ).order_by(StaffDailyAttendance.attendance_date.desc()).limit(20).all()
-    if len(snapshots) < 20:
-        return []
-
+def _get_attendance_medal_progress(
+    staff_account, today, working_dates=None, snapshots=None, first_attendance_date=None
+):
+    end_date = today
+    start_date = today - relativedelta(months=3)
+    if working_dates is None:
+        working_dates = _working_dates_between(start_date, end_date)
+    if snapshots is None:
+        snapshots = StaffDailyAttendance.query.filter(
+            StaffDailyAttendance.staff_id == staff_account.id,
+            StaffDailyAttendance.attendance_date.between(start_date, end_date),
+        ).all()
+    if first_attendance_date is None:
+        first_attendance_date = db.session.query(
+            func.min(StaffDailyAttendance.attendance_date)
+        ).filter(StaffDailyAttendance.staff_id == staff_account.id).scalar()
+    snapshots = {snapshot.attendance_date: snapshot for snapshot in snapshots}
     complete_days = 0
-    punctual_days = 0
-    for snapshot in snapshots:
+    clockwork_days = 0
+    for work_date in working_dates:
+        snapshot = snapshots.get(work_date)
+        if not snapshot:
+            continue
         checkin = _to_bangkok(snapshot.first_checkin_at)
         checkout = _to_bangkok(snapshot.last_checkout_at)
-        if snapshot.status != 'present' or not checkin or not checkout or checkout <= checkin:
-            continue
-        if checkin.date() != snapshot.attendance_date:
+        complete = bool(
+            snapshot.status == 'present'
+            and checkin and checkout and checkout > checkin
+            and checkin.date() == snapshot.attendance_date
+        )
+        if not complete:
             continue
         complete_days += 1
-        half_day = _approved_half_day_leave_period(staff_account, snapshot.attendance_date)
-        latest_arrival = datetime.strptime('13:00' if half_day == 'morning' else '09:00', '%H:%M').time()
-        earliest_departure = datetime.strptime('12:00' if half_day == 'afternoon' else '16:30', '%H:%M').time()
-        departure_cutoff = tz.localize(datetime.combine(snapshot.attendance_date, earliest_departure))
-        if checkin.time() <= latest_arrival and checkout >= departure_cutoff:
-            punctual_days += 1
+        worked_hours = _calculate_work_hours(checkin, checkout)
+        if worked_hours is not None and worked_hours >= 8:
+            clockwork_days += 1
 
+    workday_count = len(working_dates)
+    double_tap_target = int(workday_count * 0.8) + 1
+    clockwork_target = int(workday_count * 0.8) + 1
+    has_more_than_three_months_data = bool(
+        first_attendance_date and first_attendance_date < start_date
+    )
+    return {
+        'double-tap': {
+            'earned': has_more_than_three_months_data and workday_count > 0 and complete_days >= double_tap_target,
+            'qualifying_days': complete_days,
+            'target_days': double_tap_target,
+            'days_needed': max(0, double_tap_target - complete_days),
+        },
+        'clockwork': {
+            'earned': has_more_than_three_months_data and workday_count > 0 and clockwork_days >= clockwork_target,
+            'qualifying_days': clockwork_days,
+            'target_days': clockwork_target,
+            'days_needed': max(0, clockwork_target - clockwork_days),
+        },
+        'workday_count': workday_count,
+        'period_start': start_date,
+        'period_end': end_date,
+        'has_more_than_three_months_data': has_more_than_three_months_data,
+        'first_attendance_date': first_attendance_date,
+    }
+
+
+def get_home_attendance_badges(staff_account, today):
+    progress = _get_attendance_medal_progress(staff_account, today)
     badges = []
-    if complete_days >= 19:
+    if progress['double-tap']['earned']:
         badges.append('double-tap')
-    if punctual_days == 20:
+    if progress['clockwork']['earned']:
         badges.append('clockwork')
     return badges
+
+
+@staff.route('/attendance/medals')
+@login_required
+def attendance_medals():
+    today = datetime.now(tz).date()
+    progress = _get_attendance_medal_progress(current_user, today)
+    return render_template('staff/attendance_medals.html', medal_progress=progress)
 
 
 def _build_login_quota_summary(staff_personal_info):
@@ -700,6 +758,7 @@ def _login_location_frequencies(records, staff_ids, start_date, end_date):
 def _build_login_summary_dashboard(start_date, end_date, dept_id):
     office_start_time = datetime.strptime('09:00', '%H:%M').time()
     office_end_time = datetime.strptime('16:30', '%H:%M').time()
+    today = datetime.now(tz).date()
     selected_org = Org.query.get(dept_id)
     org_ids = get_org_and_children_ids(selected_org) if selected_org else [dept_id]
 
@@ -857,7 +916,10 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             'leave': leave_dates,
             'wfh': wfh_dates,
             'seminar': seminar_dates,
-            'missing': set(working_days) - accounted_dates,
+            'missing': {
+                day for day in set(working_days) - accounted_dates
+                if day <= today
+            },
         }
 
     total_complete_days = 0
@@ -1011,6 +1073,19 @@ def _daily_attendance_alerts(snapshot, half_day_period):
     worked_hours = _calculate_work_hours(checkin, checkout)
     required_hours = 3.5 if half_day_period else 8.0
     is_short_hours = worked_hours is not None and worked_hours < required_hours
+    if checkin and not checkout:
+        attendance_date = snapshot.attendance_date
+        if datetime.now(tz).date() > attendance_date + timedelta(days=3):
+            request_deadline = tz.localize(datetime.combine(
+                attendance_date + timedelta(days=4), datetime.min.time(),
+            )).astimezone(pytz.utc)
+            timely_checkout_request = StaffRequestWorkLogin.query.filter(
+                StaffRequestWorkLogin.staff_account_id == snapshot.staff_id,
+                StaffRequestWorkLogin.date_id == StaffRequestWorkLogin.generate_date_id(attendance_date),
+                StaffRequestWorkLogin.is_checkin.is_(False),
+                StaffRequestWorkLogin.requested_at < request_deadline,
+            ).first()
+            is_short_hours = timely_checkout_request is None
     return is_late, is_short_hours
 
 
@@ -1197,6 +1272,75 @@ def index():
                            has_login_summary_access=_has_login_summary_access(current_user.id),
                            has_work_approval_access=_has_work_approval_access(current_user.id),
                            )
+
+
+@staff.route('/lucky-draw')
+@login_required
+def lucky_draw():
+    return render_template(
+        'staff/lucky_draw.html',
+        can_manage_lucky_draw=admin_permission.can(),
+    )
+
+
+@staff.route('/lucky-draw/admin', methods=['GET', 'POST'])
+@login_required
+@admin_permission.require()
+def lucky_draw_admin():
+    form = StaffLuckyDrawRoundForm()
+    if request.method == 'POST' and request.form.get('action') == 'create_round':
+        if form.validate_on_submit():
+            draw_round = StaffLuckyDrawRound(
+                name=form.name.data.strip(),
+                created_by_id=current_user.id,
+            )
+            db.session.add(draw_round)
+            db.session.commit()
+            flash('สร้างรอบ Lucky Draw เรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        flash('กรุณาตรวจสอบชื่อรอบอีกครั้ง', 'danger')
+
+    rounds = StaffLuckyDrawRound.query.order_by(StaffLuckyDrawRound.created_at.desc()).all()
+    return render_template('staff/lucky_draw_admin.html', form=form, rounds=rounds)
+
+
+@staff.route('/lucky-draw/admin/<int:round_id>', methods=['GET', 'POST'])
+@login_required
+@admin_permission.require()
+def lucky_draw_admin_round(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    prize_form = StaffLuckyDrawPrizeForm()
+    status_form = StaffLuckyDrawStatusForm(status=draw_round.status)
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'add_prize' and prize_form.validate_on_submit():
+            prize = StaffLuckyDrawPrize(
+                round_id=draw_round.id,
+                name=prize_form.name.data.strip(),
+                quantity=prize_form.quantity.data,
+            )
+            db.session.add(prize)
+            db.session.commit()
+            flash('เพิ่มรางวัลเรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        if action == 'set_status' and status_form.validate_on_submit():
+            if status_form.status.data == 'open' and not draw_round.prizes:
+                flash('เพิ่มรางวัลอย่างน้อยหนึ่งรายการก่อนเปิดรอบ', 'danger')
+            else:
+                draw_round.status = status_form.status.data
+                db.session.commit()
+                flash('อัปเดตสถานะรอบเรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        elif action not in ('add_prize', 'set_status'):
+            abort(400)
+
+    return render_template(
+        'staff/lucky_draw_admin_round.html',
+        draw_round=draw_round,
+        prize_form=prize_form,
+        status_form=status_form,
+    )
 
 
 def _staff_related_procurement_plan_filter(staff_id):
@@ -2544,7 +2688,7 @@ def record_each_request_leave_request(request_id):
     lower_approver_obj = StaffLeaveApprover.query.filter_by(staff_account_id=req.staff_account_id,
                                                             is_active=True, is_lower_level=True).first()
     if lower_approver_obj:
-        lower_approver = lower_approver_obj.account.personal_info.fullname
+        lower_approver = lower_approver_obj.account.personal_info.fullname_with_full_position
         lower_head_position = StaffHeadPosition.query.filter_by(
                                                         staff_account_id=lower_approver_obj.approver_account_id).first()
         lower_approver_position = lower_head_position.position if lower_head_position else ''
@@ -2552,7 +2696,7 @@ def record_each_request_leave_request(request_id):
     middle_approver_obj = StaffLeaveApprover.query.filter_by(staff_account_id=req.staff_account_id,
                                                              is_active=True, is_middle_level=True).first()
     if middle_approver_obj:
-        middle_approver = middle_approver_obj.account.personal_info.fullname
+        middle_approver = middle_approver_obj.account.personal_info.fullname_with_full_position
         middle_head_position = StaffHeadPosition.query.filter_by(
                                                     staff_account_id=middle_approver_obj.approver_account_id).first()
         middle_approver_position = middle_head_position.position if middle_head_position else ''
@@ -3793,23 +3937,30 @@ def hr_daily_attendance_report():
     end_date = parse_date(request.args.get('end'), today)
     if start_date > end_date:
         start_date, end_date = end_date, start_date
+    email_preview_requested = request.args.get('email_preview') == '1'
+    if email_preview_requested:
+        staff_type = 'non_academic'
+        end_date = today.replace(day=1) - timedelta(days=1)
+        start_date = end_date.replace(day=1)
 
-    active_org_ids = [
-        org_id for (org_id,) in (
-            db.session.query(StaffPersonalInfo.org_id)
-            .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
-            .filter(*_active_staff_filters())
-            .filter(StaffPersonalInfo.org_id.isnot(None))
-            .distinct()
-            .all()
-        )
-    ]
-    organizations = (
-        Org.query
-        .filter(Org.id.in_(active_org_ids))
-        .order_by(Org.name.asc())
+    active_org_ids = {
+        org_id for (org_id,) in db.session.query(StaffPersonalInfo.org_id)
+        .join(StaffAccount, StaffPersonalInfo.id == StaffAccount.personal_id)
+        .filter(*_active_staff_filters())
+        .filter(StaffPersonalInfo.org_id.isnot(None))
+        .distinct()
         .all()
-        if active_org_ids else []
+        if org_id is not None
+    }
+    all_orgs = Org.query.all()
+    parent_by_id = {org.id: org.parent_id for org in all_orgs}
+    selectable_org_ids = organization_ids_with_ancestors(active_org_ids, parent_by_id)
+    organizations = (
+        sorted(
+            (org for org in all_orgs if org.id in selectable_org_ids),
+            key=lambda org: (org.name or '').casefold(),
+        )
+        if selectable_org_ids else []
     )
 
     selected_org = next((org for org in organizations if org.id == selected_org_id), None)
@@ -3837,7 +3988,19 @@ def hr_daily_attendance_report():
         )
     staff_filters = list(_active_staff_filters())
     if selected_org is not None:
-        staff_filters.append(StaffPersonalInfo.org_id == selected_org_id)
+        children_by_parent = defaultdict(list)
+        for org in all_orgs:
+            if org.parent_id is not None:
+                children_by_parent[org.parent_id].append(org.id)
+        organization_scope_ids = {selected_org_id}
+        pending_org_ids = [selected_org_id]
+        while pending_org_ids:
+            parent_org_id = pending_org_ids.pop()
+            for child_org_id in children_by_parent.get(parent_org_id, []):
+                if child_org_id not in organization_scope_ids:
+                    organization_scope_ids.add(child_org_id)
+                    pending_org_ids.append(child_org_id)
+        staff_filters.append(StaffPersonalInfo.org_id.in_(organization_scope_ids))
     if staff_type_filter is not None:
         staff_filters.append(staff_type_filter)
     snapshot_filters = [
@@ -3898,6 +4061,32 @@ def hr_daily_attendance_report():
         .all()
     )
     staff_rows_by_id = {}
+    active_staff_rows = (
+        db.session.query(StaffPersonalInfo, StaffAccount)
+        .join(StaffAccount, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(*staff_filters)
+        .order_by(StaffPersonalInfo.th_firstname.asc(), StaffPersonalInfo.en_firstname.asc())
+        .all()
+    )
+    for personal_info, staff_account in active_staff_rows:
+        staff_rows_by_id[staff_account.id] = {
+            'staff_id': staff_account.id,
+            'name': personal_info.fullname,
+            'quota_limit': _current_login_quota_period(end_date, personal_info)[2],
+            'normal_checkin': 0,
+            'approved_request': 0,
+            'hr_manual': 0,
+            'other_present': 0,
+            'late_checkins': 0,
+            'short_hours_days': 0,
+            'absent': 0,
+            'leave': 0,
+            'work_from_home': 0,
+            'holiday': 0,
+            'weekend': 0,
+            'total': 0,
+            'work_days': 0,
+        }
     for snapshot, personal_info in staff_snapshot_rows:
         row = staff_rows_by_id.setdefault(snapshot.staff_id, {
             'staff_id': snapshot.staff_id,
@@ -3915,8 +4104,11 @@ def hr_daily_attendance_report():
             'holiday': 0,
             'weekend': 0,
             'total': 0,
+            'work_days': 0,
         })
         row['total'] += 1
+        if snapshot.status not in ('holiday', 'weekend'):
+            row['work_days'] += 1
         half_day_period = _approved_half_day_leave_period(
             personal_info.staff_account, snapshot.attendance_date
         )
@@ -3998,20 +4190,221 @@ def hr_daily_attendance_report():
         or 0
     )
 
-    return render_template(
-        template_name,
+    report_context = {
         **filters,
-        status_order=status_order,
-        status_labels=status_labels,
-        totals=totals,
-        source_counts=source_counts,
-        snapshot_rows=snapshot_rows,
-        staff_count=staff_count,
-        total_worked_minutes=total_worked_minutes,
-        staff_rows=staff_rows,
-        daily_rows=daily_rows,
-        location_checkins=location_checkins,
+        'status_order': status_order,
+        'status_labels': status_labels,
+        'totals': totals,
+        'source_counts': source_counts,
+        'snapshot_rows': snapshot_rows,
+        'staff_count': staff_count,
+        'total_worked_minutes': total_worked_minutes,
+        'staff_rows': staff_rows,
+        'daily_rows': daily_rows,
+        'location_checkins': location_checkins,
+    }
+    if email_preview_requested and selected_org is not None:
+        quota_dashboard = _build_login_summary_dashboard(start_date, end_date, selected_org.id)
+        quota_dashboard['employees'] = [
+            employee for employee in quota_dashboard['employees']
+            if not employee.get('academic_staff')
+        ]
+        quota_groups = {'low': 0, 'medium': 0, 'high': 0}
+        for employee in quota_dashboard['employees']:
+            usage_percent = (
+                100 * employee['quota_used'] / employee['quota_limit']
+                if employee['quota_limit'] else 0
+            )
+            employee['quota_percent'] = min(100, usage_percent)
+            if usage_percent > 80:
+                quota_groups['high'] += 1
+            elif usage_percent > 50:
+                quota_groups['medium'] += 1
+            else:
+                quota_groups['low'] += 1
+        return render_template(
+            'staff/hr_daily_attendance_email_preview.html',
+            **report_context,
+            total_work_days=len(_working_dates_between(start_date, end_date)) * len(staff_rows),
+            quota_dashboard=quota_dashboard,
+            quota_groups=quota_groups,
+            report_url=url_for(
+                'staff.hr_daily_attendance_report',
+                start=start_date.isoformat(), end=end_date.isoformat(),
+                org_id=selected_org.id, staff_type=staff_type,
+            ),
+        )
+    return render_template(template_name, **report_context)
+
+
+def _organization_descendant_ids(root_org_id, organizations=None):
+    organizations = organizations if organizations is not None else Org.query.all()
+    children_by_parent = defaultdict(list)
+    for organization in organizations:
+        if organization.parent_id is not None:
+            children_by_parent[organization.parent_id].append(organization.id)
+    result = {root_org_id}
+    pending = [root_org_id]
+    while pending:
+        parent_id = pending.pop()
+        for child_id in children_by_parent.get(parent_id, []):
+            if child_id not in result:
+                result.add(child_id)
+                pending.append(child_id)
+    return result
+
+
+def _build_monthly_attendance_email_context(organization, start_date, end_date):
+    organizations = Org.query.all()
+    organization_ids = _organization_descendant_ids(organization.id, organizations)
+    non_academic_filter = or_(
+        StaffPersonalInfo.academic_staff.is_(False),
+        StaffPersonalInfo.academic_staff.is_(None),
     )
+    active_staff = (
+        db.session.query(StaffPersonalInfo, StaffAccount)
+        .join(StaffAccount, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(
+            StaffPersonalInfo.org_id.in_(organization_ids),
+            *_active_staff_filters(),
+            non_academic_filter,
+        )
+        .order_by(StaffPersonalInfo.th_firstname.asc(), StaffPersonalInfo.en_firstname.asc())
+        .all()
+    )
+    staff_ids = [account.id for _, account in active_staff]
+    personal_info_by_staff_id = {account.id: personal_info for personal_info, account in active_staff}
+    snapshots = (
+        StaffDailyAttendance.query.filter(
+            StaffDailyAttendance.staff_id.in_(staff_ids),
+            StaffDailyAttendance.attendance_date.between(start_date, end_date),
+        ).order_by(StaffDailyAttendance.attendance_date.asc()).all()
+        if staff_ids else []
+    )
+    totals = defaultdict(int)
+    late_days = 0
+    underworked_days = 0
+    for snapshot in snapshots:
+        totals[snapshot.status] += 1
+        if snapshot.status == 'present':
+            personal_info = personal_info_by_staff_id.get(snapshot.staff_id)
+            half_day_period = _approved_half_day_leave_period(
+                personal_info.staff_account, snapshot.attendance_date,
+            ) if personal_info else None
+            is_late, is_underworked = _daily_attendance_alerts(snapshot, half_day_period)
+            late_days += int(is_late)
+            underworked_days += int(is_underworked)
+
+    quota_dashboard = _build_login_summary_dashboard(start_date, end_date, organization.id)
+    quota_employees = [
+        employee for employee in quota_dashboard['employees']
+        if not employee.get('academic_staff')
+    ]
+    quota_groups = {'low': 0, 'medium': 0, 'high': 0}
+    for employee in quota_employees:
+        usage_percent = (
+            100 * employee['quota_used'] / employee['quota_limit']
+            if employee['quota_limit'] else 0
+        )
+        employee['quota_percent'] = min(100, usage_percent)
+        if usage_percent > 80:
+            quota_groups['high'] += 1
+        elif usage_percent > 50:
+            quota_groups['medium'] += 1
+        else:
+            quota_groups['low'] += 1
+
+    attendance_metrics = [
+        ('วันทำงานรวม', len(_working_dates_between(start_date, end_date)) * len(active_staff)),
+        ('วันลงเวลาเข้างาน', totals['present']),
+        ('วันทำงานไม่ครบเวลา', underworked_days),
+        ('วันเข้างานสาย', late_days),
+        ('วันไม่พบการลงเวลา', totals['absent']),
+        ('วันลา', totals['leave']),
+    ]
+    report_url = url_for(
+        'staff.hr_daily_attendance_report',
+        start=start_date.isoformat(), end=end_date.isoformat(),
+        org_id=organization.id, staff_type='non_academic',
+        _external=True, _scheme='https',
+    )
+    login_summary_url = url_for('staff.login_summary', _external=True, _scheme='https')
+    return {
+        'organization': organization,
+        'start_date': start_date,
+        'end_date': end_date,
+        'staff_count': len(active_staff),
+        'attendance_metrics': attendance_metrics,
+        'attendance_max': max((value for _, value in attendance_metrics), default=0),
+        'quota_groups': quota_groups,
+        'quota_employees': quota_employees,
+        'login_summary_url': login_summary_url,
+        'report_url': report_url,
+    }
+
+
+@csrf.exempt
+@staff.route('/admin/email-monthly-attendance-summary', methods=['POST'])
+def email_monthly_attendance_summary():
+    if not (os.environ.get('JOB_TOKEN') and _is_valid_checkin_scheduler_request()):
+        if not current_user.is_authenticated:
+            abort(401)
+        if not admin_permission.can():
+            abort(403)
+
+    now = datetime.now(tz)
+    end_date = now.date().replace(day=1) - timedelta(days=1)
+    start_date = end_date.replace(day=1)
+    organizations = Org.query.filter(Org.head.isnot(None)).order_by(Org.name.asc()).all()
+    sent_count = 0
+    skipped_count = 0
+    failed_count = 0
+    delivery_results = []
+    for organization in organizations:
+        head_value = (organization.head or '').strip()
+        head_account = StaffAccount.get_account_by_email(head_value)
+        email_address = (head_account.email if head_account else head_value) or ''
+        email_address = email_address.strip()
+        if email_address and '@' not in email_address:
+            email_address += '@mahidol.ac.th'
+        if not email_address:
+            skipped_count += 1
+            delivery_results.append({'organization': organization.name, 'status': 'skipped_missing_email'})
+            continue
+        try:
+            email_context = _build_monthly_attendance_email_context(
+                organization, start_date, end_date,
+            )
+            html = render_template('staff/emails/monthly_attendance_summary.html', **email_context)
+            month_label = start_date.strftime('%B %Y')
+            mail.send(Message(
+                subject=f"สรุปโควตาและการลงเวลาบุคลากร {organization.display_name} ประจำเดือน {month_label}",
+                recipients=[email_address],
+                html=html,
+                body=(
+                    f"สรุปโควตาและการลงเวลาบุคลากร {organization.display_name} "
+                    f"ประจำเดือน {month_label} (เฉพาะบุคลากรสายสนับสนุน)"
+                ),
+            ))
+            sent_count += 1
+            delivery_results.append({'organization': organization.name, 'status': 'sent'})
+        except Exception:
+            failed_count += 1
+            current_app.logger.exception(
+                'Failed to send monthly attendance summary for organization %s',
+                organization.id,
+            )
+            delivery_results.append({'organization': organization.name, 'status': 'failed'})
+
+    return jsonify({
+        'message': 'success',
+        'period': {'start': start_date.isoformat(), 'end': end_date.isoformat()},
+        'organization_count': len(organizations),
+        'sent_count': sent_count,
+        'skipped_count': skipped_count,
+        'failed_count': failed_count,
+        'organizations': delivery_results,
+    })
 
 
 @staff.route('/for-hr/daily-attendance-report/staff/<int:staff_id>')
@@ -4825,6 +5218,13 @@ def _is_earlier_checkin_correction(staff_id, date_id, work_datetime):
     return bool(existing_checkins) and all(target_datetime < existing for existing in existing_checkins)
 
 
+def _clock_request_deadline_passed(work_datetime, now=None):
+    """Allow clock correction requests through the third calendar day."""
+    now = now or datetime.now(tz)
+    work_date = _to_bangkok(work_datetime).date()
+    return now.date() > work_date + timedelta(days=3)
+
+
 @staff.route('/clockin-clockout/request/', methods=['GET', 'POST'])
 @login_required
 def request_for_clockin_clockout():
@@ -4837,6 +5237,11 @@ def request_for_clockin_clockout():
         work_datetime = tz.localize(work_datetime)
         date_id = StaffRequestWorkLogin.generate_date_id(work_datetime)
         work_datetime_display = work_datetime.strftime('%d/%m/%Y %H:%M')
+        is_checkin_request = request.form.get('clock') == 'checkin'
+        if _clock_request_deadline_passed(work_datetime, today):
+            request_type = 'เข้างาน' if is_checkin_request else 'ออกงาน'
+            flash(f'ไม่สามารถส่งคำขอรับรองเวลา{request_type}หลังจากพ้น 3 วันนับจากวันที่ปฏิบัติงานได้', 'danger')
+            return redirect(url_for('staff.show_time_report'))
         if (request.form.get('clock') == 'checkin'
                 and _has_existing_checkin(current_user.id, date_id)
                 and not _is_earlier_checkin_correction(current_user.id, date_id, work_datetime)):
@@ -4851,7 +5256,7 @@ def request_for_clockin_clockout():
                 reason=reason,
                 requested_at=datetime.now(pytz.utc),
                 work_datetime=work_datetime,
-                is_checkin=True if request.form.get('clock') == 'checkin' else False
+                is_checkin=is_checkin_request
             )
 
             wfh_approvers = StaffWorkFromHomeApprover.query.filter_by(
@@ -4941,6 +5346,11 @@ def edit_clockin_clockout_request(request_id):
 
     if request.method == 'POST':
         work_datetime = tz.localize(datetime.strptime(request.form.get('workdatetime'), '%d/%m/%Y %H:%M'))
+        is_checkin_request = request.form.get('clock') == 'checkin'
+        if _clock_request_deadline_passed(work_datetime):
+            request_type = 'เข้างาน' if is_checkin_request else 'ออกงาน'
+            flash(f'ไม่สามารถส่งคำขอรับรองเวลา{request_type}หลังจากพ้น 3 วันนับจากวันที่ปฏิบัติงานได้', 'danger')
+            return render_template('staff/checkin_request.html', request_record=clock_request)
         if work_datetime >= datetime.now(tz):
             flash('ไม่สามารถส่งคำขอก่อนเวลาปัจจุบันได้', 'warning')
             return render_template('staff/checkin_request.html', request_record=clock_request)
@@ -4948,7 +5358,7 @@ def edit_clockin_clockout_request(request_id):
         clock_request.work_datetime = work_datetime
         clock_request.date_id = StaffRequestWorkLogin.generate_date_id(work_datetime)
         clock_request.reason = request.form.get('reason')
-        clock_request.is_checkin = request.form.get('clock') == 'checkin'
+        clock_request.is_checkin = is_checkin_request
         clock_request.requested_at = datetime.now(pytz.utc)
         db.session.commit()
         flash('แก้ไขคำขอเรียบร้อยแล้ว', 'success')
@@ -5232,6 +5642,79 @@ def _build_missing_checkout_recipients(target_date, round_time, records=None):
                 and (previous_cutoff is None or _calculate_work_hours(start, previous_cutoff) < 8.0)):
             recipients.append(account)
     return recipients
+
+
+def _build_next_day_missing_checkout_recipients(target_date, records=None,
+                                                checkout_requests=None):
+    """Find staff with a check-in but no checkout or active checkout request."""
+    date_id = StaffWorkLogin.generate_date_id(target_date)
+    if records is None:
+        records = StaffWorkLogin.query.filter_by(date_id=date_id).all()
+    if checkout_requests is None:
+        checkout_requests = StaffRequestWorkLogin.query.filter_by(
+            date_id=date_id, is_checkin=False,
+        ).filter(StaffRequestWorkLogin.cancelled_at.is_(None)).all()
+
+    requested_staff_ids = {item.staff_account_id for item in checkout_requests}
+    grouped = defaultdict(list)
+    for record in records:
+        start = _to_bangkok(record.start_datetime)
+        if record.staff_id and start and start.date() == target_date:
+            grouped[record.staff_id].append(record)
+
+    recipients = []
+    for account in StaffAccount.get_active_accounts():
+        day_records = grouped.get(account.id, [])
+        if not account.line_id or not day_records or account.id in requested_staff_ids:
+            continue
+        if len(day_records) > 1 or any(
+            record.end_datetime or getattr(record, 'correction_type', None) == 'checkout'
+            for record in day_records
+        ):
+            continue
+        recipients.append(account)
+    return recipients
+
+
+@csrf.exempt
+@staff.route('/admin/line-remind-next-day-missing-checkout', methods=['GET', 'POST'])
+def line_remind_next_day_missing_checkout():
+    if not (os.environ.get('JOB_TOKEN') and _is_valid_checkin_scheduler_request()):
+        if not current_user.is_authenticated:
+            abort(401)
+        if not admin_permission.can():
+            abort(403)
+
+    now = datetime.now(tz)
+    target_date = now.date() - timedelta(days=1)
+    recipients = _build_next_day_missing_checkout_recipients(target_date)
+    payload = {
+        'date': target_date.isoformat(),
+        'recipient_count': len(recipients),
+        'recipients': [{'staff_id': account.id, 'staff_name': account.fullname}
+                       for account in recipients],
+        'sent_count': 0,
+        'failed_count': 0,
+        'message': 'preview' if request.method == 'GET' else 'success',
+    }
+    if request.method == 'GET':
+        return jsonify(payload)
+
+    request_url = url_for('staff.request_for_clockin_clockout', _external=True, _scheme='https')
+    for account in recipients:
+        try:
+            line_bot_api.push_message(
+                to=account.line_id,
+                messages=TextSendMessage(text=(
+                    f'แจ้งเตือน: ไม่พบเวลาออกงานของท่านประจำวันที่ {target_date:%d/%m/%Y}\n'
+                    'กรุณาส่งคำขอรับรองเวลาออกงานภายใน 3 วันนับจากวันที่ปฏิบัติงาน '
+                    f'ได้ที่ {request_url}'
+                )),
+            )
+            payload['sent_count'] += 1
+        except LineBotApiError:
+            payload['failed_count'] += 1
+    return jsonify(payload)
 
 
 @csrf.exempt
@@ -7088,7 +7571,44 @@ def seminar_create_record(seminar_id):
     is_secretary_proxy = request.endpoint == 'staff.seminar_create_record_for_secretary'
     if is_secretary_proxy and not secretary_permission.can():
         abort(403)
-    is_attend = None if is_secretary_proxy else StaffSeminarAttend.query.filter_by(
+    seminar = StaffSeminar.query.get_or_404(seminar_id)
+    is_bulk_edit = False
+    bulk_ids = []
+    bulk_attends = []
+    if not is_secretary_proxy:
+        bulk_ids_value = (request.form.get('bulk_ids') if request.method == 'POST'
+                          else request.args.get('bulk_ids')) or ''
+        bulk_ids = list(dict.fromkeys(
+            int(value.strip()) for value in bulk_ids_value.split(',')
+            if value.strip().isdigit()
+        ))
+        is_bulk_edit = len(bulk_ids) > 1
+        if is_bulk_edit:
+            attend_by_id = {
+                attend.id: attend
+                for attend in StaffSeminarAttend.query.filter(
+                    StaffSeminarAttend.id.in_(bulk_ids)
+                ).all()
+            }
+            if len(attend_by_id) != len(bulk_ids):
+                abort(404)
+            bulk_attends = [attend_by_id[attend_id] for attend_id in bulk_ids]
+            first_batch_id = bulk_attends[0].batch_id
+            if (any(attend.seminar_id != seminar.id or attend.batch_id != first_batch_id
+                    for attend in bulk_attends) or first_batch_id is None):
+                abort(404)
+            created_by_current_user = all(
+                attend.created_by_id == current_user.id for attend in bulk_attends
+            )
+            if not (secretary_permission.can() or hr_permission.can() or created_by_current_user):
+                abort(403)
+            if any(attend.seminar_approval for attend in bulk_attends):
+                flash('รายการที่มีข้อมูลอนุมัติแล้วไม่สามารถแก้ไขเป็นชุดได้', 'warning')
+                return redirect(url_for('staff.show_seminar_info_each_person',
+                                        record_id=bulk_attends[0].id,
+                                        bulk_ids=','.join(map(str, bulk_ids))))
+
+    is_attend = None if is_secretary_proxy or is_bulk_edit else StaffSeminarAttend.query.filter_by(
         seminar_id=seminar_id, staff=current_user
     ).first()
     if is_attend:
@@ -7097,13 +7617,24 @@ def seminar_create_record(seminar_id):
     selected_staff_ids = []
     form_staff = current_user
     MyStaffSeminarAttendForm = create_seminar_attend_form(form_staff)
-    form = MyStaffSeminarAttendForm()
+    form = MyStaffSeminarAttendForm(obj=bulk_attends[0] if is_bulk_edit else None)
     if is_secretary_proxy:
         selected_staff_ids = (request.form.getlist('bulk_staff_ids') if request.method == 'POST'
                               else request.args.getlist('bulk_staff_ids'))
         if len(selected_staff_ids) == 1 and selected_staff_ids[0].isdigit():
             form_staff = StaffAccount.query.get(int(selected_staff_ids[0])) or current_user
-    seminar = StaffSeminar.query.get(seminar_id)
+    document_approver = None
+    if is_bulk_edit:
+        selected_approver = StaffLeaveApprover.query.filter_by(
+            staff_account_id=current_user.id,
+            approver_account_id=bulk_attends[0].lower_level_approver_account_id,
+            is_active=True,
+        ).first() if bulk_attends[0].lower_level_approver_account_id else None
+        if selected_approver:
+            form.approver.data = selected_approver
+        document_approver = StaffSeminarDocumentApprover.query.filter_by(
+            seminar_attend_id=bulk_attends[0].id
+        ).first()
     form_initial = {
         'start_datetime': seminar.start_datetime.isoformat(),
         'end_datetime': seminar.end_datetime.isoformat(),
@@ -7122,6 +7653,41 @@ def seminar_create_record(seminar_id):
         'idp_item_ids': [],
         'staff_account_id': form_staff.id,
     }
+    if is_bulk_edit:
+        first_attend = bulk_attends[0]
+        first_objective = next((item.objective for item in first_attend.objectives), '')
+        has_expense = any(getattr(first_attend, field) for field in (
+            'registration_fee', 'accommodation_cost', 'fuel_cost', 'taxi_cost',
+            'train_ticket_cost', 'flight_ticket_cost'
+        )) or bool(first_attend.budget)
+        if first_attend.taxi_cost:
+            transportation = 'taxi_cost'
+        elif first_attend.fuel_cost:
+            transportation = 'fuel_cost'
+        elif first_attend.train_ticket_cost:
+            transportation = 'train_ticket_cost'
+        elif first_attend.flight_ticket_cost:
+            transportation = 'flight_ticket_cost'
+        else:
+            transportation = 'no_cost'
+        form_initial.update({
+            'start_datetime': first_attend.start_datetime.isoformat(),
+            'end_datetime': first_attend.end_datetime.isoformat(),
+            'payment': 'paid' if has_expense else 'unpaid',
+            'transportation': transportation,
+            'registration_fee': first_attend.registration_fee,
+            'accommodation_cost': first_attend.accommodation_cost,
+            'fuel_cost': first_attend.fuel_cost,
+            'taxi_cost': first_attend.taxi_cost,
+            'train_ticket_cost': first_attend.train_ticket_cost,
+            'flight_ticket_cost': first_attend.flight_ticket_cost,
+            'budget_type': first_attend.budget_type or '',
+            'is_online': first_attend.attend_online,
+            'deduct_transfer': first_attend.deduct_transfer,
+            'objective': first_objective,
+            'idp_item_ids': [item.id for item in first_attend.idp_items],
+            'staff_account_id': first_attend.staff_account_id,
+        })
 
     def apply_selected_seminar_expenses(attend):
         expense_fields = (
@@ -7157,24 +7723,95 @@ def seminar_create_record(seminar_id):
             request.form.get('deduct_transfer') == 'yes'
             and request.form.get('payment') == 'paid'
         )
-        bulk_ids = request.form.getlist('bulk_staff_ids') if is_secretary_proxy else []
+        selected_staff_ids = request.form.getlist('bulk_staff_ids') if is_secretary_proxy else []
         is_idp_objective = 'IDP' in (request.form.get('objective') or '')
         selected_idp_items = []
-        if is_secretary_proxy and not bulk_ids:
+        if is_bulk_edit:
+            selected_objective = request.form.get('objective', '')
+            original_objective = form_initial.get('objective', '')
+            if 'IDP' in selected_objective and 'IDP' not in original_objective:
+                flash('กรุณาแก้ไขรายการที่ใช้ IDP เป็นรายบุคคล', 'warning')
+                return redirect(url_for('staff.seminar_create_record', seminar_id=seminar.id,
+                                        bulk_ids=','.join(map(str, bulk_ids))))
+
+            objective = StaffSeminarObjective.query.filter_by(
+                objective=selected_objective
+            ).first()
+            position_id = request.form.get('position', type=int)
+            old_start_dates = {
+                attend.staff_account_id: attend.start_datetime for attend in bulk_attends
+            }
+            for attend in bulk_attends:
+                original_idp_items = list(attend.idp_items)
+                original_staff = attend.staff
+                original_batch_id = attend.batch_id
+                original_created_by_id = attend.created_by_id
+                form.populate_obj(attend)
+                attend.staff = original_staff
+                attend.batch_id = original_batch_id
+                attend.created_by_id = original_created_by_id
+                attend.seminar = seminar
+                attend.deduct_transfer = deduct_transfer
+                apply_selected_seminar_expenses(attend)
+                attend.start_datetime = (
+                    tz.localize(form.start_datetime.data)
+                    if form.start_datetime.data.tzinfo is None else form.start_datetime.data
+                )
+                attend.end_datetime = (
+                    tz.localize(form.end_datetime.data)
+                    if form.end_datetime.data.tzinfo is None else form.end_datetime.data
+                )
+                attend.attend_online = request.form.get('is_online') == 'on'
+                attend.lower_level_approver_account_id = (
+                    form.approver.data.approver_account_id if form.approver.data else None
+                )
+                attend.document_title = form.document_title.data
+                if form.invited_document_id.data:
+                    attend.invited_document_id = form.invited_document_id.data
+                    attend.invited_organization = form.invited_organization.data
+                    attend.invited_document_date = form.invited_document_date.data
+                attend.objectives = [objective] if objective else []
+                attend.idp_items = original_idp_items if is_idp_objective else []
+
+                document_approver = StaffSeminarDocumentApprover.query.filter_by(
+                    seminar_attend_id=attend.id
+                ).first()
+                if document_approver:
+                    document_approver.position_id = position_id
+                elif position_id:
+                    db.session.add(StaffSeminarDocumentApprover(
+                        seminar_attend=attend,
+                        position_id=position_id,
+                    ))
+                db.session.add(attend)
+
+            db.session.commit()
+            for attend in bulk_attends:
+                old_start = old_start_dates.get(attend.staff_account_id)
+                if old_start:
+                    get_seminar_yearly_budget(attend.staff_account_id, old_start)
+                if attend.start_datetime:
+                    get_seminar_yearly_budget(attend.staff_account_id, attend.start_datetime)
+            flash('แก้ไขข้อมูลผู้เข้าร่วมในชุดนี้เรียบร้อยแล้ว', 'success')
+            return redirect(url_for('staff.show_seminar_info_each_person',
+                                    record_id=bulk_attends[0].id,
+                                    bulk_ids=','.join(map(str, bulk_ids))))
+
+        if is_secretary_proxy and not selected_staff_ids:
             flash('กรุณาเลือกบุคลากรที่ต้องการทำหนังสือแทน', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary', seminar_id=seminar_id))
-        if is_secretary_proxy and any(not str(staff_id).isdigit() for staff_id in bulk_ids):
+        if is_secretary_proxy and any(not str(staff_id).isdigit() for staff_id in selected_staff_ids):
             flash('รายชื่อบุคลากรที่เลือกไม่ถูกต้อง กรุณาเลือกใหม่', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary', seminar_id=seminar_id))
-        if is_secretary_proxy and is_idp_objective and len(bulk_ids) != 1:
+        if is_secretary_proxy and is_idp_objective and len(selected_staff_ids) != 1:
             flash('กรุณาทำขออนุมัติรายบุคคล กรณีใช้ IDP หรือเปลี่ยนเป็นพัฒนาตามความสนใจ', 'warning')
             return redirect(url_for('staff.seminar_create_record_for_secretary',
-                                    seminar_id=seminar_id, bulk_staff_ids=bulk_ids))
+                                    seminar_id=seminar_id, bulk_staff_ids=selected_staff_ids))
         if is_secretary_proxy and is_idp_objective:
             from app.PA.models import IDP, IDPItem, PAFunctionalCompetencyRound
             selected_item_ids = [int(item_id) for item_id in request.form.getlist('idps')
                                  if str(item_id).isdigit()]
-            target_staff_id = int(bulk_ids[0])
+            target_staff_id = int(selected_staff_ids[0])
             if selected_item_ids:
                 selected_idp_items = IDPItem.query.join(IDPItem.idp).join(IDP.round).filter(
                     IDPItem.id.in_(selected_item_ids),
@@ -7185,15 +7822,15 @@ def seminar_create_record(seminar_id):
             if not selected_idp_items:
                 flash('กรุณาเลือก IDP ของบุคลากรที่เลือกอย่างน้อย 1 รายการก่อนบันทึก', 'warning')
                 return redirect(url_for('staff.seminar_create_record_for_secretary',
-                                        seminar_id=seminar_id, bulk_staff_ids=bulk_ids))
+                                        seminar_id=seminar_id, bulk_staff_ids=selected_staff_ids))
 
-        if is_secretary_proxy and bulk_ids:
+        if is_secretary_proxy and selected_staff_ids:
             batch = StaffSeminarBatch(seminar_id=seminar.id, created_by_id=current_user.id)
             db.session.add(batch)
             db.session.flush()
             created_ids = []
             missing = []
-            for raw_id in bulk_ids:
+            for raw_id in selected_staff_ids:
                 if not str(raw_id).isdigit():
                     continue
                 staff_account = StaffAccount.query.get(int(raw_id))
@@ -7332,11 +7969,16 @@ def seminar_create_record(seminar_id):
                 'email': account.email
             })
     _, END_FISCAL_DATE = get_fiscal_date(seminar.start_datetime)
-    return render_template('staff/seminar_create_record_for_secretary.html' if is_secretary_proxy
+    return render_template('staff/seminar_create_record_for_secretary.html'
+                           if is_secretary_proxy or is_bulk_edit
                            else 'staff/seminar_create_record.html', seminar=seminar, form=form,
                            is_secretary=secretary_permission.can(), staff_list=staff_list,
                            selected_staff_ids=selected_staff_ids,
-                           fiscal_year=END_FISCAL_DATE.year, is_edit=False, attend=None,
+                           fiscal_year=END_FISCAL_DATE.year, is_edit=is_bulk_edit,
+                           is_bulk_edit=is_bulk_edit, bulk_ids=bulk_ids,
+                           bulk_attends=bulk_attends,
+                           attend=bulk_attends[0] if is_bulk_edit else None,
+                           edit_position_id=document_approver.position_id if document_approver else None,
                            form_initial=form_initial)
 
 
@@ -7349,13 +7991,28 @@ def edit_seminar_attend(attend_id):
         abort(403)
 
     seminar = attend.seminar
-    MyStaffSeminarAttendForm = create_seminar_attend_form(attend.staff)
+    leave_approver = None
+    if attend.lower_level_approver_account_id:
+        approver_query = StaffLeaveApprover.query.filter_by(
+            approver_account_id=attend.lower_level_approver_account_id,
+            is_active=True,
+        )
+        if attend.created_by_id:
+            leave_approver = approver_query.filter_by(
+                staff_account_id=attend.created_by_id
+            ).first()
+        if not leave_approver:
+            leave_approver = approver_query.filter_by(
+                staff_account_id=attend.staff_account_id
+            ).first()
+        if not leave_approver:
+            leave_approver = approver_query.order_by(StaffLeaveApprover.id.asc()).first()
+    approver_owner = leave_approver.requester if leave_approver else attend.staff
+    MyStaffSeminarAttendForm = create_seminar_attend_form(
+        approver_owner,
+        selected_approver_account_id=attend.lower_level_approver_account_id,
+    )
     form = MyStaffSeminarAttendForm(obj=attend)
-    leave_approver = StaffLeaveApprover.query.filter_by(
-        staff_account_id=attend.staff_account_id,
-        approver_account_id=attend.lower_level_approver_account_id,
-        is_active=True,
-    ).first() if attend.lower_level_approver_account_id else None
     if leave_approver:
         form.approver.data = leave_approver
     document_approver = StaffSeminarDocumentApprover.query.filter_by(
@@ -7826,8 +8483,8 @@ def seminar_add_attendee(seminar_id):
         form = request.form
         start_datetime = datetime.strptime(form.get('start_dt'), '%d/%m/%Y %H:%M')
         end_datetime = datetime.strptime(form.get('end_dt'), '%d/%m/%Y %H:%M')
-        # objective = StaffSeminarObjective.query.filter_by(objective=form.get('objective')).first()
-        # mission = StaffSeminarMission.query.filter_by(mission=form.get('mission')).first()
+        objective = StaffSeminarObjective.query.filter_by(objective=form.get('objective')).first()
+        mission = StaffSeminarMission.query.filter_by(mission=form.get('mission')).first()
         for personal_info_id in form.getlist("participants"):
             personal_info = StaffPersonalInfo.query.get(personal_info_id)
             account = personal_info.staff_account if personal_info else None
@@ -7850,10 +8507,13 @@ def seminar_add_attendee(seminar_id):
                 flight_ticket_cost=form.get('flight_ticket_cost') if form.get("flight_ticket_cost") else 0
             )
             db.session.add(attend)
-            # if attend:
-            #     if objective:
-            #         objective.objective_attends.append(attend)
-            #         mission.mission_attends.append(attend)
+            if attend:
+                if form.get('objective'):
+                    if objective:
+                        objective.objective_attends.append(attend)
+                        mission.mission_attends.append(attend)
+                    else:
+                        flash('ไม่สามารถบันทึก วัตถุประสงค์ได้', 'danger')
             db.session.commit()
             if attend.budget:
                 get_seminar_yearly_budget(account.id, seminar.start_datetime or attend.start_datetime)
@@ -7900,6 +8560,7 @@ def edit_seminar_attend_for_hr(seminar_attend_id):
     form_initial = {
         'start_datetime': seminar_attend.start_datetime.isoformat(),
         'end_datetime': seminar_attend.end_datetime.isoformat(),
+        'budget': seminar_attend.budget,
         'payment': 'paid' if has_expense else 'unpaid',
         'transportation': transportation,
         'registration_fee': seminar_attend.registration_fee,
@@ -7916,6 +8577,7 @@ def edit_seminar_attend_for_hr(seminar_attend_id):
         'staff_account_id': seminar_attend.staff_account_id,
     }
     if form.validate_on_submit():
+        previous_budget = seminar_attend.budget
         change_labels = {
             'role': 'บทบาท',
             'start_datetime': 'วันเวลาเริ่มต้น',
@@ -7951,10 +8613,19 @@ def edit_seminar_attend_for_hr(seminar_attend_id):
         seminar_attend.objectives = locked_objectives
         seminar_attend.idp_items = locked_idp_items
         seminar_attend.deduct_transfer = request.form.get('deduct_transfer') == 'yes'
-        seminar_attend.budget = sum(
+        expense_total = sum(
             float(getattr(seminar_attend, field) or 0)
             for field in expense_fields
-        ) or None
+        )
+        has_cost_breakdown = any(getattr(seminar_attend, field) for field in expense_fields)
+        costs_edited = request.form.get('costs_edited') == 'yes'
+        if expense_total:
+            seminar_attend.budget = expense_total
+        elif not costs_edited and not has_cost_breakdown:
+            # Preserve legacy records that only stored the aggregate budget.
+            seminar_attend.budget = previous_budget
+        else:
+            seminar_attend.budget = None
         if not seminar_attend.budget:
             seminar_attend.deduct_transfer = False
 
@@ -8077,6 +8748,20 @@ def delete_participant(attend_id):
             db.session.add(yearly_budget)
     db.session.delete(attend)
     db.session.commit()
+    req_msg = u'เจ้าหน้าที่ HR ได้ดำเนินการยกเลิกรายการเข้าร่วม {} ของ {} เรียบร้อยแล้ว\n\n คณะเทคนิคการแพทย์'.format(attend.seminar.topic, attend.staff.personal_info)
+    req_title = u'แจ้งยกเลิกรายการเข้าร่วมอบรม สัมมนา'
+    recipients = []
+    for account in (current_user, attend.staff):
+        email = (account.email or '').strip() if account else ''
+        if email and '@' not in email:
+            email = email + '@mahidol.ac.th'
+        if email and email not in recipients:
+            recipients.append(email)
+    if not current_app.debug:
+        if recipients:
+            send_mail(recipients, req_title, req_msg)
+    else:
+        print(recipients, req_title, req_msg)
     seminar = StaffSeminar.query.get(seminar_id)
     attends = StaffSeminarAttend.query.filter_by(seminar_id=seminar_id).all()
     return render_template('staff/seminar_attend_info_for_hr.html', seminar=seminar, attends=attends)
@@ -8537,8 +9222,12 @@ def current_seminar_attends(staff_account_id):
 @login_required
 def seminar_attend_search_result():
     budget = 0
-    distinct_topic_types = db.session.query(StaffSeminar.topic_type).distinct().all()
-    distinct_role = db.session.query(StaffSeminarAttend.role).distinct().all()
+    distinct_topic_types = db.session.query(StaffSeminar.topic_type) \
+        .filter(StaffSeminar.topic_type.isnot(None), StaffSeminar.topic_type != '') \
+        .distinct().all()
+    distinct_role = db.session.query(StaffSeminarAttend.role) \
+        .filter(StaffSeminarAttend.role.isnot(None), StaffSeminarAttend.role != '') \
+        .distinct().all()
     distinct_org = db.session.query(Org.name).distinct().order_by(Org.id).all()
     distinct_objective = db.session.query(StaffSeminarObjective.objective).distinct().all()
     START_FISCAL_DATE, END_FISCAL_DATE = get_fiscal_date(datetime.today())
@@ -8553,7 +9242,7 @@ def seminar_attend_search_result():
     )
 
     if request.method == 'POST' or request.args.get('staff') or request.args.get('dates'):
-        form = request.values
+        form = request.form if request.method == 'POST' else request.args
         selected_dates = form.get('dates') or selected_dates
         start_d, end_d = selected_dates.split(' - ')
         start = datetime.strptime(start_d, '%d/%m/%Y')
@@ -8605,16 +9294,18 @@ def seminar_attend_search_result():
                                personal_info_id=personal_info_id,
                                selected_staff_id=personal_info_id,
                                selected_staff_name=selected_staff.fullname if selected_staff else "",
-                               selected_topic_type=topic_type, selected_role=role,
+                               selected_topic_type=topic_type or '', selected_role=role or '',
+                               selected_objective=objective or '',
                                distinct_topic_types=distinct_topic_types, distinct_role=distinct_role,
                                distinct_org=distinct_org, selected_org=org, distinct_objective=distinct_objective)
     return render_template('staff/seminar_attend_search_result.html', seminar_attend_records=seminar_attend_records,
                            budget=budget, distinct_topic_types=distinct_topic_types, distinct_role=distinct_role,
-                           distinct_org=distinct_org, distinct_objective=distinct_objective, selected_dates=selected_dates)
+                           distinct_org=distinct_org, distinct_objective=distinct_objective, selected_dates=selected_dates,
+                           selected_topic_type='', selected_role='', selected_objective='')
 
 
 @staff.route('/seminar/yearly-budgets', methods=['GET'])
-@login_required
+@hr_permission.require()
 def seminar_yearly_budgets():
     current_fiscal_year = convert_to_fiscal_year(date.today())
     fiscal_year = request.args.get('fiscal_year', type=int) or current_fiscal_year
@@ -8659,6 +9350,16 @@ def seminar_yearly_budgets():
         fiscal_year_options=fiscal_year_options,
         seminar_search_dates=seminar_search_dates,
     )
+
+
+@staff.route('/seminar/yearly-budgets/recalculate<fiscal_year>/<staff_account_id>', methods=['GET'])
+@hr_permission.require()
+def recalculate_seminar_budget(fiscal_year, staff_account_id):
+    start_fiscal_date, end_fiscal_date = get_start_end_date_for_fiscal_year(int(fiscal_year))
+    get_seminar_yearly_budget(staff_account_id, start_fiscal_date)
+    staff = StaffAccount.query.get(staff_account_id)
+    flash('update วงเงินอบรมปีงบประมาณ {} ของ {} เรียบร้อยแล้ว'.format(int(fiscal_year), staff.personal_info), 'success')
+    return redirect(url_for('staff.seminar_yearly_budgets'))
 
 
 @staff.route('/api/time-report')
@@ -8877,6 +9578,8 @@ def save_checkin_reminder_settings():
         setting.reminder_time = time(8, 29)
     setting.weekdays = ','.join(sorted(set(weekdays)))
     db.session.commit()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return jsonify({'status': 'success', 'message': 'บันทึกการตั้งค่าแจ้งเตือนแล้ว'})
     flash('บันทึกการตั้งค่าแจ้งเตือนแล้ว', 'success')
     return redirect(url_for('staff.show_time_report'))
 
@@ -10342,10 +11045,17 @@ def create_group_detail(group_detail_id=None):
         form = StaffGroupDetailForm()
         group_detail = None
     if form.validate_on_submit():
+        if not form.group_members.data:
+            flash('กรุณาเพิ่มรายชื่อคณะกรรมการ', 'danger')
+            return render_template('staff/add_group.html', form=form, group_detail_id=group_detail_id,
+                                   group_detail=group_detail)
         if group_detail_id is None:
             group_detail = StaffGroupDetail()
 
         form.populate_obj(group_detail)
+        group_type = request.form.get('group_type')
+        group_detail.public = group_type == 'public'
+        group_detail.official = group_type == 'private'
         file = form.file_upload.data
         if file and allowed_file(file.filename):
             mime_type = file.mimetype
@@ -10365,8 +11075,13 @@ def create_group_detail(group_detail_id=None):
         flash('บันทึกข้อมูลสำเร็จ.', 'success')
         return redirect(url_for('staff.list_group_detail'))
     else:
-        for er in form.errors:
-            flash(er, 'danger')
+        if form.group_members.errors:
+            flash('กรุณาเพิ่มรายชื่อคณะกรรมการ', 'danger')
+        for field_name, errors in form.errors.items():
+            if field_name == 'group_members':
+                continue
+            for error in errors:
+                flash(error, 'danger')
     return render_template('staff/add_group.html', form=form, group_detail_id=group_detail_id,
                            group_detail=group_detail)
 

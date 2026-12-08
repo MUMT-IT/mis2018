@@ -1466,6 +1466,7 @@ def _get_borrowing_ticket_by_id(ticket_id):
 
 
 def _can_submit_return_detail(user_id, borrowing_ticket):
+    """Allow ticket owners, same-org staff, and assigned account managers in ancestor orgs."""
     if not user_id or not borrowing_ticket:
         return False
 
@@ -1476,11 +1477,39 @@ def _can_submit_return_detail(user_id, borrowing_ticket):
     borrower = _get_user_by_id(getattr(borrowing_ticket, "borrower_id", None))
     current_org = _get_staff_org(current_user)
     borrower_org = _get_staff_org(borrower)
-    return bool(
-        current_org
-        and borrower_org
-        and getattr(current_org, "id", None) == getattr(borrower_org, "id", None)
-    )
+    current_org_id = getattr(current_org, "id", None)
+    borrower_org_id = getattr(
+        getattr(borrower, "personal_info", None), "org_id", None
+    ) or getattr(borrower_org, "id", None)
+    if current_org_id is None or borrower_org_id is None:
+        return False
+    if current_org_id == borrower_org_id:
+        return True
+
+    # A cash-advance account manager may act for borrowers in sub-units of
+    # the organization that owns their assigned account. Walk upward from the
+    # borrower's organization and match those ancestors against assigned accounts.
+    managed_org_ids = {
+        getattr(account, "org_id", None)
+        for account in _cash_advance_accounts_for_manager(current_user)
+    }
+    managed_org_ids.discard(None)
+    if not managed_org_ids:
+        return False
+
+    org = borrower_org or db.session.get(Org, borrower_org_id)
+    visited_org_ids = set()
+    while org is not None:
+        org_id = getattr(org, "id", None)
+        if org_id is None or org_id in visited_org_ids:
+            break
+        visited_org_ids.add(org_id)
+        if org_id in managed_org_ids:
+            return True
+        parent_id = getattr(org, "parent_id", None)
+        org = db.session.get(Org, parent_id) if parent_id is not None else None
+
+    return False
 
 
 def _can_submit_return(user_id, borrowing_ticket):
@@ -5031,12 +5060,38 @@ def coordinator_dashboard():
     if is_borrower_mode:
         current_org = _get_staff_org(staff)
         current_org_id = getattr(current_org, "id", None)
-        directory_users = _get_staff_accounts_from_directory()
-        dept_users = [
-            user
-            for user in directory_users
-            if getattr(getattr(user, "personal_info", None), "org_id", None) == current_org_id
-        ] if current_org_id else []
+        dept_org_ids = set()
+        if current_org_id is not None:
+            children_by_parent = {}
+            for org_id, parent_id in db.session.query(Org.id, Org.parent_id).all():
+                if parent_id is not None:
+                    children_by_parent.setdefault(parent_id, []).append(org_id)
+            pending_org_ids = [current_org_id]
+            while pending_org_ids:
+                org_id = pending_org_ids.pop()
+                if org_id in dept_org_ids:
+                    continue
+                dept_org_ids.add(org_id)
+                pending_org_ids.extend(children_by_parent.get(org_id, []))
+
+        # Query by org directly here instead of relying on the staff directory
+        # endpoint, which may omit valid borrower accounts from the picker.
+        dept_users = (
+            db.session.query(StaffAccount)
+            .join(StaffPersonalInfo, StaffAccount.personal_id == StaffPersonalInfo.id)
+            .filter(
+                StaffPersonalInfo.org_id.in_(dept_org_ids),
+                StaffPersonalInfo.retirement_date.is_(None),
+                StaffPersonalInfo.resignation_date.is_(None),
+                or_(
+                    StaffPersonalInfo.retired.is_(False),
+                    StaffPersonalInfo.retired.is_(None),
+                ),
+            )
+            .all()
+            if dept_org_ids
+            else []
+        )
 
         if not any(getattr(user, "id", None) == staff.id for user in dept_users):
             dept_users.append(staff)
@@ -5196,7 +5251,7 @@ def coordinator_dashboard():
                 .join(StaffAccount, StaffAccount.id == BorrowingTicket.borrower_id)
                 .join(StaffPersonalInfo, StaffPersonalInfo.id == StaffAccount.personal_id)
                 .filter(
-                    StaffPersonalInfo.org_id == current_org_id,
+                    StaffPersonalInfo.org_id.in_(dept_org_ids),
                     BorrowingTicket.status_id.in_(_status_ids("borrowing_ticket", ["APPROVED", "PARTIAL_RETURN"])),
                 )
             )
@@ -6013,6 +6068,28 @@ def cash_advance_account_manager_settings(_render_after_post=False):
     )
     account_by_id = {account.id: account for account in cash_advance_accounts}
 
+    # Cash advance accounts belong to an organization and its sub-units.
+    children_by_parent = {}
+    for org in db.session.query(Org.id, Org.parent_id).all():
+        if org.parent_id is not None:
+            children_by_parent.setdefault(org.parent_id, []).append(org.id)
+
+    def _org_and_children_ids(org_id):
+        org_ids = set()
+        pending = [org_id] if org_id is not None else []
+        while pending:
+            current_id = pending.pop()
+            if current_id in org_ids:
+                continue
+            org_ids.add(current_id)
+            pending.extend(children_by_parent.get(current_id, []))
+        return org_ids
+
+    account_org_ids = {
+        account.id: _org_and_children_ids(account.org_id)
+        for account in cash_advance_accounts
+    }
+
     active_staff = (
         db.session.query(StaffAccount)
         .join(StaffPersonalInfo, StaffAccount.personal_id == StaffPersonalInfo.id)
@@ -6054,7 +6131,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             if (
                 account is not None
                 and staff is not None
-                and staff_org_id == account.org_id
+                and staff_org_id in account_org_ids.get(account.id, set())
             ):
                 manager_ids_by_account.setdefault(link.bank_account_info_id, []).append(
                     link.staff_account_id
@@ -6064,6 +6141,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             {
                 "id": account.id,
                 "org_id": account.org_id,
+                "org_ids": sorted(account_org_ids.get(account.id, set())),
                 "org_name": account.org.name if account.org else "ไม่ระบุหน่วยงาน",
                 "thai_name": account.thai_name,
                 "account_number": account.account_number,
@@ -6108,7 +6186,7 @@ def cash_advance_account_manager_settings(_render_after_post=False):
             manager_org_id = getattr(
                 getattr(manager, "personal_info", None), "org_id", None
             )
-            if manager is None or manager_org_id != account.org_id:
+            if manager is None or manager_org_id not in account_org_ids.get(account.id, set()):
                 return _validation_error_response(
                     "ผู้ดูแลบัญชีต้องเป็นบุคลากรที่ยังใช้งานและอยู่ในหน่วยงานเดียวกับบัญชี"
                 )

@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% include "staff/nav.html" %}
+{% block title %}ตัวอย่างอีเมลสรุปการลงเวลา{% endblock %}
+{% block page_content %}
+<section class="section">
+    <div class="container" style="max-width: 900px;">
+        <div class="level">
+            <div>
+                <h1 class="title is-4">ตัวอย่างอีเมลสรุปการลงเวลา</h1>
+                <p class="subtitle is-6">ตัวอย่างเนื้อหาที่ส่งให้หัวหน้าหน่วยงาน</p>
+            </div>
+            <a class="button is-light" href="{{ report_url }}">กลับรายงาน</a>
+        </div>
+
+        <article class="box" style="border-top: 5px solid #183b68;">
+            <p><strong>เรื่อง:</strong> สรุปโควตาและการลงเวลาบุคลากร {{ selected_org.display_name }}</p>
+            <p><strong>ช่วงข้อมูล:</strong> {{ start_date.strftime('%d/%m/%Y') }} – {{ end_date.strftime('%d/%m/%Y') }}</p>
+            <p class="has-text-danger"><strong>หมายเหตุ:</strong> สรุปนี้นับเฉพาะบุคลากรสายสนับสนุน โดยไม่รวมบุคลากรสายวิชาการ</p>
+            <hr>
+            <h2 class="title is-5">ภาพรวมการลงเวลา</h2>
+            {% set attendance_metrics = [
+                ('วันทำงานรวม', total_work_days, 'link'),
+                ('วันลงเวลาเข้างาน', totals.get('present', 0), 'success'),
+                ('วันทำงานไม่ครบเวลา', staff_rows|sum(attribute='short_hours_days'), 'danger'),
+                ('วันเข้างานสาย', staff_rows|sum(attribute='late_checkins'), 'warning'),
+                ('วันไม่พบการลงเวลา', totals.get('absent', 0), 'info'),
+                ('วันลา', totals.get('leave', 0), 'link'),
+            ] %}
+            {% set attendance_max = attendance_metrics|map(attribute=1)|max if attendance_metrics else 0 %}
+            <div class="table-container">
+                <table class="table is-fullwidth">
+                    <tbody>
+                    {% for label, value, color in attendance_metrics %}
+                        <tr>
+                            <th style="width: 12rem;">{{ label }}</th>
+                            <td style="width: 4rem; text-align: right;"><strong>{{ '{:,}'.format(value) }}</strong></td>
+                            <td>
+                                <progress class="progress is-{{ color }} mb-0" value="{{ value }}" max="{{ attendance_max if attendance_max else 1 }}">{{ value }}</progress>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <h2 class="title is-5 mt-4">การใช้โควตาสะสมตลอดรอบ</h2>
+            <p class="has-text-grey is-size-7">คำนวณการใช้โควตาตลอดรอบสิทธิ์ของบุคลากรแต่ละคน ไม่ได้จำกัดเฉพาะเดือนที่สรุปข้อมูลการลงเวลา</p>
+            {% set quota_total = quota_groups.low + quota_groups.medium + quota_groups.high %}
+            {% for key, label, color in [('low', 'ไม่เกิน 50%', 'success'), ('medium', 'มากกว่า 50% ถึง 80%', 'warning'), ('high', 'มากกว่า 80%', 'danger')] %}
+                {% set count = quota_groups[key] %}
+                {% set percent = 100 * count / quota_total if quota_total else 0 %}
+                <div class="mb-3">
+                    <div class="is-flex is-justify-content-space-between"><span>{{ label }}</span><strong>{{ count }} คน</strong></div>
+                    <progress class="progress is-{{ color }}" value="{{ percent }}" max="100">{{ percent }}%</progress>
+                </div>
+            {% endfor %}
+
+            <h2 class="title is-5 mt-4">บุคลากรที่ใช้โควตามาก</h2>
+            <div class="table-container">
+                <table class="table is-fullwidth is-striped">
+                    <thead><tr><th>บุคลากร</th><th>วันใช้โควตา</th><th>โควตา</th><th>สัดส่วน</th></tr></thead>
+                    <tbody>
+                    {% set high_quota_employees = quota_dashboard.employees|selectattr('quota_percent', 'gt', 50)|sort(attribute='quota_percent', reverse=True) %}
+                    {% for employee in high_quota_employees %}
+                        {% if loop.index <= 10 %}
+                        <tr>
+                            <td>{{ employee.name }}</td>
+                            <td>{{ employee.quota_used }}</td>
+                            <td>{{ employee.quota_limit }}</td>
+                            <td>{{ '%.0f'|format(employee.quota_percent) }}%</td>
+                        </tr>
+                        {% endif %}
+                    {% else %}
+                        <tr><td colspan="4">ไม่มีบุคลากรที่ใช้โควตาเกิน 50%</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <p class="mt-4">
+                <a href="{{ url_for('staff.login_summary') }}">เปิดสรุปการลงเวลา</a>
+                &nbsp;|&nbsp;
+                <a href="{{ report_url }}">เปิดรายงานการลงเวลา</a>
+            </p>
+            <p class="has-text-grey is-size-7 mt-4">ตัวอย่างอีเมลสำหรับ {{ selected_org.display_name }} · ผู้รับ: หัวหน้าหน่วยงาน</p>
+        </article>
+    </div>
+</section>
+{% endblock %}
