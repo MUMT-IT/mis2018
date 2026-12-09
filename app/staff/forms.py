@@ -1,13 +1,13 @@
 # -*- coding:utf-8 -*-
 
 from flask_wtf import FlaskForm
-from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, SelectField, SubmitField
+from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, DecimalField, SelectField, SubmitField
 from wtforms_alchemy import (model_form_factory, QuerySelectField, QuerySelectMultipleField)
 from .models import (StaffSeminar, StaffSeminarMission, StaffSeminarAttend, StaffSeminarObjective, StaffLeaveApprover
 , StaffAccount, StaffGroupPosition, StaffGroupDetail, StaffGroupAssociation, StaffHeadPosition)
 from ..models import Org
 from app.main import db
-from wtforms.validators import DataRequired, Length, NumberRange
+from wtforms.validators import DataRequired, Length, NumberRange, Optional, URL
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -119,11 +119,15 @@ class HeadPositionForm(ModelForm):
 
 class StaffLuckyDrawRoundForm(FlaskForm):
     name = StringField('ชื่อรอบ', validators=[DataRequired(), Length(max=255)])
+    start_at = StringField('วันและเวลาเริ่มต้น', validators=[Optional(), Length(max=16)])
+    end_at = StringField('วันและเวลาสิ้นสุด', validators=[Optional(), Length(max=16)])
     submit = SubmitField('สร้างรอบ')
 
 
 class StaffLuckyDrawPrizeForm(FlaskForm):
     name = StringField('ชื่อรางวัล', validators=[DataRequired(), Length(max=255)])
+    value = DecimalField('มูลค่า (บาท)', validators=[Optional(), NumberRange(min=0)], places=2)
+    image_url = StringField('URL รูปภาพ', validators=[Optional(), Length(max=2048), URL()])
     quantity = IntegerField('จำนวนรางวัล', validators=[DataRequired(), NumberRange(min=1)])
     submit = SubmitField('เพิ่มรางวัล')
 
