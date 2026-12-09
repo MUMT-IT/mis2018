@@ -88,6 +88,11 @@
                                         </span>
                                         <span>Export</span>
                                     </a>
+                                    <a class="button is-small is-info is-light is-rounded"
+                                       v-bind:href="'/comhealth/services/'+props.row.id+'/checkin-results'">
+                                        <span class="icon"><i class="fas fa-table" aria-hidden="true"></i></span>
+                                        <span>ผล check-in</span>
+                                    </a>
                                     <a class="button is-small is-link is-rounded" v-bind:href="'/comhealth/services/'+props.row.id+'/pre-register'">
                                         <span class="icon">
                                             <i class="fas fa-user-clock"></i>

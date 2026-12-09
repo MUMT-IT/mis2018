@@ -292,6 +292,8 @@ class ComHealthTest(db.Model):
     container_id = db.Column('container_id', db.ForeignKey('comhealth_containers.id'))
     container = db.relationship('ComHealthContainer', backref=db.backref('tests'))
     reimbursable = db.Column('reimbursable', db.Boolean(), default=False, info={'label': 'เบิกได้'})
+    display_order = db.Column(db.Integer, nullable=False, default=0, server_default='0',
+                              info={'label': 'ลำดับการแสดงผล'})
 
     def __str__(self):
         return self.name

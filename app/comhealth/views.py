@@ -238,6 +238,39 @@ def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
 
 
+def _test_order_version(tests):
+    values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.route('/admin/test-order', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_test_order():
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        ids = payload.get('ids')
+        if not isinstance(ids, list) or any(type(value) is not int for value in ids):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        tests = ComHealthTest.query.order_by(ComHealthTest.id).with_for_update().all()
+        if len(ids) != len(tests) or set(ids) != {test.id for test in tests}:
+            return jsonify(message='รายการ Test เปลี่ยนแปลง กรุณาโหลดหน้าใหม่ก่อนจัดลำดับ'), 409
+        if payload.get('version') != _test_order_version(tests):
+            return jsonify(message='ข้อมูลถูกแก้ไขระหว่างจัดลำดับ กรุณาโหลดหน้าใหม่'), 409
+        positions = {test_id: (index + 1) * 10 for index, test_id in enumerate(ids)}
+        for test in tests:
+            test.display_order = positions[test.id]
+        db.session.commit()
+        return jsonify(message='บันทึกลำดับเรียบร้อยแล้ว', version=_test_order_version(tests))
+    tests = ComHealthTest.query.order_by(
+        case((ComHealthTest.display_order == 0, 1), else_=0),
+        ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+    ).all()
+    return render_template('comhealth/admin/test_order.html', tests=tests, version=_test_order_version(tests))
+
+
 @comhealth.route('/admin/customers')
 @login_required
 @comhealth_admin_permission.require(http_exception=403)
@@ -4107,11 +4140,26 @@ def export_csv_page(service_id):
 # TODO: export the price of tests
 
 @comhealth.route('/services/<int:service_id>/to-csv', methods=['POST'])
+@comhealth.route('/services/<int:service_id>/checkin-results', methods=['GET', 'POST'], endpoint='checkin_results')
 @login_required
 def export_csv(service_id):
     # TODO: add employment types (number)
     # TODO: add organization + dept + unit
     service = ComHealthService.query.get_or_404(service_id)
+    web_results = request.endpoint == 'comhealth.checkin_results'
+    checkin_dates = []
+    if web_results:
+        local_date = db.func.date(db.func.timezone('Asia/Bangkok', ComHealthRecord.checkin_datetime))
+        checkin_dates = [row[0] for row in db.session.query(local_date).filter(
+            ComHealthRecord.service_id == service_id,
+            ComHealthRecord.labno.isnot(None),
+            ComHealthRecord.labno != '',
+            ComHealthRecord.checkin_datetime.isnot(None)
+        ).distinct().order_by(local_date.desc()).all()]
+    if web_results and request.method == 'GET':
+        return render_template('comhealth/checkin_results.html', service=service, rows=None,
+                               checkin_dates=checkin_dates,
+                               selected_date=checkin_dates[0].isoformat() if checkin_dates else '')
     export_date = request.form.get('export_date', '').strip()
     selected_date = None
     if export_date:
@@ -4123,7 +4171,14 @@ def export_csv(service_id):
                 continue
         if selected_date is None:
             flash('รูปแบบวันที่ไม่ถูกต้อง', 'warning')
-            return redirect(url_for('comhealth.export_csv_page', service_id=service_id))
+            return redirect(url_for('comhealth.checkin_results' if web_results else 'comhealth.export_csv_page',
+                                    service_id=service_id))
+    if web_results and selected_date is None:
+        flash('กรุณาเลือกวันที่', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
+    if web_results and selected_date not in checkin_dates:
+        flash('ไม่พบข้อมูล check-in ในวันที่เลือก', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
 
     def _to_bangkok(dt):
         if not dt:
@@ -4219,6 +4274,28 @@ def export_csv(service_id):
             u'{}'.format(reason),
             u'{}'.format(local_checkin.strftime('%Y-%m-%d %H:%M:%S') if local_checkin else ''),
         ]
+
+    if web_results:
+        test_column = headers.index('tests')
+        web_headers = headers[:test_column] + ['Profile', 'Group'] + headers[test_column + 1:]
+        rows = []
+        for record in query.yield_per(1000):
+            row = _serialize_row(record)
+            row[1] = record.customer.hn or '' if record.customer else ''
+            ordered_items = sorted(
+                (item for item in record.ordered_tests if item.test),
+                key=lambda item: (item.test.display_order == 0, item.test.display_order,
+                                  item.test.code or '', item.test.id, item.id)
+            )
+            profile_codes = ','.join(item.test.code for item in ordered_items
+                                     if item.profile_id is not None and item.test and item.test.code)
+            group_codes = ','.join(item.test.code for item in ordered_items
+                                   if item.group_id is not None and item.test and item.test.code)
+            row[test_column:test_column + 1] = [profile_codes, group_codes]
+            rows.append(row)
+        return render_template('comhealth/checkin_results.html', service=service,
+                               headers=web_headers, rows=rows, checkin_dates=checkin_dates,
+                               selected_date=selected_date.isoformat())
 
     def _stream_csv():
         rows_per_chunk = 500
