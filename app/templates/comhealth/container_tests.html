@@ -41,10 +41,15 @@
         <table class="table is-narrowed is-fullwidth is-striped">
             <tr>
                 <td>Labno Count: <b>{{ labnocount }}</b></td>
-                <td align="right">Check Container : <b>{{ checkincount }}</b></td>
+                <td align="right">Check Container : <b id="container-check-count">{{ checkincount }}</b></td>
             </tr>
         </table>
     </div>
+        <div class="buttons">
+            <button class="button is-info is-light" type="button" id="missing-container-filter"
+                    aria-pressed="false">แสดงเฉพาะที่ยังไม่ส่งหลอด</button>
+        </div>
+        <p id="container-status-message" class="has-text-danger" role="alert"></p>
         <table class="table is-narrowed is-fullwidth is-striped" id="containerTable">
             <thead>
             <th>Lab No.</th>
@@ -57,30 +62,33 @@
             </thead>
             <tbody>
             {% for rec in records %}
-            <tr>
+            {% set checkin = rec.container_checkins | selectattr('container_id', 'equalto', container.id)
+                | selectattr('checkin_datetime') | first %}
+            <tr data-container-received="{{ 'yes' if checkin and checkin.checkin_datetime else 'no' }}"
+                data-status-url="{{ url_for('comhealth.set_container_status', service_id=service.id, record_id=rec.id, container_id=container.id) }}">
                 <td>{{ rec.labno }}</td>
                 <td>{{ rec.customer.hn }}</td>
                 <td>{{ rec.customer.fullname }}</td>
                 <td>{{ rec.customer.phone }}</td>
                 <td>
-                    {% if rec.get_container_checkin(container.id) %}
+                    {% if checkin and checkin.checkin_datetime %}
                     <span class="icon">
                         <i class="fas fa-check-circle has-text-success"></i>
                     </span>
-                    <span class="help">{{ rec.get_container_checkin(container.id).checkin_datetime|localdatetime }}</span>
+                    <span class="help">{{ checkin.checkin_datetime|localdatetime }}</span>
                     {% endif %}
                 </td>
                 <td>{{','.join(tests[rec])}}</td>
                 <td>
-                    {% if rec.get_container_checkin(container.id) %}
-                    <a class="button is-small is-danger is-outlined"
+                    {% if checkin and checkin.checkin_datetime %}
+                    <a class="button is-small is-danger is-outlined container-toggle" aria-label="ยกเลิกรับหลอด"
                        href="{{ url_for('comhealth.uncheck_container', service_id=service.id, record_id=rec.id, container_id=container.id) }}">
                         <span class="icon">
                             <i class="fas fa-undo-alt"></i>
                         </span>
                     </a>
                     {% else %}
-                    <a class="button is-small is-light"
+                    <a class="button is-small is-light container-toggle" aria-label="รับหลอด"
                         href="{{ url_for('comhealth.check_container', service_id=service.id, record_id=rec.id, container_id=container.id) }}">
                         <span class="icon">
                             <i class="fas fa-check"></i>
@@ -101,7 +109,53 @@
     {{ super() }}
     <script>
     $(document).ready(function() {
-        $('#containerTable').DataTable();
+        let missingOnly = false;
+        $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+            if (settings.nTable.id !== 'containerTable' || !missingOnly) return true;
+            return settings.aoData[dataIndex].nTr.dataset.containerReceived === 'no';
+        });
+        const table = $('#containerTable').DataTable();
+        $('#containerTable').on('click', '.container-toggle', function(event) {
+            event.preventDefault();
+            const button = $(this);
+            if (button.hasClass('is-loading')) return;
+            const row = button.closest('tr');
+            const received = row.attr('data-container-received') !== 'yes';
+            button.addClass('is-loading').attr('aria-disabled', 'true');
+            $('#container-status-message').text('');
+            $.ajax({
+                url: row.attr('data-status-url'),
+                method: 'POST',
+                dataType: 'json',
+                data: {received: received ? 'yes' : 'no', csrf_token: {{ csrf_token()|tojson }}}
+            }).done(function(result) {
+                row.attr('data-container-received', result.received ? 'yes' : 'no');
+                const statusCell = table.cell(row[0], 4);
+                statusCell.data(result.received
+                    ? '<span class="icon"><i class="fas fa-check-circle has-text-success"></i></span><span class="help">' + result.checked_at + '</span>'
+                    : '');
+                button.toggleClass('is-danger is-outlined', result.received)
+                    .toggleClass('is-light', !result.received)
+                    .attr('aria-label', result.received ? 'ยกเลิกรับหลอด' : 'รับหลอด');
+                button.find('i').attr('class', result.received ? 'fas fa-undo-alt' : 'fas fa-check');
+                const count = $('#container-check-count');
+                count.text(Number(count.text()) + (result.received ? 1 : -1));
+                table.draw(false);
+            }).fail(function(xhr) {
+                const message = xhr.responseJSON && xhr.responseJSON.message;
+                $('#container-status-message').text(message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
+            }).always(function() {
+                button.removeClass('is-loading').removeAttr('aria-disabled');
+            });
+        });
+        $('#missing-container-filter').on('click', function() {
+            missingOnly = !missingOnly;
+            $(this).attr('aria-pressed', String(missingOnly))
+                .toggleClass('is-info', missingOnly)
+                .toggleClass('is-light', !missingOnly)
+                .text(missingOnly ? 'แสดงทั้งหมด' : 'แสดงเฉพาะที่ยังไม่ส่งหลอด');
+            table.draw();
+        });
     })
     </script>
 {% endblock %}
