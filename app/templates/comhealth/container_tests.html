@@ -1,5 +1,73 @@
 {% extends "base.html" %}
 {% include "comhealth/nav.html" %}
+{% block head %}
+    {{ super() }}
+    <style>
+        .container-actions {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin: 24px 0;
+        }
+        .container-actions .button {
+            min-height: 46px;
+            padding: 0 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+        }
+        #rack-panel[hidden] {
+            display: none !important;
+        }
+        .rack-table {
+            width: 95%;
+            max-width: 720px;
+            margin: 0 auto;
+            table-layout: fixed;
+            border-collapse: separate;
+            border-spacing: 4px;
+        }
+        .rack-table tr:nth-child(even) {
+            transform: translateX(5%);
+        }
+        .rack-table td {
+            padding: 3px;
+            text-align: center;
+        }
+        .rack-slot {
+            width: 100%;
+            padding: 0;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            aspect-ratio: 1;
+            border: 1px solid #8baeb7;
+            border-radius: 50%;
+            background: #ffffff;
+            color: #183d4b;
+            font-weight: 600;
+            font-size: clamp(0.75rem, 2vw, 1.15rem);
+        }
+        .rack-slot:disabled { cursor: default; }
+        .rack-slot:focus-visible { outline: 3px solid #3273dc; outline-offset: 2px; }
+        .rack-slot.is-received { background: #218c53; color: #ffffff; }
+        .rack-slot.is-pending { background: #d5d8dc; color: #222222; }
+        .rack-legend-dot {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 1px solid #8baeb7;
+            border-radius: 50%;
+            vertical-align: middle;
+            margin-right: 4px;
+            background: #ffffff;
+        }
+        .rack-legend-dot.is-received { background: #218c53; }
+        .rack-legend-dot.is-pending { background: #d5d8dc; }
+    </style>
+{% endblock %}
 {% block page_content %}
 <section class="section" id="app">
     <div class="container has-text-centered">
@@ -8,13 +76,38 @@
         <h1 class="subtitle">วันที่ {{ service.date }}</h1>
         {% include "messages.html" %}
         <hr>
-        <a href="{{ url_for('comhealth.scan_container', service_id=service.id, container_id=container.id) }}"
-           class="is-info is-medium button is-rounded">
-            <span class="icon">
-                <i class="fas fa-barcode"></i>
-            </span>
-            <span>Scan Barcode</span>
-        </a>
+        <div class="container-actions">
+            <a href="{{ url_for('comhealth.scan_container', service_id=service.id, container_id=container.id) }}"
+               class="button is-info">
+                <span class="icon"><i class="fas fa-barcode" aria-hidden="true"></i></span>
+                <span>Scan Barcode</span>
+            </a>
+            <button type="button" class="button is-info is-light" id="rack-toggle"
+                    aria-expanded="false" aria-controls="rack-panel">
+                <span class="icon"><i class="fas fa-th" aria-hidden="true"></i></span>
+                <span id="rack-toggle-label">แสดงผัง Rack 100 ช่อง</span>
+            </button>
+        </div>
+            <section class="box mb-5" id="rack-panel" hidden aria-labelledby="rack-title">
+                <h2 class="title is-5 has-text-centered" id="rack-title">ผัง Rack 100 ช่อง</h2>
+                <div class="select mb-3"><select id="rack-range" aria-label="ช่วง Lab No."></select></div>
+                <p class="mb-3">
+                    <span class="rack-legend-dot is-received" aria-hidden="true"></span> ส่งแล้ว
+                    · <span class="rack-legend-dot is-pending" aria-hidden="true"></span> ยังไม่ส่ง
+                    · <span class="rack-legend-dot" aria-hidden="true"></span> ไม่มีข้อมูล check-in สำหรับ Sample นี้
+                </p>
+                <table class="rack-table" aria-label="ตำแหน่งหลอด เรียงจากซ้ายไปขวา แถวละ 10 ช่อง">
+                    <tbody>
+                    {% for row in range(10) %}
+                        <tr>
+                            {% for col in range(10) %}
+                                <td><button type="button" class="rack-slot" data-slot="{{ row * 10 + col + 1 }}">{{ row * 10 + col + 1 }}</button></td>
+                            {% endfor %}
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </section>
         <hr>
         <form method="post" action="{{ url_for('comhealth.check_multi_container',service_id=service.id, container_id=container.id)}}">
         <div class="box">
@@ -66,7 +159,7 @@
                 | selectattr('checkin_datetime') | first %}
             <tr data-container-received="{{ 'yes' if checkin and checkin.checkin_datetime else 'no' }}"
                 data-status-url="{{ url_for('comhealth.set_container_status', service_id=service.id, record_id=rec.id, container_id=container.id) }}">
-                <td>{{ rec.labno }}</td>
+                <td>{{ rec.labno[-4:] if rec.labno else '' }}</td>
                 <td>{{ rec.customer.hn }}</td>
                 <td>{{ rec.customer.fullname }}</td>
                 <td>{{ rec.customer.phone }}</td>
@@ -109,19 +202,56 @@
     {{ super() }}
     <script>
     $(document).ready(function() {
+            $('#rack-toggle').on('click', function () {
+                const panel = document.getElementById('rack-panel');
+                panel.hidden = !panel.hidden;
+                this.setAttribute('aria-expanded', String(!panel.hidden));
+                document.getElementById('rack-toggle-label').textContent =
+                    panel.hidden ? 'แสดงผัง Rack 100 ช่อง' : 'ซ่อนผัง Rack 100 ช่อง';
+            });
+
         let missingOnly = false;
         $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
             if (settings.nTable.id !== 'containerTable' || !missingOnly) return true;
             return settings.aoData[dataIndex].nTr.dataset.containerReceived === 'no';
         });
         const table = $('#containerTable').DataTable();
-        $('#containerTable').on('click', '.container-toggle', function(event) {
+        const rackRecords = new Map();
+        table.rows().every(function() {
+            const node = this.node();
+            const labno = node.cells[0].textContent.trim();
+            const number = Number(labno.slice(-4));
+            if (number > 0) rackRecords.set(number, node);
+        });
+        const lastRack = Math.max(1, Math.ceil(Math.max(0, ...rackRecords.keys()) / 100));
+        for (let rack = 0; rack < lastRack; rack++) {
+            $('#rack-range').append(new Option((rack * 100 + 1) + '–' + (rack * 100 + 100), rack * 100));
+        }
+        function renderRack() {
+            const offset = Number($('#rack-range').val());
+            $('.rack-slot').each(function() {
+                const number = offset + Number(this.dataset.slot);
+                const record = rackRecords.get(number);
+                const received = record && record.dataset.containerReceived === 'yes';
+                const status = record ? (received ? 'ส่งแล้ว' : 'ยังไม่ส่ง') : 'ไม่มีข้อมูล check-in สำหรับ Sample นี้';
+                const busy = record && $(record).find('.container-toggle').hasClass('is-loading');
+                $(this).text(number).toggleClass('is-received', Boolean(received))
+                    .toggleClass('is-pending', Boolean(record && !received))
+                    .prop('disabled', !record || Boolean(busy))
+                    .attr('aria-busy', String(Boolean(busy)))
+                    .attr('title', number + ' · ' + status).attr('aria-label', number + ' ' + status);
+            });
+        }
+        $('#rack-range').on('change', renderRack);
+        renderRack();
+        function handleContainerToggle(event) {
             event.preventDefault();
             const button = $(this);
             if (button.hasClass('is-loading')) return;
             const row = button.closest('tr');
             const received = row.attr('data-container-received') !== 'yes';
             button.addClass('is-loading').attr('aria-disabled', 'true');
+            renderRack();
             $('#container-status-message').text('');
             $.ajax({
                 url: row.attr('data-status-url'),
@@ -130,6 +260,7 @@
                 data: {received: received ? 'yes' : 'no', csrf_token: {{ csrf_token()|tojson }}}
             }).done(function(result) {
                 row.attr('data-container-received', result.received ? 'yes' : 'no');
+                renderRack();
                 const statusCell = table.cell(row[0], 4);
                 statusCell.data(result.received
                     ? '<span class="icon"><i class="fas fa-check-circle has-text-success"></i></span><span class="help">' + result.checked_at + '</span>'
@@ -146,7 +277,16 @@
                 $('#container-status-message').text(message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
             }).always(function() {
                 button.removeClass('is-loading').removeAttr('aria-disabled');
+                renderRack();
             });
+        }
+        $('#containerTable').on('click', '.container-toggle', handleContainerToggle);
+        $('.rack-slot').on('click', function(event) {
+            const number = Number($('#rack-range').val()) + Number(this.dataset.slot);
+            const record = rackRecords.get(number);
+            if (record) {
+                handleContainerToggle.call($(record).find('.container-toggle')[0], event);
+            }
         });
         $('#missing-container-filter').on('click', function() {
             missingOnly = !missingOnly;

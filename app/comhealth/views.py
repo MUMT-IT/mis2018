@@ -9,6 +9,7 @@ import re
 import secrets
 import tempfile
 import time
+import unicodedata
 import zipfile
 import xlsxwriter
 from xlsxwriter.utility import cell_autofit_width
@@ -3592,26 +3593,42 @@ def export_specimens_summary(service_id):
                                             'strings_to_urls': False})
     sheet = workbook.add_worksheet('Specimens')
     heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5', 'text_wrap': True,
-                                   'valign': 'vcenter', 'border': 1})
-    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center'})
-    pending_format = workbook.add_format({'font_color': '#666666', 'align': 'center'})
-    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True})
-    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True})
+                                   'align': 'center', 'valign': 'vcenter', 'border': 1})
+    vertical_heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5',
+                                            'rotation': 90, 'align': 'center',
+                                            'valign': 'vcenter', 'border': 1})
+    cell_format = workbook.add_format({'border': 1, 'align': 'center', 'valign': 'vcenter'})
+    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'border': 1})
+    pending_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'border': 1})
+    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True, 'border': 1})
+    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True, 'border': 1})
     status_container_ids = {7, 3, 1, 2, 11, 12}
-    sheet.write_string(0, 0, 'Location')
-    sheet.write_string(0, 1, str(service.location or ''))
-    sheet.write_string(1, 0, 'Service Date')
-    sheet.write_string(1, 1, service.date.strftime('%d/%m/%Y') if service.date else '')
+    last_col = max(1, len(containers))
+    title_format = workbook.add_format({'bold': True, 'text_wrap': True})
+    legend_format = workbook.add_format({'text_wrap': True})
+    sheet.merge_range(0, 0, 0, last_col, 'Location ' + str(service.location or ''), title_format)
+    sheet.set_row(0, 30)
+    service_date = service.date.strftime('%d/%m/%Y') if service.date else ''
+    sheet.merge_range(1, 0, 1, last_col, 'Service Date ' + service_date, title_format)
+    sheet.merge_range(2, 0, 2, last_col,
+                      '✓ ส่งแล้ว    ○ ยังไม่ส่ง    ช่องว่าง = ไม่มีรายการตรวจที่ใช้ Container นี้',
+                      legend_format)
+    sheet.set_row(2, 30)
     header_row = 3
     sheet.write_string(header_row, 0, 'Lab No.', heading)
-    widths = [cell_autofit_width('Lab No.')] + [
-        cell_autofit_width(container.name or '') for container in containers
-    ]
+    widths = [cell_autofit_width('Lab No.')] + [0] * len(containers)
+    header_height = max((
+        cell_autofit_width(''.join(
+            char for char in (container.name or '').strip()
+            if unicodedata.category(char) not in ('Mn', 'Me')
+        )) for container in containers
+    ), default=0)
+    sheet.set_row(header_row, min(max(header_height * 0.75 + 18, 35), 409))
     for col, container in enumerate(containers, 1):
-        sheet.write_string(header_row, col, container.name or '', heading)
+        sheet.write_string(header_row, col, container.name or '', vertical_heading)
     for row, record in enumerate(records, header_row + 1):
         short_labno = record.labno[-4:]
-        sheet.write_string(row, 0, short_labno)
+        sheet.write_string(row, 0, short_labno, cell_format)
         widths[0] = max(widths[0], cell_autofit_width(short_labno))
         required = {item.test.container_id for item in record.ordered_tests if item.test}
         received = {entry.container_id for entry in record.container_checkins if entry.checkin_datetime}
@@ -3622,19 +3639,30 @@ def export_specimens_summary(service_id):
         for col, container in enumerate(containers, 1):
             if container.id in required:
                 is_received = container.id in received
+                symbol = '✓' if is_received else '○'
                 if container.id not in status_container_ids:
-                    text = ', '.join(sorted(codes[container.id]))
+                    text = '\n'.join(symbol + ' ' + code for code in sorted(codes[container.id])) or symbol
                     sheet.write_string(row, col, text,
                                        received_code_format if is_received else pending_code_format)
                 else:
-                    text = 'ส่งแล้ว' if is_received else 'ยังไม่ส่ง'
+                    text = symbol
                     sheet.write_string(row, col, text,
                                        received_format if is_received else pending_format)
-                widths[col] = max(widths[col], cell_autofit_width(text))
+                widths[col] = max(widths[col], max(cell_autofit_width(line) for line in text.split('\n')))
+            else:
+                sheet.write_blank(row, col, None, cell_format)
     for col, width in enumerate(widths):
-        sheet.set_column_pixels(col, col, max(width, 90))
+        sheet.set_column_pixels(col, col, min(max(width + 8, 35), 120))
     sheet.freeze_panes(header_row + 1, 1)
     sheet.autofilter(header_row, 0, header_row + len(records), len(containers))
+    sheet.set_paper(9)
+    sheet.set_landscape()
+    sheet.set_margins(0.25, 0.25, 0.3, 0.3)
+    sheet.fit_to_pages(1, 0)
+    sheet.repeat_rows(0, header_row)
+    sheet.print_area(0, 0, header_row + len(records), last_col)
+    sheet.print_black_and_white()
+    sheet.set_footer('หน้า &P / &N')
     workbook.close()
     output.seek(0)
     return send_file(output, download_name=f'specimens_{service_id}.xlsx', as_attachment=True,
