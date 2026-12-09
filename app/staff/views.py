@@ -1131,7 +1131,7 @@ def calculate_leave_quota_limit(staff_id, quota_id, date_time):
             quota_limit = quota.first_year if not quota.min_employed_months else 0
     return quota_limit
 
-def get_seminar_yearly_budget(staff_account_id, start_datetime):
+def get_seminar_yearly_budget(staff_account_id, start_datetime, commit=True):
     START_FISCAL_DATE, _ = get_fiscal_date(start_datetime)
     NEXT_FISCAL_DATE = datetime(START_FISCAL_DATE.year + 1, 10, 1)
     yearly_budget = SeminarYearlyBudget.query.filter_by(staff_account_id=staff_account_id,
@@ -1155,7 +1155,8 @@ def get_seminar_yearly_budget(staff_account_id, start_datetime):
     yearly_budget.budget = total_budget
     yearly_budget.total_used = total_used
     yearly_budget.remaining = total_budget - total_used
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return yearly_budget
 
 def get_org_and_children_ids(org):
@@ -2639,6 +2640,143 @@ def record_each_request_leave_request(request_id):
                            upload_file_url=upload_file_url, is_hr=is_hr, lower_approver=lower_approver,
                            lower_approver_position=lower_approver_position, middle_approver=middle_approver,
                            middle_approver_position=middle_approver_position)
+
+
+@staff.route('/leave/<int:request_id>/record/info/download-docx')
+@login_required
+def download_leave_request_docx(record_id):
+    attend = StaffLeaveRequest.query.get_or_404(record_id)
+    template_path = os.path.join(current_app.root_path, 'static', 'docs', 'leave-request.docx')
+    logo_path = os.path.join(current_app.root_path, 'static', 'img', 'logo-MU_blackwhite.png')
+    if not all(os.path.isfile(path) for path in (template_path, logo_path)):
+        current_app.logger.error('Leave Word export assets missing: %s', ', '.join(
+            path for path in (template_path, logo_path) if not os.path.isfile(path)
+        ))
+        flash('ไม่สามารถดาวน์โหลดไฟล์ Word ได้ เนื่องจากระบบยังไม่มีไฟล์แม่แบบหรือโลโก้ '
+              'กรุณาแจ้งผู้ดูแลระบบ และใช้ไฟล์ PDF ระหว่างนี้', 'warning')
+        return redirect(url_for('staff.record_each_request_leave_request', record_id=record_id,
+                                bulk_ids=request.args.get('bulk_ids')))
+    bulk_ids = [int(value) for value in request.args.get('bulk_ids', '').split(',') if value.strip().isdigit()]
+    attendees = []
+    if bulk_ids:
+        queried_attendees = StaffSeminarAttend.query.filter(
+            StaffSeminarAttend.id.in_(bulk_ids),
+            StaffSeminarAttend.seminar_id == attend.seminar_id,
+        ).all()
+        attendee_map = {item.id: item for item in queried_attendees}
+        attendees = [attendee_map[item_id] for item_id in bulk_ids if item_id in attendee_map]
+    if not attendees:
+        attendees = [attend]
+    attendee_names = [str(item.staff.personal_info) for item in attendees]
+
+    def local_datetime(value):
+        if not value:
+            return None
+        return tz.localize(value) if value.tzinfo is None else value.astimezone(tz)
+
+    start_date = local_datetime(attend.start_datetime)
+    end_date = local_datetime(attend.end_datetime)
+    thai_months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+                   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']
+
+    def thai_date(value):
+        return f'{value.day} {thai_months[value.month - 1]} {value.year + 543}' if value else '-'
+
+    org = attend.staff.personal_info.org
+    org_name = org.parent.name if org and org.parent else (org.name if org else 'คณะเทคนิคการแพทย์')
+
+    def time_text(value):
+        return value.strftime('%H:%M') if value else ''
+
+    start_time = time_text(start_date)
+    end_time = time_text(end_date)
+    signature_names = ' '.join(f'{idx}) {name}' for idx, name in enumerate(attendee_names, 1)) \
+        if len(attendee_names) > 1 else (attendee_names[0] if attendee_names else '-')
+    signer = attend.lower_level_approver if attend.lower_level_approver else None
+    signer_name = signer.fullname_with_full_position if signer else ''
+    doc_approver = StaffSeminarDocumentApprover.query.filter_by(seminar_attend=attend).first()
+    signer_position = doc_approver.position.position if doc_approver and doc_approver.position else ''
+    _, END_FISCAL_DATE = get_fiscal_date(attend.start_datetime)
+    fiscal_year = END_FISCAL_DATE.year + 543
+
+    replacements = {
+        '{{ org_name }}': org_name,
+        '{{ proposer_list_text }}': signature_names,
+        '{{ approver }}': signer_name,
+        '{{ approver_position }}': signer_position,
+    }
+
+    document = Document(template_path)
+    for drawing in document._element.body.xpath('.//wp:anchor'):
+        drawing.getparent().remove(drawing)
+
+    header_paragraph = document.paragraphs[0]
+    header_paragraph.text = ''
+    for paragraph in document.paragraphs[1:3]:
+        paragraph._element.getparent().remove(paragraph._element)
+    header_table = document.add_table(rows=1, cols=5)
+    header_table.autofit = False
+    header_table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    # PDF widths are points; convert them to centimeters for Word.
+    widths = [Cm(value * 0.0352777778) for value in (100, 92, 66, 212, 1)]
+    for cell, width in zip(header_table.rows[0].cells, widths):
+        cell.width = width
+        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+        for paragraph in cell.paragraphs:
+            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            paragraph.paragraph_format.space_after = 0
+            paragraph.paragraph_format.space_before = 0
+    header_table.rows[0].cells[2].paragraphs[0].add_run().add_picture(logo_path, width=Cm(2.0))
+    org_paragraph = header_table.rows[0].cells[3].paragraphs[0]
+    org_run = org_paragraph.add_run(f'{org_name}\nคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\nโทร. 02-441-4371')
+    # Set every script font explicitly: table styles and theme fonts can
+    # otherwise substitute a different font for Thai text.
+    org_run.font.name = 'TH SarabunPSK'
+    org_run.font.size = Pt(16)
+    org_run.font.complex_script = True
+    org_run.font.bold = False
+    org_run.font.cs_bold = False
+    run_properties = org_run._r.get_or_add_rPr()
+    fonts = run_properties.get_or_add_rFonts()
+    for script in ('ascii', 'hAnsi', 'eastAsia', 'cs'):
+        fonts.set(qn(f'w:{script}'), 'TH SarabunPSK')
+    for theme in ('asciiTheme', 'hAnsiTheme', 'eastAsiaTheme', 'cstheme'):
+        fonts.attrib.pop(qn(f'w:{theme}'), None)
+    complex_size = OxmlElement('w:szCs')
+    complex_size.set(qn('w:val'), '32')
+    run_properties.append(complex_size)
+    org_paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    # Keep the header in the original first-paragraph position, ahead of the
+    # memo metadata, and remove the now-empty placeholder paragraph.
+    header_paragraph._p.addnext(header_table._tbl)
+    header_paragraph._element.getparent().remove(header_paragraph._element)
+    for paragraph in document.paragraphs:
+        original_text = paragraph.text
+        if not any(token in original_text for token in replacements):
+            continue
+        rendered_text = original_text
+        for token, value in replacements.items():
+            rendered_text = rendered_text.replace(token, str(value or ''))
+        if paragraph.runs:
+            paragraph.runs[0].text = rendered_text
+            for run in paragraph.runs[1:]:
+                run.text = ''
+    # Replace each existing footer-slot paragraph's full text while retaining
+    # the paragraph formatting and the first run's character formatting.
+    for paragraph in document.paragraphs:
+        if 'จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ' in paragraph.text:
+            paragraph.paragraph_format.keep_with_next = True
+    if document.paragraphs:
+        document.paragraphs[-2].paragraph_format.keep_with_next = True
+    output = BytesIO()
+    document.save(output)
+    output.seek(0)
+    return send_file(
+        output,
+        mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        as_attachment=True,
+        download_name=f'leave-request-{record_id}.docx',
+    )
 
 
 @staff.route('/leave/requests/search')
@@ -7728,9 +7866,38 @@ def edit_seminar_attend(attend_id):
 @login_required
 @secretary_permission.require()
 def seminar_batch_history():
+    current_fiscal_year = convert_to_fiscal_year(date.today())
+    fiscal_year = request.args.get('fiscal_year', type=int) or current_fiscal_year
+    query = StaffSeminarAttend.query
+    selected_org = Org.query.filter(Org.id == current_user.personal_info.org_id).first()
+    org_ids = get_org_and_children_ids(selected_org)
+    all_seminar = query.join(StaffSeminarAttend.seminar).join(StaffSeminarAttend.staff) \
+        .join(StaffAccount.personal_info) \
+        .join(StaffPersonalInfo.org).filter(StaffPersonalInfo.org_id.in_(org_ids))
+    earliest_attend_date = all_seminar.with_entities(func.min(StaffSeminarAttend.start_datetime)).scalar()
+    first_fiscal_year = min(
+        current_fiscal_year,
+        convert_to_fiscal_year(earliest_attend_date) if earliest_attend_date else current_fiscal_year,
+    )
+    fiscal_year_options = list(range(current_fiscal_year, first_fiscal_year - 1, -1))
+    if fiscal_year not in fiscal_year_options:
+        fiscal_year = current_fiscal_year
+
+    start_date, end_date = get_start_end_date_for_fiscal_year(fiscal_year)
+    start_datetime = tz.localize(datetime.combine(start_date, time.min))
+    end_datetime = tz.localize(datetime.combine(end_date + timedelta(days=1), time.min))
     batches = StaffSeminarBatch.query.filter_by(created_by_id=current_user.id) \
-        .order_by(StaffSeminarBatch.created_at.desc()).all()
-    return render_template('staff/seminar_batch_history.html', batches=batches)
+        .join(StaffSeminarBatch.attends).filter(
+            StaffSeminarAttend.start_datetime >= start_datetime,
+            StaffSeminarAttend.start_datetime < end_datetime,
+        ).distinct().order_by(StaffSeminarBatch.created_at.desc()).all()
+    all_seminar = all_seminar.filter(
+        StaffSeminarAttend.start_datetime >= start_datetime,
+        StaffSeminarAttend.start_datetime < end_datetime,
+    ).order_by(StaffSeminarAttend.start_datetime.desc())
+    return render_template('staff/seminar_batch_history.html', batches=batches,
+                           all_seminar=all_seminar, fiscal_year=fiscal_year,
+                           fiscal_year_options=fiscal_year_options)
 
 
 @staff.route('/seminar/batch/<int:batch_id>')
@@ -8365,6 +8532,7 @@ def delete_participant(attend_id):
 @login_required
 def show_seminar_info_each_person(record_id):
     attend = StaffSeminarAttend.query.get(record_id)
+    prevent_edit = request.args.get('prevent_edit', '').lower() in {'1', 'true', 'yes'}
     bulk_ids_param = request.args.get('bulk_ids', '').strip()
     bulk_ids = []
     if bulk_ids_param:
@@ -8480,7 +8648,8 @@ def show_seminar_info_each_person(record_id):
                            seminar_start_date_thai=seminar_start_date_thai,
                            seminar_end_date_thai=seminar_end_date_thai,
                            approver=approver, approver_position=approver_position, idp_value=idp_value,
-                           idp_pre_item=idp_pre_item, idp_item=idp_item, is_deduct_transfer=is_deduct_transfer)
+                           idp_pre_item=idp_pre_item, idp_item=idp_item, is_deduct_transfer=is_deduct_transfer,
+                           prevent_edit=prevent_edit)
 
 
 @staff.route('/seminar/info/<int:record_id>/download-docx')
@@ -8954,6 +9123,54 @@ def recalculate_seminar_budget(fiscal_year, staff_account_id):
     staff = StaffAccount.query.get(staff_account_id)
     flash('update วงเงินอบรมปีงบประมาณ {} ของ {} เรียบร้อยแล้ว'.format(int(fiscal_year), staff.personal_info), 'success')
     return redirect(url_for('staff.seminar_yearly_budgets'))
+
+
+@staff.route('/seminar/yearly-budgets/recalculate-all', methods=['POST'])
+@hr_permission.require()
+def recalculate_all_seminar_budgets():
+    fiscal_year = request.form.get('fiscal_year', type=int)
+    current_fiscal_year = convert_to_fiscal_year(date.today())
+    if not fiscal_year or fiscal_year < 1900 or fiscal_year > current_fiscal_year + 1:
+        flash('ไม่พบปีงบประมาณที่ต้องการคำนวณ', 'warning')
+        return redirect(url_for('staff.seminar_yearly_budgets'))
+
+    start_fiscal_date, _ = get_start_end_date_for_fiscal_year(fiscal_year)
+    active_staff_accounts = StaffAccount.query.join(
+        StaffPersonalInfo,
+        StaffAccount.personal_id == StaffPersonalInfo.id,
+    ).filter(
+        StaffPersonalInfo.retirement_date.is_(None),
+        StaffPersonalInfo.resignation_date.is_(None),
+        or_(StaffPersonalInfo.retired.is_(False), StaffPersonalInfo.retired.is_(None)),
+    ).all()
+
+    try:
+        for staff_account in active_staff_accounts:
+            get_seminar_yearly_budget(
+                staff_account.id,
+                start_fiscal_date,
+                commit=False,
+            )
+        db.session.commit()
+        flash(
+            'คำนวณวงเงินอบรมปีงบประมาณ {} ของบุคลากรทั้งหมด {} คนเรียบร้อยแล้ว'.format(
+                fiscal_year, len(active_staff_accounts)
+            ),
+            'success',
+        )
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Failed to recalculate seminar yearly budgets for all staff')
+        flash('คำนวณวงเงินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'danger')
+
+    redirect_filters = {'fiscal_year': fiscal_year}
+    org_id = request.form.get('org')
+    staff_id = request.form.get('staff')
+    if org_id:
+        redirect_filters['org'] = org_id
+    if staff_id:
+        redirect_filters['staff'] = staff_id
+    return redirect(url_for('staff.seminar_yearly_budgets', **redirect_filters))
 
 
 @staff.route('/api/time-report')

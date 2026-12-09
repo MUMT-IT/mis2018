@@ -303,7 +303,7 @@
         <div class="columns">
             <div class="column">
                 <div class="buttons is-centered">
-                    {% if not seminar_attend.seminar_approval %}
+                    {% if not prevent_edit and not seminar_attend.seminar_approval %}
                         {% if not proposer_names|length > 1 %}
                         <a href="{{ url_for('staff.edit_seminar_attend', attend_id=seminar_attend.id) }}" class="button is-info">
                             <span class="icon"><i class="fas fa-edit"></i></span>
@@ -322,6 +322,14 @@
                         </span>
                             <span>หน้าหลักการอบรม</span>
                     </a>
+                    {% if prevent_edit %}
+                        <a href="{{ url_for('staff.seminar_batch_history') }}" class="button is-light">
+                            <span class="icon">
+                                <i class="fas fa-arrow-left"></i>
+                            </span>
+                                <span>รายการอบรมสำหรับธุรการ</span>
+                        </a>
+                    {% endif %}
                 </div>
             </div>
         </div>
