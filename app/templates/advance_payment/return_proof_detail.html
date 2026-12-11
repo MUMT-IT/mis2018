@@ -10,7 +10,7 @@
   <p class="text-uppercase fw-bold text-muted small mb-1 pt-3" style="letter-spacing: 0.1em;">ตรวจสอบหลักฐาน</p>
   <h1 class="fw-bold display-6 mb-2">รายละเอียดไฟล์หลักฐานเอกสารส่งใช้เงินยืม</h1>
 </header>
-{% if can_download_return_detail(return_detail) %}
+{% if can_download_return_detail(return_detail) or can_edit_return_detail %}
   {% with document=return_detail, pdf_export_url=url_for('advance_payment.export_ticket_return_pdf', return_id=return_detail.id), pdf_reference_editable=False %}
     {% include 'advance_payment/_pdf_reference_modal.html' %}
   {% endwith %}
@@ -53,19 +53,20 @@
         {% endif %}
       </div>
     </div>
-    {% if can_download_return_detail(return_detail) %}
-      <div class="d-flex gap-2 justify-content-md-end mt-3">
-          <button type="button" class="btn btn-outline-dark btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#pdfReferenceModal">
-            <i class="bi bi-file-earmark-pdf me-1"></i> ดาวน์โหลดเอกสารขออนุมัติเบิกจ่าย
-          </button>
-      </div>
-    {% endif %}
     {% if can_edit_return_detail %}
       <div class="d-flex gap-2 justify-content-md-end mt-3">
         <a class="btn btn-outline-warning btn-sm fw-bold px-3 py-2"
            href="{{ url_for('advance_payment.verification_view', ticket_id=borrowing_ticket.id, edit_return_id=return_detail.id) }}#return_block_ticket_{{ borrowing_ticket.id }}">
           <i class="bi bi-pencil-square me-1"></i>แก้ไขข้อมูลเอกสาร
         </a>
+      </div>
+    {% endif %}
+{#    changed flow of generate pdf from finance req (11 dec 2026) #}
+    {% if can_download_return_detail(return_detail) or can_edit_return_detail %}
+      <div class="d-flex gap-2 justify-content-md-end mt-3">
+          <button type="button" class="btn btn-outline-dark btn-sm fw-bold px-3 py-2" data-bs-toggle="modal" data-bs-target="#pdfReferenceModal">
+            <i class="bi bi-file-earmark-pdf me-1"></i> ดาวน์โหลดเอกสารขออนุมัติเบิกจ่าย
+          </button>
       </div>
     {% endif %}
     {% if advance_payment_role != 'finance' and return_detail.status_code == 'EDIT_CONFIRMATION_REQUIRED' %}

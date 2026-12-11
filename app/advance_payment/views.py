@@ -2945,7 +2945,15 @@ def _send_notification_email(target_object, object_type="ticket", extra_ctx=None
         object_type=object_type,
         extra_ctx=extra_ctx,
     )
-    recipient_email_sent = _deliver_advance_payment_email(email_data)
+    if not current_app.debug:
+        recipient_email_sent = _deliver_advance_payment_email(email_data)
+    else:
+        print(
+            email_data["to_emails"],
+            email_data["subject"],
+            email_data["body"],
+        )
+        recipient_email_sent = False
 
     return recipient_email_sent
 
@@ -5712,15 +5720,35 @@ def export_ticket_pdf(ticket_id):
 @bp.route("/finance/dashboard")
 @module_role_required(finance_permission, FINANCE_SYSTEM, FINANCE_SYSTEM)
 def finance_dashboard():
-    borrowing_tickets = db.session.query(BorrowingTicket).order_by(BorrowingTicket.id.desc()).all()
+    borrower_org_loader = joinedload(BorrowingTicket.borrower_user).joinedload(
+        StaffAccount.personal_info
+    ).joinedload(StaffPersonalInfo.org)
+    borrowing_tickets = (
+        db.session.query(BorrowingTicket)
+        .options(borrower_org_loader)
+        .order_by(BorrowingTicket.id.desc())
+        .all()
+    )
     return_details = (
         db.session.query(ReturnDetail)
+        .options(
+            joinedload(ReturnDetail.borrowing_ticket)
+            .joinedload(BorrowingTicket.borrower_user)
+            .joinedload(StaffAccount.personal_info)
+            .joinedload(StaffPersonalInfo.org)
+        )
         .filter(ReturnDetail.status_id != _status_id("return_detail", code="DRAFT"))
         .order_by(ReturnDetail.id.desc())
         .all()
     )
     parcel_returns = (
         db.session.query(ParcelReturnDetail)
+        .options(
+            joinedload(ParcelReturnDetail.borrowing_ticket)
+            .joinedload(BorrowingTicket.borrower_user)
+            .joinedload(StaffAccount.personal_info)
+            .joinedload(StaffPersonalInfo.org)
+        )
         .filter(ParcelReturnDetail.status_id != _status_id("parcel_return", code="DRAFT"))
         .order_by(ParcelReturnDetail.id.desc())
         .all()
@@ -12090,23 +12118,23 @@ def export_ticket_return_pdf(return_id):
         abort(404)
     if _selected_system() == FINANCE_SYSTEM and return_detail.status_id == _status_id_for_record(return_detail, "DRAFT"):
         abort(404)
-    if _selected_system() == FINANCE_SYSTEM:
-        can_download = bool(return_detail.approved_at)
-    else:
-        can_download = can_download_return_detail(return_detail)
-    if not can_download:
-        abort(403)
-
     borrowing_ticket = db.session.query(BorrowingTicket).get(return_detail.ticket_id)
     if not borrowing_ticket:
         abort(404)
-
-    if (
-        _selected_system() == ADVANCE_PAYMENT_SYSTEM
-        and not _can_access_return_detail(
-            _current_user_id(), return_detail, borrowing_ticket
+    if _selected_system() == FINANCE_SYSTEM:
+        can_download = bool(return_detail.approved_at)
+    else:
+        can_download = bool(
+            can_download_return_detail(return_detail)
+            or _can_edit_return_detail(
+                _current_user_id(), return_detail, borrowing_ticket
+            )
         )
-    ):
+        if not _can_access_return_detail(
+            _current_user_id(), return_detail, borrowing_ticket
+        ):
+            abort(403)
+    if not can_download:
         abort(403)
 
     if request.method == "GET":
