@@ -39,6 +39,12 @@ class ScbPaymentServiceApiClientAccount(db.Model):
         print('The client secret is {}. Please keep it safe.'.format(secret))
 
 
+class ScbPaymentNotificationRecipient(db.Model):
+    __tablename__ = 'scb_payment_notification_recipients'
+    staff_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), primary_key=True)
+    created_at = db.Column(db.DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class ScbPaymentRecord(db.Model):
     __tablename__ = 'scb_payment_records'
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)

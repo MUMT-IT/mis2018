@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block page_content %}
+<section class="section">
+    <div class="container">
+        <div class="columns is-centered">
+            <div class="column is-9-tablet is-7-desktop">
+                <div class="mb-5">
+                    <h1 class="title is-3">Payment Notification Settings</h1>
+                    <p class="subtitle is-6">ตั้งค่าการแจ้งเตือนและจัดการรายการชำระเงิน</p>
+                </div>
+
+                <div class="box">
+                    {% include "messages.html" %}
+                    <form method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="field">
+                            <label class="label" for="notification-employees">พนักงานผู้รับการแจ้งเตือน</label>
+                            <div class="control">
+                                <select id="notification-employees" name="employee_ids" multiple required>
+                                    {% for employee in employees %}
+                                        <option value="{{ employee.id }}" {% if employee.id|string in selected_employee_ids %}selected{% endif %}>{{ employee.fullname }}{% if employee.email %} — {{ employee.email }}{% endif %}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <p class="help">พิมพ์ชื่อหรืออีเมลเพื่อค้นหาพนักงาน</p>
+                        </div>
+                        <div class="field">
+                            <button class="button is-info" type="submit">
+                                <span class="icon"><i class="fa-solid fa-floppy-disk"></i></span>
+                                <span>บันทึกผู้รับการแจ้งเตือน</span>
+                            </button>
+                            <button class="button is-light" id="preview-notification" type="button">
+                                <span class="icon"><i class="fa-solid fa-envelope-open-text"></i></span>
+                                <span>ทดสอบการแจ้งเตือน</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="modal" id="notification-preview-modal" aria-hidden="true">
+                    <div class="modal-background" data-close-notification-preview></div>
+                    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="notification-preview-title">
+                        <header class="modal-card-head">
+                            <p class="modal-card-title" id="notification-preview-title">ตัวอย่างอีเมลแจ้งเตือน QR Payment</p>
+                            <button class="delete" type="button" aria-label="ปิด" data-close-notification-preview></button>
+                        </header>
+                        <section class="modal-card-body">
+                            <p class="mb-2"><strong>ผู้รับ:</strong> <span id="preview-recipients"></span></p>
+                            <p class="mb-2"><strong>หัวข้อ:</strong> <span id="preview-subject"></span></p>
+                            <hr>
+                            <pre id="preview-message" style="white-space: pre-wrap; font-family: inherit; background: transparent; padding: 0;"></pre>
+                        </section>
+                        <footer class="modal-card-foot">
+                            <p class="has-text-grey is-size-7">ตัวอย่างเท่านั้น — ไม่มีการส่งอีเมล</p>
+                        </footer>
+                    </div>
+                </div>
+
+                <nav class="panel mt-5" aria-label="Payment notification settings menu">
+                    <p class="panel-heading">เมนูจัดการ</p>
+                    <a class="panel-block" href="{{ url_for('scb_payment.landing') }}">
+                        <span class="panel-icon"><i class="fa-solid fa-qrcode" aria-hidden="true"></i></span>
+                        QR Payment
+                        <span class="icon ml-auto"><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>
+                    </a>
+                </nav>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block vendor_styles %}
+    {{ super() }}
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+    <style>
+        .select2-container { width: 100% !important; }
+        .select2-container--default .select2-selection--single {
+            border: 1px solid #dbdbdb;
+            border-radius: 4px;
+            height: 2.5em;
+            padding: 0.25em 0.5em;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__rendered { line-height: 2em; }
+        .select2-container--default .select2-selection--single .select2-selection__arrow { height: 2.5em; }
+    </style>
+{% endblock %}
+
+{% block scripts %}
+    {{ super() }}
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script>
+        $(function () {
+            $('#notification-employees').select2({
+                placeholder: 'เลือกพนักงานได้หลายคน',
+                width: '100%'
+            });
+
+            var previewModal = document.getElementById('notification-preview-modal');
+            function closePreview() {
+                previewModal.classList.remove('is-active');
+                previewModal.setAttribute('aria-hidden', 'true');
+            }
+
+            $('#preview-notification').on('click', function () {
+                var selected = Array.from(document.getElementById('notification-employees').selectedOptions);
+                var recipients = selected.map(function (option) {
+                    return option.textContent.trim();
+                });
+                document.getElementById('preview-recipients').textContent = recipients.length
+                    ? recipients.join(', ')
+                    : 'ยังไม่ได้เลือกผู้รับ';
+                document.getElementById('preview-subject').textContent =
+                    'แจ้งเตือน QR Payment บริการอัตโนมัติแจ้งเตือนการทำธุรกรรมของคุณ [ชื่อผู้จ่าย]';
+                document.getElementById('preview-message').textContent =
+                    'เรียนผู้รับการแจ้งเตือน\\n\\n' +
+                    'แจ้งเตือนชื่อผู้จ่าย [ชื่อผู้จ่าย] ผู้รับ [ชื่อผู้รับ] จำนวน [จำนวนเงิน] ' +
+                    'ref1: [ref1] ref2: [ref2] transaction id: [transaction id]\\n\\n' +
+                    '======================================================\\n' +
+                    'อีเมลฉบับนี้เป็นการแจ้งข้อมูลจากระบบอัตโนมัติ กรุณาอย่าตอบกลับ ' +
+                    'หากมีข้อสงสัยหรือต้องการสอบถามรายละเอียดเพิ่มเติม ปัญหาใดๆเกี่ยวกับเว็บไซต์กรุณาติดต่อ yada.boo@mahidol.ac.th หน่วยข้อมูลและสารสนเทศ\\n' +
+                    'This email was sent by an automated system. Please do not reply. ' +
+                    'If you have any problem about website, please contact the IT unit.';
+                previewModal.classList.add('is-active');
+                previewModal.setAttribute('aria-hidden', 'false');
+            });
+
+            $('[data-close-notification-preview]').on('click', closePreview);
+            $(document).on('keydown', function (event) {
+                if (event.key === 'Escape' && previewModal.classList.contains('is-active')) {
+                    closePreview();
+                }
+            });
+        });
+    </script>
+{% endblock %}

@@ -3,13 +3,14 @@ import arrow
 import os
 
 import requests
-from flask import jsonify, request, render_template, url_for, current_app
+from flask import jsonify, request, render_template, url_for, current_app, redirect, flash, abort
+from flask_login import login_required
 from flask_jwt_extended import (create_access_token, get_jwt_identity, jwt_required, get_current_user,
                                 create_refresh_token)
 from werkzeug.security import check_password_hash
 
 from . import scb_payment
-from .models import ScbPaymentServiceApiClientAccount, ScbPaymentRecord
+from .models import ScbPaymentServiceApiClientAccount, ScbPaymentRecord, ScbPaymentNotificationRecipient
 from ..main import csrf, db
 import uuid
 from flask_mail import Message
@@ -292,14 +293,24 @@ def confirm_payment():
     except Exception as e:
         print(f"[SCB_CONFIRM_PAYMENT] Failed to mark RegisterPayment paid: {e}")
     title = 'แจ้งเตือน QR Payment บริการอัตโนมัติแจ้งเตือนการทำธุรกรรมของคุณ {}'.format(record.payer_name)
-    message = 'เรียน คุณพิชญาสินี\n\n แจ้งเตือนชื่อผู้จ่าย {} ผู้รับ {} จำนวน {} ref1: {} ref2: {} transaction id: {}' \
+    message = 'เรียนผู้รับการแจ้งเตือน\n\n แจ้งเตือนชื่อผู้จ่าย {} ผู้รับ {} จำนวน {} ref1: {} ref2: {} transaction id: {}' \
         .format(record.payer_name, record.payee_name, record.amount, record.bill_payment_ref1, record.bill_payment_ref2, record.transaction_id)
     message += '\n\n======================================================'
     message += '\nอีเมลฉบับนี้เป็นการแจ้งข้อมูลจากระบบอัตโนมัติ กรุณาอย่าตอบกลับ ' \
                'หากมีข้อสงสัยหรือต้องการสอบถามรายละเอียดเพิ่มเติม ปัญหาใดๆเกี่ยวกับเว็บไซต์กรุณาติดต่อ yada.boo@mahidol.ac.th หน่วยข้อมูลและสารสนเทศ '
     message += '\nThis email was sent by an automated system. Please do not reply.' \
                ' If you have any problem about website, please contact the IT unit.'
-    send_mail(['pichayasini.jit@mahidol.ac.th'], title, message)
+    from app.staff.models import StaffAccount
+    recipient_ids = [item.staff_id for item in ScbPaymentNotificationRecipient.query.all()]
+    recipients = [
+        employee.email
+        for employee in StaffAccount.query.filter(StaffAccount.id.in_(recipient_ids)).all()
+        if employee.is_active and employee.email and employee.email.strip()
+    ] if recipient_ids else []
+    if recipients:
+        send_mail(recipients, title, message)
+    else:
+        current_app.logger.warning('QR Payment confirmation received with no configured email recipients.')
     print(data)
     return jsonify({
         'resCode': '00',
@@ -313,6 +324,56 @@ def confirm_payment():
 def test_login():
     current_user = get_current_user()  # return an account object from the user_loader_callback_loader
     return jsonify(logged_in_as=current_user.account_id), 200
+
+
+@scb_payment.route('/')
+def landing():
+    return render_template('scb_payment_service/index.html')
+
+
+@scb_payment.route('/payment-notification-settings', methods=['GET', 'POST'])
+@login_required
+def payment_notification_settings():
+    from app.roles import admin_permission
+
+    if not admin_permission.can():
+        abort(403)
+
+    from app.staff.models import StaffAccount
+
+    employees = sorted(
+        StaffAccount.get_active_accounts(),
+        key=lambda employee: (employee.fullname or '').casefold()
+    )
+    if request.method == 'POST':
+        selected_ids = set(request.form.getlist('employee_ids'))
+        active_employees = {
+            str(employee.id): employee
+            for employee in employees
+            if employee.email and employee.email.strip()
+        }
+        invalid_ids = selected_ids - set(active_employees)
+        if invalid_ids or not selected_ids:
+            flash('เลือกพนักงานที่มีอีเมลอย่างน้อยหนึ่งคน', 'warning')
+        else:
+            ScbPaymentNotificationRecipient.query.delete(synchronize_session=False)
+            db.session.add_all(
+                ScbPaymentNotificationRecipient(staff_id=int(staff_id))
+                for staff_id in selected_ids
+            )
+            db.session.commit()
+            flash('บันทึกรายชื่อผู้รับอีเมลแจ้งเตือนแล้ว', 'success')
+            return redirect(url_for('scb_payment.payment_notification_settings'))
+
+    selected_employee_ids = {
+        str(item.staff_id)
+        for item in ScbPaymentNotificationRecipient.query.all()
+    }
+    return render_template(
+        'scb_payment_service/payment_notification_settings.html',
+        employees=employees,
+        selected_employee_ids=selected_employee_ids,
+    )
 
 
 @scb_payment.route('/verify-slip')

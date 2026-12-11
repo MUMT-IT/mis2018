@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+
+{% block page_content %}
+<section class="section">
+    <div class="container">
+        <div class="columns is-vcentered is-centered" style="min-height: 65vh;">
+            <div class="column is-7-tablet is-5-desktop">
+                <div class="card has-text-centered">
+                    <div class="card-content p-6">
+                        <span class="icon is-large has-text-info mb-4" aria-hidden="true">
+                            <i class="fa-solid fa-qrcode fa-3x"></i>
+                        </span>
+                        <h1 class="title is-3">QR Payment</h1>
+                        <p class="subtitle is-6">จัดการและตรวจสอบรายการชำระเงินผ่าน QR</p>
+                        <nav class="menu" aria-label="QR Payment menu">
+                            <ul class="menu-list">
+                                <li>
+                                    <a class="is-flex is-align-items-center is-justify-content-center" href="{{ url_for('scb_payment.verify_slip') }}">
+                                        <span class="icon"><i class="fa-solid fa-list-check"></i></span>
+                                        <span>ตรวจสอบรายการชำระเงิน</span>
+                                    </a>
+                                </li>
+                                <li>
+                                    <a class="is-flex is-align-items-center is-justify-content-center" href="{{ url_for('scb_payment.payment_notification_settings') }}">
+                                        <span class="icon"><i class="fa-solid fa-envelope"></i></span>
+                                        <span>Payment Notification Settings</span>
+                                    </a>
+                                </li>
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
