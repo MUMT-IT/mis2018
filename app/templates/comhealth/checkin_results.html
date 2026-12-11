@@ -1,4 +1,17 @@
 {% extends "base.html" %}
+{% block head %}
+{{ super() }}
+<link rel="stylesheet" href="https://cdn.datatables.net/colreorder/1.6.2/css/colReorder.bulma.min.css">
+<style>
+    .checkin-table-scroll { clear: both; overflow-x: auto; width: 100%; }
+    #checkin-results { table-layout: fixed; }
+    #checkin-results th { position: relative; cursor: grab; }
+    #checkin-results th, #checkin-results td { overflow-wrap: anywhere; white-space: normal; box-sizing: border-box; }
+    .checkin-column-resize { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; padding: 0; border: 0; background: transparent; cursor: col-resize; touch-action: none; }
+    .checkin-column-resize:hover, .checkin-column-resize:focus { background: #90b6e3; }
+    body.checkin-resizing { cursor: col-resize; user-select: none; }
+</style>
+{% endblock %}
 {% block page_content %}
 {% include "comhealth/nav.html" %}
 <section class="section">
@@ -29,11 +42,19 @@
                         </div>
                     </div>
                     <div class="control"><button type="submit" class="button is-info" {% if not checkin_dates %}disabled{% endif %}>แสดงผล</button></div>
+                    <div class="control">
+                        <button type="submit" name="output" value="csv" class="button is-success"
+                                {% if not checkin_dates %}disabled{% endif %}>
+                            <span class="icon"><i class="fas fa-file-csv" aria-hidden="true"></i></span>
+                            <span>Export CSV</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </form>
         {% if rows is not none %}
         <p class="mb-3">วันที่ {{ selected_date }} · {{ rows|length }} รายการ</p>
+        <p class="help mb-3">ลากหัวคอลัมน์เพื่อย้ายตำแหน่ง คลิกเพื่อเรียงข้อมูล หรือลากขอบขวาเพื่อปรับความกว้าง</p>
         <table id="checkin-results" class="table is-striped is-bordered is-fullwidth">
             <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
             <tbody>
@@ -49,16 +70,69 @@
 {% block scripts %}
 {{ super() }}
 {% if rows is not none %}
+<script src="https://cdn.datatables.net/colreorder/1.6.2/js/dataTables.colReorder.min.js"></script>
 <script>
     $(function () {
-        $('#checkin-results').DataTable({
-            scrollX: true,
+        const table = $('#checkin-results').DataTable({
+            autoWidth: false,
+            dom: 'lf<"checkin-table-scroll"t>ip',
+            colReorder: true,
             order: [],
             language: {
                 search: 'ค้นหา',
                 emptyTable: 'ไม่พบข้อมูล check-in ในวันที่เลือก'
             }
         });
+        const element = document.getElementById('checkin-results');
+        const headers = Array.from(element.tHead.rows[0].cells);
+        headers.forEach(header => {
+            const label = header.textContent.trim();
+            header.style.width = (label === 'Profile' || label === 'Group' ? 320 : 160) + 'px';
+        });
+        function setWidth(header, width) {
+            header.style.width = Math.max(70, width) + 'px';
+            element.style.width = Array.from(element.tHead.rows[0].cells)
+                .reduce((total, cell) => total + parseFloat(cell.style.width), 0) + 'px';
+        }
+        headers.forEach(header => {
+            const handle = document.createElement('button');
+            handle.type = 'button';
+            handle.className = 'checkin-column-resize';
+            handle.setAttribute('aria-label', 'ปรับความกว้าง ' + header.textContent.trim());
+            handle.title = 'ลากเพื่อปรับความกว้าง หรือใช้ปุ่มลูกศรซ้าย–ขวา';
+            ['click', 'mousedown'].forEach(name => handle.addEventListener(name, event => event.stopPropagation()));
+            handle.addEventListener('keydown', event => {
+                event.stopPropagation();
+                if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                event.preventDefault();
+                setWidth(header, parseFloat(header.style.width) + (event.key === 'ArrowRight' ? 20 : -20));
+            });
+            handle.addEventListener('pointerdown', event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const startX = event.clientX;
+                const startWidth = header.getBoundingClientRect().width;
+                table.colReorder.disable();
+                document.body.classList.add('checkin-resizing');
+                handle.setPointerCapture(event.pointerId);
+                function move(event) { setWidth(header, startWidth + event.clientX - startX); }
+                function finish() {
+                    handle.removeEventListener('pointermove', move);
+                    handle.removeEventListener('pointerup', finish);
+                    handle.removeEventListener('pointercancel', finish);
+                    handle.removeEventListener('lostpointercapture', finish);
+                    document.body.classList.remove('checkin-resizing');
+                    table.colReorder.enable();
+                }
+                handle.addEventListener('pointermove', move);
+                handle.addEventListener('pointerup', finish);
+                handle.addEventListener('pointercancel', finish);
+                handle.addEventListener('lostpointercapture', finish);
+            });
+            header.appendChild(handle);
+        });
+        if (headers.length) setWidth(headers[0], parseFloat(headers[0].style.width));
     });
 </script>
 {% endif %}

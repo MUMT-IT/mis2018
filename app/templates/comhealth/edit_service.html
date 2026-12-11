@@ -61,7 +61,7 @@
                                 <th></th>
                                 </thead>
                                 <tbody>
-                                {% for profile in service.profiles %}
+                                {% for profile in service.profiles|sort_comhealth_by_name %}
                                     <tr>
                                         <td>{{ profile.name }}</td>
                                         <td>{{ profile.desc }}</td>
@@ -117,7 +117,7 @@
                                 <th></th>
                                 </thead>
                                 <tbody>
-                                {% for group in service.groups %}
+                                {% for group in service.groups|sort_comhealth_by_name %}
                                     <tr>
                                         <td>{{ group.name }}</td>
                                         <td>{{ group.desc }}</td>

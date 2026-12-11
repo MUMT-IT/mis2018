@@ -16,12 +16,27 @@
             </div>
             <div class="columns">
                 <div class="column has-text-centered">
+                    {% if comhealth_admin_menu_visible %}
+                    <form method="post" action="{{ url_for('comhealth.rename_test_set', kind='profiles', item_id=profile.id) }}" class="box has-text-left">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label class="label" for="profile-name">ชื่อ Profile</label>
+                        <div class="field is-grouped">
+                            <div class="control is-expanded">
+                                <input class="input" id="profile-name" name="name" value="{{ profile.name or '' }}" maxlength="64" required>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="profile-description">Description</label>
+                            <div class="control">
+                                <textarea class="textarea" id="profile-description" name="desc" rows="3">{{ profile.desc or '' }}</textarea>
+                            </div>
+                        </div>
+                        <button class="button is-link" type="submit">บันทึกข้อมูล</button>
+                    </form>
+                    {% else %}
                     <h1 class="title">Profile {{ profile.name }}</h1>
-                </div>
-            </div>
-            <div class="columns">
-                <div class="column has-text-centered">
-                    <h1>{{ profile.desc }}</h1>
+                    <p>{{ profile.desc or '' }}</p>
+                    {% endif %}
                 </div>
             </div>
             <div class="columns">
@@ -49,7 +64,7 @@
                             <th colspan="2">Profile Price</th>
                             </thead>
                             <tbody>
-                            {% for item in profile.test_items %}
+                            {% for item in profile.test_items|sorttest_display_order %}
                                 <tr>
                                     <td>{{ item.test.name }}</td>
                                     <td>{{ item.test.desc }}</td>

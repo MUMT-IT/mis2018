@@ -240,6 +240,26 @@ def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
 
 
+@comhealth.route('/admin/<any(profiles,groups):kind>/<int:item_id>/name', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def rename_test_set(kind, item_id):
+    model = ComHealthTestProfile if kind == 'profiles' else ComHealthTestGroup
+    item = model.query.get_or_404(item_id)
+    name = request.form.get('name', item.name or '').strip()
+    endpoint = 'comhealth.test_profile' if kind == 'profiles' else 'comhealth.test_group_index'
+    params = {'profile_id': item.id} if kind == 'profiles' else {'group_id': item.id}
+    if not name or len(name) > 64:
+        flash('กรุณาระบุชื่อความยาวไม่เกิน 64 ตัวอักษร', 'warning')
+    else:
+        item.name = name
+        if 'desc' in request.form:
+            item.desc = request.form.get('desc', '').strip() or None
+        db.session.commit()
+        flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+    return redirect(url_for(endpoint, **params))
+
+
 @comhealth.route('/admin/employment-types', methods=['GET', 'POST'])
 @login_required
 @comhealth_admin_permission.require(http_exception=403)
@@ -393,6 +413,19 @@ def admin_containers():
 def _test_order_version(tests):
     values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.app_template_filter('sorttest_display_order')
+def sort_test_items_by_display_order(items):
+    return sorted(items, key=lambda item: (
+        item.test.display_order == 0, item.test.display_order,
+        item.test.code or '', item.test.id, item.id
+    ))
+
+
+@comhealth.app_template_filter('sort_comhealth_by_name')
+def sort_comhealth_by_name(items):
+    return sorted(items, key=lambda item: ((item.name or '').casefold(), item.id))
 
 
 @comhealth.route('/admin/test-order', methods=['GET', 'POST'])
@@ -2991,7 +3024,7 @@ def edit_record(record_id):
     all_order_profile = set([item.profile for item in record.ordered_tests if item.profile])
     all_order_group = set([item.group for item in record.ordered_tests if item.group])
     dic_con = {}
-    for item in record.ordered_tests:
+    for item in sort_test_items_by_display_order(record.ordered_tests):
         dic_con[item.test.name] = item.test.container.id
     return render_template('comhealth/record_summary.html',
                            record=record,
@@ -3225,11 +3258,18 @@ def cancel_checkin_record(record_id):
 
 @comhealth.route('/tests')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def test_index():
     profiles = ComHealthTestProfile.query.all()
     pf_schema = ComHealthTestProfileSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.profile_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.profile_id.isnot(None))
+                  .group_by(ComHealthTestItem.profile_id).all())
+    data = pf_schema.dump(profiles)
+    for profile in data:
+        profile['test_count'] = counts.get(profile['id'], 0)
     return render_template('comhealth/test_profile.html',
-                           profiles=pf_schema.dump(profiles))
+                           profiles=data)
 
 
 @comhealth.route('/test/groups')
@@ -3242,8 +3282,14 @@ def test_group_index(group_id=None):
 
     groups = ComHealthTestGroup.query.all()
     gr_schema = ComHealthTestGroupSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.group_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.group_id.isnot(None))
+                  .group_by(ComHealthTestItem.group_id).all())
+    data = gr_schema.dump(groups)
+    for group in data:
+        group['test_count'] = counts.get(group['id'], 0)
     return render_template('comhealth/test_group.html',
-                           groups=gr_schema.dump(groups))
+                           groups=data)
 
 
 @comhealth.route('/test/profiles/new', methods=['GET', 'POST'])
@@ -3406,7 +3452,10 @@ def group_test_menu(group_id=None):
     :return:
     '''
     if group_id:
-        tests = ComHealthTest.query.all()
+        tests = ComHealthTest.query.order_by(
+            case((ComHealthTest.display_order == 0, 1), else_=0),
+            ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+        ).all()
         t_schema = ComHealthTestSchema(many=True)
         form = TestListForm()
         group = ComHealthTestGroup.query.get(group_id)
@@ -4050,6 +4099,7 @@ def scan_container(service_id, container_id):
 
 @comhealth.route('/organizations')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def list_orgs():
     org_schema = ComHealthOrgSchema(many=True)
     orgs = ComHealthOrg.query.all()
@@ -4429,7 +4479,7 @@ def export_csv(service_id):
 
     if web_results:
         test_column = headers.index('tests')
-        web_headers = headers[:test_column] + ['Profile', 'Group'] + headers[test_column + 1:]
+        web_headers = [headers[0], 'Profile', 'Group'] + headers[1:test_column] + headers[test_column + 1:]
         rows = []
         for record in query.yield_per(1000):
             row = _serialize_row(record)
@@ -4443,8 +4493,18 @@ def export_csv(service_id):
                                      if item.profile_id is not None and item.test and item.test.code)
             group_codes = ','.join(item.test.code for item in ordered_items
                                    if item.group_id is not None and item.test and item.test.code)
-            row[test_column:test_column + 1] = [profile_codes, group_codes]
+            row = [row[0], profile_codes, group_codes] + row[1:test_column] + row[test_column + 1:]
             rows.append(row)
+        if request.form.get('output') == 'csv':
+            buffer = io.StringIO()
+            buffer.write('\ufeff')
+            writer = csv.writer(buffer, lineterminator='\n')
+            writer.writerow(web_headers)
+            writer.writerows(rows)
+            filename = 'checkin_results_{}_{}.csv'.format(service_id, selected_date.strftime('%Y%m%d'))
+            response = current_app.response_class(buffer.getvalue(), mimetype='text/csv; charset=utf-8')
+            response.headers['Content-Disposition'] = 'attachment; filename="{}"'.format(filename)
+            return response
         return render_template('comhealth/checkin_results.html', service=service,
                                headers=web_headers, rows=rows, checkin_dates=checkin_dates,
                                selected_date=selected_date.isoformat())
