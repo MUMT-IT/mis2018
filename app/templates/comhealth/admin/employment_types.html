@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block head %}
+{{ super() }}
+<style>
+    .employment-page { background: #f3f6fa; min-height: 80vh; }
+    .employment-container { max-width: 1100px; }
+    .employment-header { display: flex; align-items: center; gap: 18px; margin: 24px 0; }
+    .employment-emblem { background: #e3f2ed; color: #247665; border-radius: 16px; padding: 18px; font-size: 24px; }
+    .employment-header h1 { color: #19365d; margin-bottom: 8px; }
+    .employment-header p { color: #61718a; }
+    .employment-page .box { border: 1px solid #e1e8f0; border-radius: 16px; box-shadow: none; }
+    .employment-page .input, .employment-page .button { border-radius: 8px; }
+    .employment-page summary { color: #247665; font-weight: 600; cursor: pointer; }
+    .employment-table-wrap { overflow-x: auto; }
+    .employment-page table { width: 100%; min-width: 920px; table-layout: fixed; }
+    .employment-page td, .employment-page th { vertical-align: middle; padding: 14px 10px; }
+    .employment-page th { background: #f3f6fa; color: #52647d; }
+    #employment-table th.sorting,
+    #employment-table th.sorting_asc,
+    #employment-table th.sorting_desc { cursor: pointer; }
+    .employment-page td input { display: block; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+    .employment-page td input[name="emptype_id"] { width: 100%; }
+    .employment-actions { display: flex; gap: 8px; }
+    .employment-page .dataTables_wrapper { width: 100%; }
+    #employment-message:empty { display: none; }
+    .employment-form-grid { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 20px; margin-bottom: 20px; }
+    .employment-form-grid > div { min-width: 0; }
+    .employment-form-grid .input { display: block; width: 100%; min-width: 0; box-sizing: border-box; margin-top: 8px; }
+    .employment-form-wide { grid-column: 1 / -1; }
+    @media (max-width: 600px) {
+        .employment-form-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    }
+</style>
+{% endblock %}
+{% block page_content %}
+{% include "comhealth/nav.html" %}
+<section class="section employment-page">
+    <div class="container employment-container">
+        <a class="button is-light" href="{{ url_for('comhealth.admin_menu') }}">กลับเมนู Admin</a>
+        <header class="employment-header">
+            <span class="employment-emblem"><i class="fas fa-id-badge" aria-hidden="true"></i></span>
+            <div><h1 class="title is-4">ประเภทการจ้าง</h1><p>Customer Employment Type</p></div>
+        </header>
+        <p class="notification is-light">เมื่อลบประเภทการจ้าง ผู้รับบริการที่ผูกอยู่จะเปลี่ยนไปใช้รหัส 00 โดยอัตโนมัติ</p>
+        <div class="box">
+            <details id="create-employment">
+                <summary><i class="fas fa-plus-circle" aria-hidden="true"></i> เพิ่มประเภทการจ้าง</summary>
+                <form id="create-employment-form" class="mt-4">
+                    <div class="employment-form-grid">
+                        <div><label class="label">รหัส
+                            <input class="input" name="emptype_id" required>
+                        </label></div>
+                        <div><label class="label">ชื่อประเภทการจ้าง
+                            <input class="input" name="name" required>
+                        </label></div>
+                        <div class="employment-form-wide"><label class="label">หมายเหตุการเงิน
+                            <input class="input" name="finance_comment">
+                        </label></div>
+                    </div>
+                    <button type="submit" class="button is-success">เพิ่มประเภทการจ้าง</button>
+                </form>
+            </details>
+        </div>
+        <p id="employment-message" class="notification" role="status" aria-live="polite"></p>
+        <div class="box">
+            <h2 class="title is-5">รายการประเภทการจ้าง</h2>
+            <div class="employment-table-wrap">
+                <table id="employment-table" class="table is-fullwidth" style="width: 100%">
+                    <thead><tr><th>รหัส</th><th>ชื่อประเภทการจ้าง</th><th>หมายเหตุการเงิน</th><th>จัดการ</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+<template id="employment-row">
+    <tr>
+        <td><input class="input" name="emptype_id" required></td>
+        <td><input class="input" name="name" required></td>
+        <td><input class="input" name="finance_comment"></td>
+        <td><div class="employment-actions">
+            <button type="button" class="button is-info save-type">บันทึก</button>
+            <button type="button" class="button is-danger is-outlined delete-type">ลบ</button>
+        </div></td>
+    </tr>
+</template>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+$(function() {
+    const table = $('#employment-table').DataTable({
+        autoWidth: false, ordering: true, order: [[1, 'asc']],
+        columnDefs: [
+            {targets: [0, 1, 2], orderable: true, render: function(data, type, row, meta) {
+                if (type === 'display') return data;
+                const cell = meta.settings.aoData[meta.row].anCells[meta.col];
+                return cell.getAttribute(type === 'filter' ? 'data-search' : 'data-order') || '';
+            }},
+            {targets: 0, width: '10%'},
+            {targets: 1, width: '38%'},
+            {targets: 2, width: '32%'},
+            {targets: 3, width: '20%', orderable: false, searchable: false}
+        ],
+        language: {search: 'ค้นหาประเภทการจ้าง', lengthMenu: 'แสดง _MENU_ รายการ',
+            info: 'รายการ _START_–_END_ จาก _TOTAL_', emptyTable: 'ยังไม่มีประเภทการจ้าง',
+            zeroRecords: 'ไม่พบข้อมูล', paginate: {previous: 'ก่อนหน้า', next: 'ถัดไป'}}
+    });
+    let busy = false;
+    let employmentTypes = [];
+    function validateCode(input) {
+        const row = input.closest('tr');
+        const ownId = row ? Number(row.dataset.id) : null;
+        const code = input.value.trim();
+        const duplicate = employmentTypes.some(item => item.emptype_id === code && item.id !== ownId);
+        input.setCustomValidity(duplicate ? 'รหัสประเภทการจ้างนี้มีอยู่แล้ว กรุณาใช้รหัสอื่น' : '');
+        input.classList.toggle('is-danger', duplicate);
+    }
+    function renderRows(rows) {
+        employmentTypes = rows;
+        table.clear();
+        rows.forEach(item => {
+            const row = document.getElementById('employment-row').content.firstElementChild.cloneNode(true);
+            row.dataset.id = item.id;
+            row.dataset.code = item.emptype_id;
+            row.dataset.name = item.name;
+            ['emptype_id', 'name', 'finance_comment'].forEach(field => {
+                const input = row.querySelector('[name="' + field + '"]');
+                input.value = item[field];
+                input.setAttribute('value', item[field]);
+                input.setAttribute('aria-label', field + ' ' + item.name);
+            });
+            row.querySelector('[name="emptype_id"]').readOnly = item.emptype_id === '00';
+            row.querySelector('.delete-type').disabled = item.emptype_id === '00';
+            if (item.emptype_id === '00') row.querySelector('.delete-type').title = 'รหัส 00 ใช้รองรับข้อมูลเดิม';
+            [item.emptype_id, item.name, item.finance_comment].forEach((value, index) => {
+                row.cells[index].setAttribute('data-search', value);
+                row.cells[index].setAttribute('data-order', value);
+            });
+            table.row.add(row);
+        });
+        table.draw(false);
+        validateCode(document.querySelector('#create-employment-form [name="emptype_id"]'));
+    }
+    renderRows({{ rows|tojson }});
+    $('.employment-container').on('input', '[name="emptype_id"]', function() {
+        validateCode(this);
+    });
+    async function save(data, button) {
+        if (busy) return;
+        busy = true;
+        const message = $('#employment-message');
+        message.removeClass('is-danger is-success').text('กำลังบันทึก');
+        $(button).addClass('is-loading');
+        data.append('csrf_token', {{ csrf_token()|tojson }});
+        try {
+            const response = await fetch({{ url_for('comhealth.admin_employment_types')|tojson }}, {
+                method: 'POST', body: data, headers: {'Accept': 'application/json'}
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'บันทึกไม่สำเร็จ');
+            renderRows(result.rows);
+            if (data.get('action') === 'create') {
+                document.getElementById('create-employment-form').reset();
+                validateCode(document.querySelector('#create-employment-form [name="emptype_id"]'));
+                document.getElementById('create-employment').open = false;
+            }
+            message.addClass('is-success').text(result.message);
+        } catch (error) {
+            message.addClass('is-danger').text(error.message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
+        } finally {
+            busy = false;
+            $(button).removeClass('is-loading');
+        }
+    }
+    $('#create-employment-form').on('submit', function(event) {
+        event.preventDefault();
+        validateCode(this.querySelector('[name="emptype_id"]'));
+        if (!this.reportValidity()) return;
+        const data = new FormData(this);
+        data.append('action', 'create');
+        save(data, this.querySelector('button'));
+    });
+    $('#employment-table').on('click', '.save-type, .delete-type', function() {
+        if (busy) return;
+        const row = this.closest('tr');
+        const remove = this.classList.contains('delete-type');
+        if (remove && !confirm('ลบประเภทการจ้าง "' + row.dataset.name + '" และย้ายผู้รับบริการที่ผูกอยู่ไปยังรหัส 00?')) return;
+        const data = new FormData();
+        data.append('action', remove ? 'delete' : 'update');
+        data.append('id', row.dataset.id);
+        if (!remove) validateCode(row.querySelector('[name="emptype_id"]'));
+        for (const input of row.querySelectorAll('input')) {
+            if (!remove && !input.reportValidity()) return;
+            data.append(input.name, input.value);
+        }
+        save(data, this);
+    });
+});
+</script>
+{% endblock %}
