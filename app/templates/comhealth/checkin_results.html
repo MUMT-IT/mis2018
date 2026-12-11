@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block page_content %}
+{% include "comhealth/nav.html" %}
+<section class="section">
+    <div class="container is-fluid">
+        <a class="button is-light mb-4" href="{{ url_for('comhealth.index') }}">
+            <span class="icon"><i class="fas fa-arrow-left" aria-hidden="true"></i></span>
+            <span>Back</span>
+        </a>
+        <h1 class="title is-4">ผล check-in</h1>
+        <p class="subtitle is-6">{{ service.location }} · วันที่ออกตรวจ {{ service.date }}</p>
+        {% include "messages.html" %}
+        <form method="post" action="{{ url_for('comhealth.checkin_results', service_id=service.id) }}" class="box">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="field">
+                <label class="label" for="checkin-date">วันที่ check-in (เวลาไทย)</label>
+                <div class="field is-grouped is-grouped-multiline">
+                    <div class="control">
+                        <div class="select">
+                            <select id="checkin-date" name="export_date" required {% if not checkin_dates %}disabled{% endif %}>
+                                {% for date in checkin_dates %}
+                                <option value="{{ date.isoformat() }}" {% if date.isoformat() == selected_date %}selected{% endif %}>
+                                    {{ date.strftime('%d/%m/%Y') }}
+                                </option>
+                                {% else %}
+                                <option value="">ไม่มีข้อมูล check-in</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="control"><button type="submit" class="button is-info" {% if not checkin_dates %}disabled{% endif %}>แสดงผล</button></div>
+                </div>
+            </div>
+        </form>
+        {% if rows is not none %}
+        <p class="mb-3">วันที่ {{ selected_date }} · {{ rows|length }} รายการ</p>
+        <table id="checkin-results" class="table is-striped is-bordered is-fullwidth">
+            <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+{% if rows is not none %}
+<script>
+    $(function () {
+        $('#checkin-results').DataTable({
+            scrollX: true,
+            order: [],
+            language: {
+                search: 'ค้นหา',
+                emptyTable: 'ไม่พบข้อมูล check-in ในวันที่เลือก'
+            }
+        });
+    });
+</script>
+{% endif %}
+{% endblock %}

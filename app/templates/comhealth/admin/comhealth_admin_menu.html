@@ -46,6 +46,12 @@
             </div>
         </header>
         <div class="admin-grid">
+            <a href="{{ url_for('comhealth.admin_test_order') }}" class="admin-card">
+                <span class="card-icon"><i class="fas fa-sort" aria-hidden="true"></i></span>
+                <h2>จัดลำดับ Test</h2>
+                <p class="card-description">ลากรายการหรือใช้ปุ่มเลื่อนขึ้น–ลง แล้วบันทึกลำดับการแสดงผลของ Test</p>
+                <span class="card-footer-link"><span>จัดลำดับ Test</span><i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+            </a>
             <a href="{{ url_for('comhealth.edit_comhealth_schedule') }}" class="admin-card">
                 <span class="card-icon"><i class="fas fa-calendar-alt" aria-hidden="true"></i></span>
                 <h2>ปรับแก้วันออกตรวจ</h2>

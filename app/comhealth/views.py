@@ -9,6 +9,7 @@ import re
 import secrets
 import tempfile
 import time
+import unicodedata
 import zipfile
 import xlsxwriter
 from xlsxwriter.utility import cell_autofit_width
@@ -235,6 +236,39 @@ def _inject_comhealth_admin_flags():
 @comhealth_admin_permission.require(http_exception=403)
 def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
+
+
+def _test_order_version(tests):
+    values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.route('/admin/test-order', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_test_order():
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        ids = payload.get('ids')
+        if not isinstance(ids, list) or any(type(value) is not int for value in ids):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        tests = ComHealthTest.query.order_by(ComHealthTest.id).with_for_update().all()
+        if len(ids) != len(tests) or set(ids) != {test.id for test in tests}:
+            return jsonify(message='รายการ Test เปลี่ยนแปลง กรุณาโหลดหน้าใหม่ก่อนจัดลำดับ'), 409
+        if payload.get('version') != _test_order_version(tests):
+            return jsonify(message='ข้อมูลถูกแก้ไขระหว่างจัดลำดับ กรุณาโหลดหน้าใหม่'), 409
+        positions = {test_id: (index + 1) * 10 for index, test_id in enumerate(ids)}
+        for test in tests:
+            test.display_order = positions[test.id]
+        db.session.commit()
+        return jsonify(message='บันทึกลำดับเรียบร้อยแล้ว', version=_test_order_version(tests))
+    tests = ComHealthTest.query.order_by(
+        case((ComHealthTest.display_order == 0, 1), else_=0),
+        ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+    ).all()
+    return render_template('comhealth/admin/test_order.html', tests=tests, version=_test_order_version(tests))
 
 
 @comhealth.route('/admin/customers')
@@ -3592,26 +3626,42 @@ def export_specimens_summary(service_id):
                                             'strings_to_urls': False})
     sheet = workbook.add_worksheet('Specimens')
     heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5', 'text_wrap': True,
-                                   'valign': 'vcenter', 'border': 1})
-    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center'})
-    pending_format = workbook.add_format({'font_color': '#666666', 'align': 'center'})
-    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True})
-    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True})
+                                   'align': 'center', 'valign': 'vcenter', 'border': 1})
+    vertical_heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5',
+                                            'rotation': 90, 'align': 'center',
+                                            'valign': 'vcenter', 'border': 1})
+    cell_format = workbook.add_format({'border': 1, 'align': 'center', 'valign': 'vcenter'})
+    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'border': 1})
+    pending_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'border': 1})
+    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True, 'border': 1})
+    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True, 'border': 1})
     status_container_ids = {7, 3, 1, 2, 11, 12}
-    sheet.write_string(0, 0, 'Location')
-    sheet.write_string(0, 1, str(service.location or ''))
-    sheet.write_string(1, 0, 'Service Date')
-    sheet.write_string(1, 1, service.date.strftime('%d/%m/%Y') if service.date else '')
+    last_col = max(1, len(containers))
+    title_format = workbook.add_format({'bold': True, 'text_wrap': True})
+    legend_format = workbook.add_format({'text_wrap': True})
+    sheet.merge_range(0, 0, 0, last_col, 'Location ' + str(service.location or ''), title_format)
+    sheet.set_row(0, 30)
+    service_date = service.date.strftime('%d/%m/%Y') if service.date else ''
+    sheet.merge_range(1, 0, 1, last_col, 'Service Date ' + service_date, title_format)
+    sheet.merge_range(2, 0, 2, last_col,
+                      '✓ ส่งแล้ว    ○ ยังไม่ส่ง    ช่องว่าง = ไม่มีรายการตรวจที่ใช้ Container นี้',
+                      legend_format)
+    sheet.set_row(2, 30)
     header_row = 3
     sheet.write_string(header_row, 0, 'Lab No.', heading)
-    widths = [cell_autofit_width('Lab No.')] + [
-        cell_autofit_width(container.name or '') for container in containers
-    ]
+    widths = [cell_autofit_width('Lab No.')] + [0] * len(containers)
+    header_height = max((
+        cell_autofit_width(''.join(
+            char for char in (container.name or '').strip()
+            if unicodedata.category(char) not in ('Mn', 'Me')
+        )) for container in containers
+    ), default=0)
+    sheet.set_row(header_row, min(max(header_height * 0.75 + 18, 35), 409))
     for col, container in enumerate(containers, 1):
-        sheet.write_string(header_row, col, container.name or '', heading)
+        sheet.write_string(header_row, col, container.name or '', vertical_heading)
     for row, record in enumerate(records, header_row + 1):
         short_labno = record.labno[-4:]
-        sheet.write_string(row, 0, short_labno)
+        sheet.write_string(row, 0, short_labno, cell_format)
         widths[0] = max(widths[0], cell_autofit_width(short_labno))
         required = {item.test.container_id for item in record.ordered_tests if item.test}
         received = {entry.container_id for entry in record.container_checkins if entry.checkin_datetime}
@@ -3622,19 +3672,30 @@ def export_specimens_summary(service_id):
         for col, container in enumerate(containers, 1):
             if container.id in required:
                 is_received = container.id in received
+                symbol = '✓' if is_received else '○'
                 if container.id not in status_container_ids:
-                    text = ', '.join(sorted(codes[container.id]))
+                    text = '\n'.join(symbol + ' ' + code for code in sorted(codes[container.id])) or symbol
                     sheet.write_string(row, col, text,
                                        received_code_format if is_received else pending_code_format)
                 else:
-                    text = 'ส่งแล้ว' if is_received else 'ยังไม่ส่ง'
+                    text = symbol
                     sheet.write_string(row, col, text,
                                        received_format if is_received else pending_format)
-                widths[col] = max(widths[col], cell_autofit_width(text))
+                widths[col] = max(widths[col], max(cell_autofit_width(line) for line in text.split('\n')))
+            else:
+                sheet.write_blank(row, col, None, cell_format)
     for col, width in enumerate(widths):
-        sheet.set_column_pixels(col, col, max(width, 90))
+        sheet.set_column_pixels(col, col, min(max(width + 8, 35), 120))
     sheet.freeze_panes(header_row + 1, 1)
     sheet.autofilter(header_row, 0, header_row + len(records), len(containers))
+    sheet.set_paper(9)
+    sheet.set_landscape()
+    sheet.set_margins(0.25, 0.25, 0.3, 0.3)
+    sheet.fit_to_pages(1, 0)
+    sheet.repeat_rows(0, header_row)
+    sheet.print_area(0, 0, header_row + len(records), last_col)
+    sheet.print_black_and_white()
+    sheet.set_footer('หน้า &P / &N')
     workbook.close()
     output.seek(0)
     return send_file(output, download_name=f'specimens_{service_id}.xlsx', as_attachment=True,
@@ -4079,11 +4140,26 @@ def export_csv_page(service_id):
 # TODO: export the price of tests
 
 @comhealth.route('/services/<int:service_id>/to-csv', methods=['POST'])
+@comhealth.route('/services/<int:service_id>/checkin-results', methods=['GET', 'POST'], endpoint='checkin_results')
 @login_required
 def export_csv(service_id):
     # TODO: add employment types (number)
     # TODO: add organization + dept + unit
     service = ComHealthService.query.get_or_404(service_id)
+    web_results = request.endpoint == 'comhealth.checkin_results'
+    checkin_dates = []
+    if web_results:
+        local_date = db.func.date(db.func.timezone('Asia/Bangkok', ComHealthRecord.checkin_datetime))
+        checkin_dates = [row[0] for row in db.session.query(local_date).filter(
+            ComHealthRecord.service_id == service_id,
+            ComHealthRecord.labno.isnot(None),
+            ComHealthRecord.labno != '',
+            ComHealthRecord.checkin_datetime.isnot(None)
+        ).distinct().order_by(local_date.desc()).all()]
+    if web_results and request.method == 'GET':
+        return render_template('comhealth/checkin_results.html', service=service, rows=None,
+                               checkin_dates=checkin_dates,
+                               selected_date=checkin_dates[0].isoformat() if checkin_dates else '')
     export_date = request.form.get('export_date', '').strip()
     selected_date = None
     if export_date:
@@ -4095,7 +4171,14 @@ def export_csv(service_id):
                 continue
         if selected_date is None:
             flash('รูปแบบวันที่ไม่ถูกต้อง', 'warning')
-            return redirect(url_for('comhealth.export_csv_page', service_id=service_id))
+            return redirect(url_for('comhealth.checkin_results' if web_results else 'comhealth.export_csv_page',
+                                    service_id=service_id))
+    if web_results and selected_date is None:
+        flash('กรุณาเลือกวันที่', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
+    if web_results and selected_date not in checkin_dates:
+        flash('ไม่พบข้อมูล check-in ในวันที่เลือก', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
 
     def _to_bangkok(dt):
         if not dt:
@@ -4191,6 +4274,28 @@ def export_csv(service_id):
             u'{}'.format(reason),
             u'{}'.format(local_checkin.strftime('%Y-%m-%d %H:%M:%S') if local_checkin else ''),
         ]
+
+    if web_results:
+        test_column = headers.index('tests')
+        web_headers = headers[:test_column] + ['Profile', 'Group'] + headers[test_column + 1:]
+        rows = []
+        for record in query.yield_per(1000):
+            row = _serialize_row(record)
+            row[1] = record.customer.hn or '' if record.customer else ''
+            ordered_items = sorted(
+                (item for item in record.ordered_tests if item.test),
+                key=lambda item: (item.test.display_order == 0, item.test.display_order,
+                                  item.test.code or '', item.test.id, item.id)
+            )
+            profile_codes = ','.join(item.test.code for item in ordered_items
+                                     if item.profile_id is not None and item.test and item.test.code)
+            group_codes = ','.join(item.test.code for item in ordered_items
+                                   if item.group_id is not None and item.test and item.test.code)
+            row[test_column:test_column + 1] = [profile_codes, group_codes]
+            rows.append(row)
+        return render_template('comhealth/checkin_results.html', service=service,
+                               headers=web_headers, rows=rows, checkin_dates=checkin_dates,
+                               selected_date=selected_date.isoformat())
 
     def _stream_csv():
         rows_per_chunk = 500
