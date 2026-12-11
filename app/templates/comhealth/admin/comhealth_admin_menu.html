@@ -46,6 +46,12 @@
             </div>
         </header>
         <div class="admin-grid">
+            <a href="{{ url_for('comhealth.admin_containers') }}" class="admin-card">
+                <span class="card-icon"><i class="fas fa-vials" aria-hidden="true"></i></span>
+                <h2>แก้ไข Container</h2>
+                <p class="card-description">เพิ่ม แก้ไข ลบ Container และเลือก Container ที่ผูกกับแต่ละ Test</p>
+                <span class="card-footer-link"><span>จัดการ Container</span><i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+            </a>
             <a href="{{ url_for('comhealth.admin_test_order') }}" class="admin-card">
                 <span class="card-icon"><i class="fas fa-sort" aria-hidden="true"></i></span>
                 <h2>จัดลำดับ Test</h2>
