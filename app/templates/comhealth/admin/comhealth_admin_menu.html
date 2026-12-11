@@ -46,6 +46,12 @@
             </div>
         </header>
         <div class="admin-grid">
+            <a href="{{ url_for('comhealth.admin_employment_types') }}" class="admin-card customer-card">
+                <span class="card-icon"><i class="fas fa-id-badge" aria-hidden="true"></i></span>
+                <h2>แก้ไข ประเภทการจ้าง</h2>
+                <p class="card-description">เพิ่ม แก้ไข และลบประเภทการจ้าง พร้อมย้ายข้อมูลที่ผูกไว้ไปยังรหัส 00 เมื่อลบ</p>
+                <span class="card-footer-link"><span>จัดการประเภทการจ้าง</span><i class="fas fa-arrow-right" aria-hidden="true"></i></span>
+            </a>
             <a href="{{ url_for('comhealth.admin_containers') }}" class="admin-card">
                 <span class="card-icon"><i class="fas fa-vials" aria-hidden="true"></i></span>
                 <h2>แก้ไข Container</h2>

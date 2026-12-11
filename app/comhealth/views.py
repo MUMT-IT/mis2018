@@ -48,7 +48,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (SimpleDocTemplate, Table, Image,
                                 Spacer, Paragraph, TableStyle, PageBreak, KeepTogether)
-from sqlalchemy import or_, case
+from sqlalchemy import or_, case, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
@@ -238,6 +238,77 @@ def _inject_comhealth_admin_flags():
 @comhealth_admin_permission.require(http_exception=403)
 def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
+
+
+@comhealth.route('/admin/employment-types', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_employment_types():
+    message = ''
+    if request.method == 'POST':
+        try:
+            # Serialize code changes and creation of the fallback type.
+            db.session.execute(text('LOCK TABLE comhealth_customer_employment_types IN SHARE ROW EXCLUSIVE MODE'))
+            action = request.form.get('action')
+            employment_type = None
+            if action in ('update', 'delete'):
+                employment_type = ComHealthCustomerEmploymentType.query.filter_by(
+                    id=request.form.get('id', type=int)
+                ).with_for_update().first()
+                if employment_type is None:
+                    raise ValueError('ไม่พบประเภทการจ้าง กรุณาโหลดข้อมูลใหม่')
+            if action == 'delete':
+                if employment_type.emptype_id == '00':
+                    raise ValueError('ไม่สามารถลบประเภทการจ้างรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                fallback = ComHealthCustomerEmploymentType.query.filter_by(emptype_id='00').order_by(
+                    ComHealthCustomerEmploymentType.id
+                ).with_for_update().first()
+                if fallback is None:
+                    fallback = ComHealthCustomerEmploymentType(emptype_id='00', name='ไม่ระบุ')
+                    db.session.add(fallback)
+                    db.session.flush()
+                moved = ComHealthCustomer.query.filter_by(emptype_id=employment_type.id).update(
+                    {ComHealthCustomer.emptype_id: fallback.id}, synchronize_session=False
+                )
+                db.session.delete(employment_type)
+                message = 'ลบเรียบร้อยแล้ว ย้ายผู้รับบริการ {} รายไปยังประเภทการจ้างรหัส 00'.format(moved)
+            elif action in ('create', 'update'):
+                code = request.form.get('emptype_id', '').strip()
+                name = request.form.get('name', '').strip()
+                if not code or not name:
+                    raise ValueError('กรุณาระบุรหัสและชื่อประเภทการจ้าง')
+                if employment_type and employment_type.emptype_id == '00' and code != '00':
+                    raise ValueError('ไม่สามารถเปลี่ยนรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                duplicate = ComHealthCustomerEmploymentType.query.filter_by(emptype_id=code)
+                if employment_type:
+                    duplicate = duplicate.filter(ComHealthCustomerEmploymentType.id != employment_type.id)
+                if duplicate.first():
+                    raise ValueError('รหัสประเภทการจ้างนี้มีอยู่แล้ว')
+                if employment_type is None:
+                    employment_type = ComHealthCustomerEmploymentType()
+                employment_type.emptype_id = code
+                employment_type.name = name
+                employment_type.finance_comment = request.form.get('finance_comment', '').strip() or None
+                db.session.add(employment_type)
+                message = 'บันทึกประเภทการจ้างเรียบร้อยแล้ว'
+            else:
+                raise ValueError('คำขอไม่ถูกต้อง')
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify(message=str(error)), 400
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาลองใหม่'), 409
+    types = ComHealthCustomerEmploymentType.query.order_by(
+        ComHealthCustomerEmploymentType.name, ComHealthCustomerEmploymentType.id
+    ).all()
+    rows = [{'id': item.id, 'emptype_id': item.emptype_id, 'name': item.name,
+             'finance_comment': item.finance_comment or ''}
+            for item in types]
+    if request.method == 'POST':
+        return jsonify(message=message, rows=rows)
+    return render_template('comhealth/admin/employment_types.html', rows=rows)
 
 
 @comhealth.route('/admin/containers', methods=['GET', 'POST'])
