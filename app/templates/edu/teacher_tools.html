@@ -45,6 +45,14 @@
 
         .teacher-tools-grid {
             margin-top: 0.5rem;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+            gap: 1.25rem;
+        }
+
+        .teacher-tools-grid > .column {
+            min-width: 0;
+            padding: 0;
         }
 
         .teacher-tool-card {
@@ -142,8 +150,8 @@
                 <p class="subtitle is-6 has-text-grey mb-0">เลือกใช้งานระบบที่ช่วยงานสอน การออกแบบผลลัพธ์การเรียนรู้ และการประเมินผลนักศึกษา</p>
             </div>
 
-            <div class="columns is-variable is-5 teacher-tools-grid">
-                <div class="column is-4-desktop is-6-tablet">
+            <div class="teacher-tools-grid">
+                <div>
                     <a class="teacher-tool-card" href="https://scorenotify-951542281353.us-west1.run.app" target="_blank" rel="noopener noreferrer">
                         <div class="teacher-tool-preview">
                             <iframe class="teacher-tool-preview-frame" src="https://scorenotify-951542281353.us-west1.run.app" loading="lazy" title="ScoreNotify preview"></iframe>
@@ -156,7 +164,7 @@
                     </a>
                 </div>
 
-                <div class="column is-4-desktop is-6-tablet">
+                <div>
                     <a class="teacher-tool-card" href="https://obe.rtfriend.net" target="_blank" rel="noopener noreferrer">
                         <div class="teacher-tool-preview">
                             <iframe class="teacher-tool-preview-frame" src="https://obe.rtfriend.net" loading="lazy" title="OBE preview"></iframe>
@@ -169,7 +177,7 @@
                     </a>
                 </div>
 
-                <div class="column is-4-desktop is-6-tablet">
+                <div>
                     <a class="teacher-tool-card" href="https://grading-assistant-951542281353.us-west1.run.app" target="_blank" rel="noopener noreferrer">
                         <div class="teacher-tool-preview">
                             <iframe class="teacher-tool-preview-frame" src="https://grading-assistant-951542281353.us-west1.run.app" loading="lazy" title="Grading Assistant preview"></iframe>
@@ -178,6 +186,18 @@
                             <h2 class="teacher-tool-title"><span class="icon"><i class="fa-solid fa-list-check"></i></span><span>Grading Assistant</span></h2>
                             <p class="teacher-tool-desc">ช่วยตรวจและจัดการงานให้คะแนนอย่างเป็นระบบ ลดเวลาทำงานซ้ำในการให้เกรด</p>
                             <p class="teacher-tool-help">พัฒนาโดย อาจารย์ ดร. อนุชา ชัยชนะ ภาควิชารังสีเทคนิค</p>
+                        </div>
+                    </a>
+                </div>
+
+                <div>
+                    <a class="teacher-tool-card" href="https://grading.mahidol.ac.th/management" target="_blank" rel="noopener noreferrer">
+                        <div class="teacher-tool-preview">
+                            <iframe class="teacher-tool-preview-frame" src="https://grading.mahidol.ac.th/management" loading="lazy" title="Grading Management preview"></iframe>
+                        </div>
+                        <div class="teacher-tool-body">
+                            <h2 class="teacher-tool-title"><span class="icon"><i class="fa-solid fa-clipboard-check"></i></span><span>Grading Management</span></h2>
+                            <p class="teacher-tool-desc">ระบบบริหารจัดการการให้คะแนน มหาวิทยาลัยมหิดล</p>
                         </div>
                     </a>
                 </div>

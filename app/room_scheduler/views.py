@@ -1238,6 +1238,66 @@ def show_event_detail(event_id=None):
         return 'No event ID specified.'
 
 
+@room.route('/events/resend-participant-email/<int:event_id>', methods=['POST'])
+@login_required
+def resend_participant_email(event_id):
+    event = RoomEvent.query.get_or_404(event_id)
+    is_htmx = request.headers.get('HX-Request') == 'true'
+
+    def respond(message, category='success', status=200):
+        if is_htmx:
+            response = make_response(
+                render_template('scheduler/partials/resend_email_result.html', message=message, category=category),
+                status,
+            )
+            return response
+        flash(message, category)
+        return redirect(url_for('room.show_event_detail', event_id=event.id))
+
+    if event.creator != current_user:
+        if is_htmx:
+            return respond('You are not allowed to resend this email.', 'danger', 403)
+        abort(403)
+
+    if not event.participants:
+        return respond('รายการนี้ยังไม่มีรายชื่อผู้เข้าร่วม', 'warning', 400)
+
+    if event.cancelled_at:
+        return respond('ไม่สามารถส่งอีเมลสำหรับรายการที่ยกเลิกแล้ว', 'warning', 400)
+
+    participant_emails = [
+        f'{participant.email}@mahidol.ac.th'
+        for participant in event.participants
+        if getattr(participant, 'email', None)
+    ]
+    if not participant_emails:
+        return respond('ไม่พบอีเมลของผู้เข้าร่วมที่สามารถส่งได้', 'warning', 400)
+
+    start = event.start if event.start.tzinfo else localtz.localize(event.start)
+    end = event.end if event.end.tzinfo else localtz.localize(event.end)
+    category = event.category.category if event.category else ''
+    title = f'แจ้งนัดหมาย{category}'
+    message = f'ท่านได้รับเชิญให้เข้าร่วม {event.title}'
+    message += f' เวลา {start.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - {end.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}'
+    message += f' ณ ห้อง {_room_names(_event_rooms(event))} {event.room.location}'
+    message += '\n\nขอความอนุเคราะห์เข้าร่วมในวันและเวลาดังกล่าว'
+
+    try:
+        if current_app.debug:
+            print(message)
+        else:
+            send_mail(
+                participant_emails,
+                title,
+                message,
+                attachments=_build_room_event_attachment(event),
+            )
+    except Exception:
+        current_app.logger.exception('Failed to resend participant email for event %s', event.id)
+        return respond('ส่งอีเมลไม่สำเร็จ กรุณาลองอีกครั้ง', 'danger', 500)
+    return respond('ส่งอีเมลแจ้งผู้เข้าร่วมอีกครั้งเรียบร้อยแล้ว')
+
+
 def _participant_meeting_title(event):
     meeting_title = (event.title or '').strip()
     if 'ประชุม' not in meeting_title:

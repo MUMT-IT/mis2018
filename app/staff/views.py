@@ -34,6 +34,7 @@ from app.linebot_compat import TextSendMessage, FlexSendMessage, BubbleContainer
 from pydrive.auth import ServiceAccountCredentials, GoogleAuth
 from pydrive.drive import GoogleDrive
 import requests
+import random
 import gviz_api
 import os
 from docx import Document
@@ -1274,10 +1275,138 @@ def index():
 @staff.route('/lucky-draw')
 @login_required
 def lucky_draw():
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    eligible_rounds = (
+        StaffLuckyDrawRound.query
+        .join(StaffLuckyDrawEligibility, StaffLuckyDrawEligibility.round_id == StaffLuckyDrawRound.id)
+        .filter(
+            StaffLuckyDrawRound.status == 'open',
+            StaffLuckyDrawRound.start_at.isnot(None),
+            StaffLuckyDrawRound.end_at.isnot(None),
+            StaffLuckyDrawRound.start_at <= now_local,
+            StaffLuckyDrawRound.end_at >= now_local,
+            StaffLuckyDrawEligibility.user_id == current_user.id,
+            StaffLuckyDrawEligibility.is_eligible.is_(True),
+        )
+        .order_by(StaffLuckyDrawRound.start_at.asc().nullslast(), StaffLuckyDrawRound.id.desc())
+        .all()
+    )
+    user_draws = {
+        entry.round_id: entry
+        for entry in StaffLuckyDrawEntry.query.filter_by(user_id=current_user.id).all()
+    }
+    draw_counts = {
+        (round_id, prize_id): count
+        for round_id, prize_id, count in db.session.query(
+            StaffLuckyDrawEntry.round_id,
+            StaffLuckyDrawEntry.prize_id,
+            func.count(StaffLuckyDrawEntry.id),
+        ).group_by(StaffLuckyDrawEntry.round_id, StaffLuckyDrawEntry.prize_id).all()
+    }
+    rounds_with_available_prizes = {
+        draw_round.id: any(
+            prize.quantity > draw_counts.get((draw_round.id, prize.id), 0)
+            for prize in draw_round.prizes
+        )
+        for draw_round in eligible_rounds
+    }
     return render_template(
         'staff/lucky_draw.html',
         can_manage_lucky_draw=admin_permission.can(),
+        eligible_rounds=eligible_rounds,
+        user_draws=user_draws,
+        rounds_with_available_prizes=rounds_with_available_prizes,
     )
+
+
+@staff.route('/lucky-draw/<int:round_id>/prizes')
+@login_required
+def lucky_draw_prizes(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    is_admin = admin_permission.can()
+    eligibility = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+        is_eligible=True,
+    ).first()
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    round_is_active = (
+        draw_round.status == 'open'
+        and draw_round.start_at is not None
+        and draw_round.end_at is not None
+        and draw_round.start_at <= now_local <= draw_round.end_at
+    )
+    if not is_admin and (eligibility is None or not round_is_active):
+        abort(403)
+
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    return render_template(
+        'staff/lucky_draw_prizes.html',
+        draw_round=draw_round,
+        prize_drawn_counts=drawn_counts,
+    )
+
+
+@staff.route('/lucky-draw/<int:round_id>/draw', methods=['POST'])
+@login_required
+def lucky_draw_draw(round_id):
+    draw_round = StaffLuckyDrawRound.query.filter_by(id=round_id).with_for_update().first_or_404()
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    eligibility = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+        is_eligible=True,
+    ).first()
+    if (
+        draw_round.status != 'open'
+        or draw_round.start_at is None
+        or draw_round.end_at is None
+        or not (draw_round.start_at <= now_local <= draw_round.end_at)
+        or eligibility is None
+    ):
+        flash('คุณไม่มีสิทธิ์จับรางวัลในรอบนี้ หรือรอบไม่ได้เปิดอยู่ในขณะนี้', 'danger')
+        return redirect(url_for('staff.lucky_draw'))
+
+    existing_draw = StaffLuckyDrawEntry.query.filter_by(
+        round_id=draw_round.id, user_id=current_user.id,
+    ).first()
+    if existing_draw:
+        flash('คุณจับรางวัลในรอบนี้แล้ว', 'warning')
+        return redirect(url_for('staff.lucky_draw'))
+
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    available_prizes = [
+        (prize, prize.quantity - drawn_counts.get(prize.id, 0))
+        for prize in draw_round.prizes
+        if prize.quantity - drawn_counts.get(prize.id, 0) > 0
+    ]
+    if not available_prizes:
+        flash('รางวัลในรอบนี้ถูกจับครบแล้ว', 'warning')
+        return redirect(url_for('staff.lucky_draw'))
+
+    prize, _remaining_quantity = random.choices(
+        available_prizes,
+        weights=[remaining for _prize, remaining in available_prizes],
+        k=1,
+    )[0]
+    db.session.add(StaffLuckyDrawEntry(
+        round_id=draw_round.id,
+        prize_id=prize.id,
+        user_id=current_user.id,
+    ))
+    db.session.commit()
+    flash(f'ยินดีด้วย! คุณได้รับ {prize.name}', 'success')
+    return redirect(url_for('staff.lucky_draw'))
 
 
 @staff.route('/lucky-draw/admin', methods=['GET', 'POST'])
@@ -1285,20 +1414,67 @@ def lucky_draw():
 @admin_permission.require()
 def lucky_draw_admin():
     form = StaffLuckyDrawRoundForm()
-    if request.method == 'POST' and request.form.get('action') == 'create_round':
+    editing_round = None
+    if request.method == 'POST' and request.form.get('action') in ('create_round', 'edit_round'):
+        action = request.form.get('action')
+        if action == 'edit_round':
+            editing_round = StaffLuckyDrawRound.query.get_or_404(request.form.get('round_id', type=int))
         if form.validate_on_submit():
-            draw_round = StaffLuckyDrawRound(
-                name=form.name.data.strip(),
-                created_by_id=current_user.id,
-            )
-            db.session.add(draw_round)
-            db.session.commit()
-            flash('สร้างรอบ Lucky Draw เรียบร้อยแล้ว', 'success')
-            return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
-        flash('กรุณาตรวจสอบชื่อรอบอีกครั้ง', 'danger')
+            try:
+                start_at, end_at = _parse_lucky_draw_window(form.start_at.data, form.end_at.data)
+            except ValueError as exc:
+                flash(str(exc), 'danger')
+                start_at = end_at = None
+            else:
+                if action == 'edit_round':
+                    editing_round.name = form.name.data.strip()
+                    editing_round.start_at = start_at
+                    editing_round.end_at = end_at
+                    db.session.commit()
+                    flash('บันทึกการแก้ไขรอบ Lucky Draw เรียบร้อยแล้ว', 'success')
+                    return redirect(url_for('staff.lucky_draw_admin'))
+                draw_round = StaffLuckyDrawRound(
+                    name=form.name.data.strip(),
+                    start_at=start_at,
+                    end_at=end_at,
+                    created_by_id=current_user.id,
+                )
+                db.session.add(draw_round)
+                db.session.commit()
+                flash('สร้างรอบ Lucky Draw เรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        else:
+            if action == 'create_round':
+                flash('กรุณาตรวจสอบชื่อรอบและวันเวลาอีกครั้ง', 'danger')
+            else:
+                flash('กรุณาตรวจสอบข้อมูลรอบอีกครั้ง', 'danger')
+
+    elif request.method == 'POST' and request.form.get('action') not in (None, 'create_round', 'edit_round'):
+        abort(400)
+
+    edit_round_id = request.args.get('edit_round', type=int)
+    if editing_round is None and edit_round_id is not None:
+        editing_round = StaffLuckyDrawRound.query.get_or_404(edit_round_id)
 
     rounds = StaffLuckyDrawRound.query.order_by(StaffLuckyDrawRound.created_at.desc()).all()
-    return render_template('staff/lucky_draw_admin.html', form=form, rounds=rounds)
+    return render_template('staff/lucky_draw_admin.html', form=form, rounds=rounds, editing_round=editing_round)
+
+
+def _parse_lucky_draw_window(start_value, end_value):
+    start_value = (start_value or '').strip()
+    end_value = (end_value or '').strip()
+    if bool(start_value) != bool(end_value):
+        raise ValueError('กรุณาระบุวันและเวลาเริ่มต้นและสิ้นสุดให้ครบทั้งคู่')
+    if not start_value:
+        return None, None
+    try:
+        start_at = datetime.strptime(start_value, '%Y-%m-%dT%H:%M')
+        end_at = datetime.strptime(end_value, '%Y-%m-%dT%H:%M')
+    except ValueError:
+        raise ValueError('รูปแบบวันและเวลาไม่ถูกต้อง')
+    if end_at <= start_at:
+        raise ValueError('วันและเวลาสิ้นสุดต้องอยู่หลังวันและเวลาเริ่มต้น')
+    return start_at, end_at
 
 
 @staff.route('/lucky-draw/admin/<int:round_id>', methods=['GET', 'POST'])
@@ -1306,21 +1482,60 @@ def lucky_draw_admin():
 @admin_permission.require()
 def lucky_draw_admin_round(round_id):
     draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
-    prize_form = StaffLuckyDrawPrizeForm()
+    edit_prize_id = request.args.get('edit_prize', type=int)
+    editing_prize = None
+    if edit_prize_id is not None:
+        editing_prize = StaffLuckyDrawPrize.query.filter_by(
+            id=edit_prize_id, round_id=draw_round.id,
+        ).first_or_404()
+    prize_form = StaffLuckyDrawPrizeForm(obj=editing_prize)
     status_form = StaffLuckyDrawStatusForm(status=draw_round.status)
+
+    active_accounts = (
+        StaffAccount.query.join(StaffPersonalInfo)
+        .filter(*_active_staff_filters())
+        .order_by(StaffPersonalInfo.th_firstname, StaffPersonalInfo.en_firstname)
+        .all()
+    )
+    eligibility_by_user = {row.user_id: row for row in draw_round.eligibility}
+    draw_user_ids = {entry.user_id for entry in draw_round.draws}
+    for account in active_accounts:
+        if account.id not in eligibility_by_user:
+            row = StaffLuckyDrawEligibility(round_id=draw_round.id, user_id=account.id, is_eligible=True)
+            db.session.add(row)
+            eligibility_by_user[account.id] = row
+    if db.session.new:
+        db.session.commit()
 
     if request.method == 'POST':
         action = request.form.get('action')
-        if action == 'add_prize' and prize_form.validate_on_submit():
-            prize = StaffLuckyDrawPrize(
-                round_id=draw_round.id,
-                name=prize_form.name.data.strip(),
-                quantity=prize_form.quantity.data,
-            )
-            db.session.add(prize)
+        if action == 'set_eligibility':
+            selected_ids = {int(value) for value in request.form.getlist('eligible_user_ids') if value.isdigit()}
+            for account in active_accounts:
+                row = eligibility_by_user[account.id]
+                row.is_eligible = account.id in selected_ids or account.id in draw_user_ids
             db.session.commit()
-            flash('เพิ่มรางวัลเรียบร้อยแล้ว', 'success')
+            flash('อัปเดตรายชื่อผู้มีสิทธิ์เรียบร้อยแล้ว', 'success')
             return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+        if action in ('add_prize', 'edit_prize'):
+            if action == 'edit_prize':
+                prize_id = request.form.get('prize_id', type=int)
+                prize = StaffLuckyDrawPrize.query.filter_by(
+                    id=prize_id, round_id=draw_round.id,
+                ).first_or_404()
+                editing_prize = prize
+            else:
+                prize = StaffLuckyDrawPrize(round_id=draw_round.id)
+            if prize_form.validate_on_submit():
+                prize.name = prize_form.name.data.strip()
+                prize.value = prize_form.value.data
+                prize.image_url = prize_form.image_url.data.strip() or None
+                prize.quantity = prize_form.quantity.data
+                if action == 'add_prize':
+                    db.session.add(prize)
+                db.session.commit()
+                flash('บันทึกรางวัลเรียบร้อยแล้ว' if action == 'edit_prize' else 'เพิ่มรางวัลเรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
         if action == 'set_status' and status_form.validate_on_submit():
             if status_form.status.data == 'open' and not draw_round.prizes:
                 flash('เพิ่มรางวัลอย่างน้อยหนึ่งรายการก่อนเปิดรอบ', 'danger')
@@ -1329,7 +1544,7 @@ def lucky_draw_admin_round(round_id):
                 db.session.commit()
                 flash('อัปเดตสถานะรอบเรียบร้อยแล้ว', 'success')
                 return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
-        elif action not in ('add_prize', 'set_status'):
+        elif action not in ('add_prize', 'edit_prize', 'set_status'):
             abort(400)
 
     return render_template(
@@ -1337,6 +1552,10 @@ def lucky_draw_admin_round(round_id):
         draw_round=draw_round,
         prize_form=prize_form,
         status_form=status_form,
+        active_accounts=active_accounts,
+        eligibility_by_user=eligibility_by_user,
+        draw_user_ids=draw_user_ids,
+        editing_prize=editing_prize,
     )
 
 
