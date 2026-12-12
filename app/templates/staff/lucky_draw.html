@@ -13,7 +13,6 @@
                     <p class="subtitle is-6">หน้ากิจกรรม Lucky Draw</p>
                 </div>
                 <div class="buttons">
-                    {% if can_manage_lucky_draw %}<a class="button is-link is-light" href="{{ url_for('staff.lucky_draw_admin') }}">จัดการรอบ Lucky Draw</a>{% endif %}
                     <a class="button is-light" href="{{ url_for('staff.index') }}">กลับหน้าบุคลากร</a>
                 </div>
             </div>
@@ -32,16 +31,17 @@
                                 <p class="has-text-grey">ไม่กำหนดวันและเวลา</p>
                             {% endif %}
                             {% if draw_round.prizes %}<p class="mt-2">รางวัล: {{ draw_round.prizes|map(attribute='name')|join(' · ') }}</p>{% endif %}
+                            <p class="has-text-grey mt-2">จับได้แล้ว {{ (user_draw_counts|default({})).get(draw_round.id, 0) }} จาก {{ draw_round.max_prizes_per_person }} รางวัล</p>
+                            {% for entry in (user_draws|default({})).get(draw_round.id, []) %}
+                                <span class="tag is-info is-light mt-1">{{ entry.prize.name }}</span>
+                            {% endfor %}
                         </div>
                         <div class="media-right">
                             <a class="button is-light mb-2" href="{{ url_for('staff.lucky_draw_prizes', round_id=draw_round.id) }}">ดูรายการรางวัล</a>
-                            {% if (user_draws|default({})).get(draw_round.id) %}
-                                <span class="tag is-info is-light">จับรางวัลแล้ว: {{ (user_draws|default({}))[draw_round.id].prize.name }}</span>
+                            {% if (user_draw_counts|default({})).get(draw_round.id, 0) >= draw_round.max_prizes_per_person %}
+                                <button type="button" class="button is-primary" disabled aria-disabled="true">จับรางวัล</button>
                             {% elif (rounds_with_available_prizes|default({})).get(draw_round.id, true) %}
-                                <form method="post" action="{{ url_for('staff.lucky_draw_draw', round_id=draw_round.id) }}" onsubmit="return confirm('ยืนยันการจับรางวัลในรอบนี้หรือไม่?');">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="button is-primary">จับรางวัล</button>
-                                </form>
+                                <a class="button is-primary" href="{{ url_for('staff.lucky_draw_preview', round_id=draw_round.id) }}">จับรางวัล</a>
                             {% else %}
                                 <span class="tag is-light">รางวัลถูกจับครบแล้ว</span>
                             {% endif %}

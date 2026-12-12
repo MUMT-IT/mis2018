@@ -2,6 +2,40 @@
 
 {% block title %}รายการรางวัล · {{ draw_round.name }}{% endblock %}
 
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-prize-card {
+            border-radius: 16px;
+            height: 100%;
+            overflow: hidden;
+            transition: box-shadow .18s ease, transform .18s ease;
+        }
+        .lucky-prize-card:hover {
+            box-shadow: 0 12px 30px rgba(25, 55, 95, .12);
+            transform: translateY(-3px);
+        }
+        .lucky-prize-image {
+            align-items: center;
+            background: linear-gradient(145deg, #f6f9fd, #fff8e5);
+            display: flex;
+            height: 220px;
+            justify-content: center;
+            overflow: hidden;
+            padding: 1rem;
+        }
+        .lucky-prize-image img {
+            height: 100%;
+            object-fit: contain;
+            width: 100%;
+        }
+        .lucky-prize-image-placeholder {
+            color: #c4cbd4;
+            font-size: 3rem;
+        }
+    </style>
+{% endblock %}
+
 {% block page_content %}
     {% include "staff/nav.html" %}
     <section class="section">
@@ -16,26 +50,34 @@
             </div>
 
             <div class="box">
-                <div class="table-container">
-                    <table class="table is-fullwidth is-hoverable">
-                        <thead>
-                            <tr><th>รูปภาพ</th><th>รางวัล</th><th class="has-text-right">มูลค่า (บาท)</th><th class="has-text-right">จำนวนทั้งหมด</th><th class="has-text-right">คงเหลือ</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for prize in draw_round.prizes %}
-                                {% set drawn = prize_drawn_counts.get(prize.id, 0) %}
-                                <tr>
-                                    <td>{% if prize.image_url %}<img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy" style="max-width: 100px; max-height: 72px; object-fit: contain;">{% else %}—{% endif %}</td>
-                                    <td>{{ prize.name }}</td>
-                                    <td class="has-text-right">{{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }}</td>
-                                    <td class="has-text-right">{{ prize.quantity }}</td>
-                                    <td class="has-text-right">{{ [prize.quantity - drawn, 0]|max }}</td>
-                                </tr>
-                            {% else %}
-                                <tr><td colspan="5" class="has-text-centered has-text-grey">ยังไม่มีรางวัลในรอบนี้</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+                <div class="columns is-multiline">
+                    {% for prize in draw_round.prizes %}
+                        {% set drawn = prize_drawn_counts.get(prize.id, 0) %}
+                        {% set remaining = [prize.quantity - drawn, 0]|max %}
+                        <div class="column is-half-tablet is-one-third-desktop">
+                            <article class="card lucky-prize-card">
+                                <div class="lucky-prize-image">
+                                    {% if prize.image_url %}
+                                        <img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy">
+                                    {% else %}
+                                        <span class="icon lucky-prize-image-placeholder" aria-hidden="true"><i class="fas fa-gift"></i></span>
+                                    {% endif %}
+                                </div>
+                                <div class="card-content">
+                                    <p class="title is-5 mb-3">{{ prize.name }}</p>
+                                    <p class="subtitle is-6 mb-4">มูลค่า {{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }} บาท</p>
+                                    <div class="tags">
+                                        <span class="tag is-light">ทั้งหมด {{ prize.quantity }}</span>
+                                        <span class="tag {% if remaining > 0 %}is-success is-light{% else %}is-warning is-light{% endif %}">คงเหลือ {{ remaining }}</span>
+                                    </div>
+                                </div>
+                            </article>
+                        </div>
+                    {% else %}
+                        <div class="column is-full">
+                            <div class="has-text-centered has-text-grey py-6">ยังไม่มีรางวัลในรอบนี้</div>
+                        </div>
+                    {% endfor %}
                 </div>
             </div>
         </div>

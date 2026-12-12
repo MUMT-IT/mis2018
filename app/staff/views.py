@@ -50,6 +50,8 @@ from app.staff.forms import (
     StaffLuckyDrawRoundForm,
     StaffLuckyDrawPrizeForm,
     StaffLuckyDrawStatusForm,
+    StaffLuckyDrawSettingsForm,
+    StaffLuckyDrawInstructionForm,
 )
 from app.roles import (admin_permission, hr_permission, secretary_permission, manager_permission,
                        event_staff_permission, head_permission)
@@ -1288,14 +1290,17 @@ def lucky_draw():
             StaffLuckyDrawRound.end_at >= now_local,
             StaffLuckyDrawEligibility.user_id == current_user.id,
             StaffLuckyDrawEligibility.is_eligible.is_(True),
+            StaffLuckyDrawEligibility.user.has(
+                StaffAccount.personal_info.has(and_(*_active_staff_filters()))
+            ),
         )
         .order_by(StaffLuckyDrawRound.start_at.asc().nullslast(), StaffLuckyDrawRound.id.desc())
         .all()
     )
-    user_draws = {
-        entry.round_id: entry
-        for entry in StaffLuckyDrawEntry.query.filter_by(user_id=current_user.id).all()
-    }
+    user_draws = {}
+    for entry in StaffLuckyDrawEntry.query.filter_by(user_id=current_user.id).all():
+        user_draws.setdefault(entry.round_id, []).append(entry)
+    user_draw_counts = {round_id: len(entries) for round_id, entries in user_draws.items()}
     draw_counts = {
         (round_id, prize_id): count
         for round_id, prize_id, count in db.session.query(
@@ -1305,7 +1310,7 @@ def lucky_draw():
         ).group_by(StaffLuckyDrawEntry.round_id, StaffLuckyDrawEntry.prize_id).all()
     }
     rounds_with_available_prizes = {
-        draw_round.id: any(
+        draw_round.id: user_draw_counts.get(draw_round.id, 0) < draw_round.max_prizes_per_person and any(
             prize.quantity > draw_counts.get((draw_round.id, prize.id), 0)
             for prize in draw_round.prizes
         )
@@ -1316,6 +1321,7 @@ def lucky_draw():
         can_manage_lucky_draw=admin_permission.can(),
         eligible_rounds=eligible_rounds,
         user_draws=user_draws,
+        user_draw_counts=user_draw_counts,
         rounds_with_available_prizes=rounds_with_available_prizes,
     )
 
@@ -1330,6 +1336,10 @@ def lucky_draw_prizes(round_id):
         user_id=current_user.id,
         is_eligible=True,
     ).first()
+    is_active_staff = StaffAccount.query.filter(
+        StaffAccount.id == current_user.id,
+        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
+    ).first() is not None
     now_local = datetime.now(tz).replace(tzinfo=None)
     round_is_active = (
         draw_round.status == 'open'
@@ -1337,7 +1347,7 @@ def lucky_draw_prizes(round_id):
         and draw_round.end_at is not None
         and draw_round.start_at <= now_local <= draw_round.end_at
     )
-    if not is_admin and (eligibility is None or not round_is_active):
+    if not is_admin and (eligibility is None or not is_active_staff or not round_is_active):
         abort(403)
 
     drawn_counts = dict(
@@ -1353,31 +1363,114 @@ def lucky_draw_prizes(round_id):
     )
 
 
-@staff.route('/lucky-draw/<int:round_id>/draw', methods=['POST'])
+@staff.route('/lucky-draw/admin/<int:round_id>/winners')
 @login_required
-def lucky_draw_draw(round_id):
-    draw_round = StaffLuckyDrawRound.query.filter_by(id=round_id).with_for_update().first_or_404()
-    now_local = datetime.now(tz).replace(tzinfo=None)
+@admin_permission.require()
+def lucky_draw_admin_winners(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    eligible_people_count = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        is_eligible=True,
+    ).count()
+    drawn_people_count = (
+        db.session.query(func.count(func.distinct(StaffLuckyDrawEntry.user_id)))
+        .filter_by(round_id=draw_round.id)
+        .scalar()
+        or 0
+    )
+    drawn_people_percentage = round(
+        drawn_people_count / eligible_people_count * 100,
+        1,
+    ) if eligible_people_count else 0
+    winners = (
+        StaffLuckyDrawEntry.query
+        .filter_by(round_id=draw_round.id)
+        .order_by(StaffLuckyDrawEntry.drawn_at.asc(), StaffLuckyDrawEntry.id.asc())
+        .all()
+    )
+    return render_template(
+        'staff/lucky_draw_admin_winners.html',
+        draw_round=draw_round,
+        winners=winners,
+        drawn_people_count=drawn_people_count,
+        eligible_people_count=eligible_people_count,
+        drawn_people_percentage=drawn_people_percentage,
+    )
+
+
+@staff.route('/lucky-draw/admin/<int:round_id>/winners/<int:entry_id>/delete', methods=['POST'])
+@login_required
+@admin_permission.require()
+def lucky_draw_admin_winner_delete(round_id, entry_id):
+    draw_entry = StaffLuckyDrawEntry.query.filter_by(
+        id=entry_id,
+        round_id=round_id,
+    ).first_or_404()
+    db.session.delete(draw_entry)
+    db.session.commit()
+    flash('ลบผลการจับรางวัลเรียบร้อยแล้ว', 'success')
+    return redirect(url_for('staff.lucky_draw_admin_winners', round_id=round_id))
+
+
+@staff.route('/lucky-draw/admin/<int:round_id>/preview')
+@login_required
+@admin_permission.require()
+def lucky_draw_admin_preview(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    available_prizes = [
+        (prize, prize.quantity - drawn_counts.get(prize.id, 0))
+        for prize in draw_round.prizes
+        if prize.quantity - drawn_counts.get(prize.id, 0) > 0
+    ]
+    available_prizes.sort(key=lambda item: (item[0].value is not None, item[0].value or 0), reverse=True)
+    return render_template(
+        'staff/lucky_draw_preview.html',
+        draw_round=draw_round,
+        available_prizes=available_prizes,
+        user_draw_count=0,
+        admin_preview=True,
+        remaining_seconds=(
+            max(int((draw_round.end_at - datetime.now(tz).replace(tzinfo=None)).total_seconds()), 0)
+            if draw_round.end_at else None
+        ),
+    )
+
+
+@staff.route('/lucky-draw/<int:round_id>/draw/preview')
+@login_required
+def lucky_draw_preview(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
     eligibility = StaffLuckyDrawEligibility.query.filter_by(
         round_id=draw_round.id,
         user_id=current_user.id,
         is_eligible=True,
     ).first()
+    is_active_staff = StaffAccount.query.filter(
+        StaffAccount.id == current_user.id,
+        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
+    ).first() is not None
+    now_local = datetime.now(tz).replace(tzinfo=None)
     if (
-        draw_round.status != 'open'
+        eligibility is None
+        or not is_active_staff
+        or draw_round.status != 'open'
         or draw_round.start_at is None
         or draw_round.end_at is None
         or not (draw_round.start_at <= now_local <= draw_round.end_at)
-        or eligibility is None
     ):
-        flash('คุณไม่มีสิทธิ์จับรางวัลในรอบนี้ หรือรอบไม่ได้เปิดอยู่ในขณะนี้', 'danger')
-        return redirect(url_for('staff.lucky_draw'))
+        abort(403)
 
-    existing_draw = StaffLuckyDrawEntry.query.filter_by(
+    user_draw_count = StaffLuckyDrawEntry.query.filter_by(
         round_id=draw_round.id, user_id=current_user.id,
-    ).first()
-    if existing_draw:
-        flash('คุณจับรางวัลในรอบนี้แล้ว', 'warning')
+    ).count()
+    if user_draw_count >= draw_round.max_prizes_per_person:
+        flash('คุณจับรางวัลครบจำนวนที่กำหนดแล้ว', 'warning')
         return redirect(url_for('staff.lucky_draw'))
 
     drawn_counts = dict(
@@ -1391,23 +1484,265 @@ def lucky_draw_draw(round_id):
         for prize in draw_round.prizes
         if prize.quantity - drawn_counts.get(prize.id, 0) > 0
     ]
+    available_prizes.sort(key=lambda item: (item[0].value is not None, item[0].value or 0), reverse=True)
     if not available_prizes:
         flash('รางวัลในรอบนี้ถูกจับครบแล้ว', 'warning')
         return redirect(url_for('staff.lucky_draw'))
+    return render_template(
+        'staff/lucky_draw_preview.html',
+        draw_round=draw_round,
+        available_prizes=available_prizes,
+        user_draw_count=user_draw_count,
+        admin_preview=False,
+        remaining_seconds=max(int((draw_round.end_at - now_local).total_seconds()), 0),
+    )
+
+
+@staff.route('/lucky-draw/<int:round_id>/draw/start')
+@login_required
+def lucky_draw_draw_start(round_id):
+    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
+    eligibility = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+        is_eligible=True,
+    ).first()
+    is_active_staff = StaffAccount.query.filter(
+        StaffAccount.id == current_user.id,
+        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
+    ).first() is not None
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    if (
+        eligibility is None
+        or not is_active_staff
+        or draw_round.status != 'open'
+        or draw_round.start_at is None
+        or draw_round.end_at is None
+        or not (draw_round.start_at <= now_local <= draw_round.end_at)
+    ):
+        abort(403)
+
+    user_draw_count = StaffLuckyDrawEntry.query.filter_by(
+        round_id=draw_round.id, user_id=current_user.id,
+    ).count()
+    if user_draw_count >= draw_round.max_prizes_per_person:
+        flash('คุณจับรางวัลครบจำนวนที่กำหนดแล้ว', 'warning')
+        return redirect(url_for('staff.lucky_draw'))
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    available_prizes = [
+        (prize, prize.quantity - drawn_counts.get(prize.id, 0))
+        for prize in draw_round.prizes
+        if prize.quantity - drawn_counts.get(prize.id, 0) > 0
+    ]
+    available_prizes.sort(key=lambda item: (item[0].value is not None, item[0].value or 0), reverse=True)
+    if not available_prizes:
+        flash('รางวัลในรอบนี้ถูกจับครบแล้ว', 'warning')
+        return redirect(url_for('staff.lucky_draw'))
+    return render_template(
+        'staff/lucky_draw_draw.html',
+        draw_round=draw_round,
+        available_prizes=available_prizes,
+        available_prize_names=[prize.name for prize, _remaining in available_prizes],
+        user_draw_count=user_draw_count,
+    )
+
+
+@staff.route('/lucky-draw/<int:round_id>/draw', methods=['POST'])
+@login_required
+def lucky_draw_draw(round_id):
+    draw_round = StaffLuckyDrawRound.query.filter_by(id=round_id).with_for_update().first_or_404()
+    ajax_draw = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+    def draw_error(message, status_code):
+        if ajax_draw:
+            return jsonify(success=False, message=message), status_code
+        flash(message, 'danger' if status_code == 403 else 'warning')
+        return redirect(url_for('staff.lucky_draw'))
+
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    eligibility = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+        is_eligible=True,
+    ).first()
+    is_active_staff = StaffAccount.query.filter(
+        StaffAccount.id == current_user.id,
+        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
+    ).first() is not None
+    if (
+        draw_round.status != 'open'
+        or draw_round.start_at is None
+        or draw_round.end_at is None
+        or not (draw_round.start_at <= now_local <= draw_round.end_at)
+        or eligibility is None
+        or not is_active_staff
+    ):
+        return draw_error('คุณไม่มีสิทธิ์จับรางวัลในรอบนี้ หรือรอบไม่ได้เปิดอยู่ในขณะนี้', 403)
+
+    user_draw_count = StaffLuckyDrawEntry.query.filter_by(
+        round_id=draw_round.id, user_id=current_user.id,
+    ).count()
+    if user_draw_count >= draw_round.max_prizes_per_person:
+        return draw_error('คุณจับรางวัลครบจำนวนที่กำหนดแล้ว', 409)
+
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    available_prizes = [
+        (prize, prize.quantity - drawn_counts.get(prize.id, 0))
+        for prize in draw_round.prizes
+        if prize.quantity - drawn_counts.get(prize.id, 0) > 0
+    ]
+    if not available_prizes:
+        return draw_error('รางวัลในรอบนี้ถูกจับครบแล้ว', 409)
 
     prize, _remaining_quantity = random.choices(
         available_prizes,
         weights=[remaining for _prize, remaining in available_prizes],
         k=1,
     )[0]
-    db.session.add(StaffLuckyDrawEntry(
+    draw_entry = StaffLuckyDrawEntry(
         round_id=draw_round.id,
         prize_id=prize.id,
         user_id=current_user.id,
-    ))
+    )
+    db.session.add(draw_entry)
     db.session.commit()
-    flash(f'ยินดีด้วย! คุณได้รับ {prize.name}', 'success')
-    return redirect(url_for('staff.lucky_draw'))
+    if ajax_draw:
+        viewed_result_ids = session.get('lucky_draw_viewed_result_ids', [])
+        session['lucky_draw_viewed_result_ids'] = (viewed_result_ids + [draw_entry.id])[-100:]
+    notification_warning = (
+        _notify_lucky_draw_winner(draw_round, draw_entry)
+        if draw_round.notify_participants_by_line else None
+    )
+    if ajax_draw:
+        return jsonify(
+            success=True,
+            prize_id=prize.id,
+            prize_name=prize.name,
+            user_draw_count=user_draw_count + 1,
+            can_draw_again=(
+                user_draw_count + 1 < draw_round.max_prizes_per_person
+                and sum(remaining for _available_prize, remaining in available_prizes) > 1
+            ),
+            result_url=url_for(
+                'staff.lucky_draw_result',
+                round_id=draw_round.id,
+                entry_id=draw_entry.id,
+            ),
+            notification_warning=notification_warning,
+        )
+    if notification_warning:
+        flash(notification_warning, 'warning')
+    return redirect(url_for(
+        'staff.lucky_draw_result',
+        round_id=draw_round.id,
+        entry_id=draw_entry.id,
+    ))
+
+
+@staff.route('/lucky-draw/<int:round_id>/result/<int:entry_id>')
+@login_required
+def lucky_draw_result(round_id, entry_id):
+    draw_entry = StaffLuckyDrawEntry.query.filter_by(
+        id=entry_id,
+        round_id=round_id,
+        user_id=current_user.id,
+    ).first_or_404()
+    draw_round = draw_entry.round
+    now_local = datetime.now(tz).replace(tzinfo=None)
+    user_draw_count = StaffLuckyDrawEntry.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+    ).count()
+    eligibility = StaffLuckyDrawEligibility.query.filter_by(
+        round_id=draw_round.id,
+        user_id=current_user.id,
+        is_eligible=True,
+    ).first()
+    is_active_staff = StaffAccount.query.filter(
+        StaffAccount.id == current_user.id,
+        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
+    ).first() is not None
+    drawn_counts = dict(
+        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
+        .filter_by(round_id=draw_round.id)
+        .group_by(StaffLuckyDrawEntry.prize_id)
+        .all()
+    )
+    prizes_remaining = sum(
+        max(prize.quantity - drawn_counts.get(prize.id, 0), 0)
+        for prize in draw_round.prizes
+    )
+    can_draw_again = (
+        user_draw_count < draw_round.max_prizes_per_person
+        and prizes_remaining > 0
+        and eligibility is not None
+        and is_active_staff
+        and draw_round.status == 'open'
+        and draw_round.start_at is not None
+        and draw_round.end_at is not None
+        and draw_round.start_at <= now_local <= draw_round.end_at
+    )
+    viewed_result_ids = session.get('lucky_draw_viewed_result_ids', [])
+    replay_animation = draw_entry.id not in viewed_result_ids
+    if replay_animation:
+        session['lucky_draw_viewed_result_ids'] = (viewed_result_ids + [draw_entry.id])[-100:]
+    return render_template(
+        'staff/lucky_draw_result.html',
+        draw_round=draw_round,
+        draw_entry=draw_entry,
+        prize_names=[prize.name for prize in draw_round.prizes],
+        user_draw_count=user_draw_count,
+        replay_animation=replay_animation,
+        can_draw_again=can_draw_again,
+    )
+
+
+def _notify_lucky_draw_winner(draw_round, draw_entry):
+    winner_account = draw_entry.user
+    winner_line_id = winner_account.line_id if winner_account else None
+    if not winner_line_id:
+        return None
+
+    if current_app.debug:
+        current_app.logger.info(
+            'Lucky Draw winner LINE notification suppressed in debug mode for round %s, entry %s',
+            draw_round.id, draw_entry.id,
+        )
+        return None
+
+    winner_name = (
+        winner_account.personal_info.fullname
+        if winner_account.personal_info else 'บุคลากร'
+    )
+    message_text = draw_round.line_message_template
+    for placeholder, value in {
+        '{round_name}': draw_round.name,
+        '{winner}': winner_name,
+        '{prize_name}': draw_entry.prize.name,
+    }.items():
+        message_text = message_text.replace(placeholder, value)
+    message = TextSendMessage(
+        text=message_text
+    )
+    try:
+        line_bot_api.push_message(to=winner_line_id, messages=message)
+    except Exception:
+        current_app.logger.exception(
+            'Lucky Draw winner LINE notification failed for round %s, entry %s',
+            draw_round.id, draw_entry.id,
+        )
+        return 'ส่ง LINE แจ้งผู้ได้รับรางวัลไม่สำเร็จ'
+    return None
 
 
 @staff.route('/lucky-draw/admin', methods=['GET', 'POST'])
@@ -1491,6 +1826,14 @@ def lucky_draw_admin_round(round_id):
         ).first_or_404()
     prize_form = StaffLuckyDrawPrizeForm(obj=editing_prize)
     status_form = StaffLuckyDrawStatusForm(status=draw_round.status)
+    settings_form = StaffLuckyDrawSettingsForm(
+        max_prizes_per_person=draw_round.max_prizes_per_person,
+        notify_participants_by_line=draw_round.notify_participants_by_line,
+        line_message_template=draw_round.line_message_template,
+    )
+    instruction_form = StaffLuckyDrawInstructionForm(
+        participant_instruction=draw_round.participant_instruction,
+    )
 
     active_accounts = (
         StaffAccount.query.join(StaffPersonalInfo)
@@ -1512,13 +1855,39 @@ def lucky_draw_admin_round(round_id):
         action = request.form.get('action')
         if action == 'set_eligibility':
             selected_ids = {int(value) for value in request.form.getlist('eligible_user_ids') if value.isdigit()}
+            active_account_ids = {account.id for account in active_accounts}
             for account in active_accounts:
                 row = eligibility_by_user[account.id]
                 row.is_eligible = account.id in selected_ids or account.id in draw_user_ids
+            inactive_rows = [
+                row for row in draw_round.eligibility
+                if row.user_id not in active_account_ids
+            ]
+            for row in inactive_rows:
+                row.is_eligible = False
             db.session.commit()
             flash('อัปเดตรายชื่อผู้มีสิทธิ์เรียบร้อยแล้ว', 'success')
             return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
-        if action in ('add_prize', 'edit_prize'):
+        if action == 'set_instruction':
+            if instruction_form.validate_on_submit():
+                draw_round.participant_instruction = instruction_form.participant_instruction.data or ''
+                db.session.commit()
+                flash('บันทึกคำแนะนำสำหรับผู้เข้าร่วมเรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+            flash('กรุณาตรวจสอบคำแนะนำสำหรับผู้เข้าร่วม', 'danger')
+        elif action == 'set_settings':
+            settings_form.max_prizes_per_person.data = request.form.get('max_prizes_per_person', type=int)
+            settings_form.notify_participants_by_line.data = request.form.get('notify_participants_by_line') == 'y'
+            settings_form.line_message_template.data = request.form.get('line_message_template', '').strip()
+            if settings_form.validate_on_submit():
+                draw_round.max_prizes_per_person = settings_form.max_prizes_per_person.data
+                draw_round.notify_participants_by_line = settings_form.notify_participants_by_line.data
+                draw_round.line_message_template = settings_form.line_message_template.data
+                db.session.commit()
+                flash('บันทึกการตั้งค่า Lucky Draw เรียบร้อยแล้ว', 'success')
+                return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
+            flash('กรุณาตรวจสอบการตั้งค่าการจับรางวัลและข้อความ LINE', 'danger')
+        elif action in ('add_prize', 'edit_prize'):
             if action == 'edit_prize':
                 prize_id = request.form.get('prize_id', type=int)
                 prize = StaffLuckyDrawPrize.query.filter_by(
@@ -1545,7 +1914,7 @@ def lucky_draw_admin_round(round_id):
                 db.session.commit()
                 flash('อัปเดตสถานะรอบเรียบร้อยแล้ว', 'success')
                 return redirect(url_for('staff.lucky_draw_admin_round', round_id=draw_round.id))
-        elif action not in ('add_prize', 'edit_prize', 'set_status'):
+        elif action not in ('add_prize', 'edit_prize', 'set_status', 'set_settings', 'set_instruction'):
             abort(400)
 
     return render_template(
@@ -1553,6 +1922,8 @@ def lucky_draw_admin_round(round_id):
         draw_round=draw_round,
         prize_form=prize_form,
         status_form=status_form,
+        settings_form=settings_form,
+        instruction_form=instruction_form,
         active_accounts=active_accounts,
         eligibility_by_user=eligibility_by_user,
         draw_user_ids=draw_user_ids,

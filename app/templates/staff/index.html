@@ -308,7 +308,12 @@
                     </span>
                     <span class="is-size-5">ผลตรวจสุขภาพ online</span><br>
                 </a>
-                {# Temporarily hide the staff Lucky Draw menu. #}
+                {% if config['DEBUG'] %}
+                <a class="panel-block" href="{{ url_for('staff.lucky_draw') }}">
+                    <span class="panel-icon"><i class="fa-solid fa-ticket"></i></span>
+                    <span class="is-size-5">Lucky Draw</span>
+                </a>
+                {% endif %}
             </nav>
         </div>
     </div>

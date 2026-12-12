@@ -1286,6 +1286,15 @@ class StaffLuckyDrawRound(db.Model):
     name = db.Column(db.String(255), nullable=False)
     start_at = db.Column(db.DateTime(timezone=False), nullable=True)
     end_at = db.Column(db.DateTime(timezone=False), nullable=True)
+    max_prizes_per_person = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    notify_participants_by_line = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    line_message_template = db.Column(
+        db.Text,
+        nullable=False,
+        default='ประกาศผล Lucky Draw: {round_name}\nผู้ได้รับรางวัล: {winner}\nรางวัล: {prize_name}',
+        server_default='ประกาศผล Lucky Draw: {round_name}\nผู้ได้รับรางวัล: {winner}\nรางวัล: {prize_name}',
+    )
+    participant_instruction = db.Column(db.Text, nullable=False, default='', server_default='')
     status = db.Column(db.String(16), nullable=False, default='draft', server_default='draft')
     created_by_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -1353,7 +1362,6 @@ class StaffLuckyDrawEntry(db.Model):
     user = db.relationship('StaffAccount', foreign_keys=[user_id])
 
     __table_args__ = (
-        db.UniqueConstraint('round_id', 'user_id', name='uq_staff_lucky_draw_round_user'),
         db.ForeignKeyConstraint(
             ['round_id', 'prize_id'],
             ['staff_lucky_draw_prizes.round_id', 'staff_lucky_draw_prizes.id'],

@@ -1,7 +1,7 @@
 # -*- coding:utf-8 -*-
 
 from flask_wtf import FlaskForm
-from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, DecimalField, SelectField, SubmitField
+from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, DecimalField, SelectField, SubmitField, BooleanField, TextAreaField
 from wtforms_alchemy import (model_form_factory, QuerySelectField, QuerySelectMultipleField)
 from .models import (StaffSeminar, StaffSeminarMission, StaffSeminarAttend, StaffSeminarObjective, StaffLeaveApprover
 , StaffAccount, StaffGroupPosition, StaffGroupDetail, StaffGroupAssociation, StaffHeadPosition)
@@ -139,3 +139,24 @@ class StaffLuckyDrawStatusForm(FlaskForm):
         validators=[DataRequired()],
     )
     submit = SubmitField('บันทึกสถานะ')
+
+
+class StaffLuckyDrawSettingsForm(FlaskForm):
+    max_prizes_per_person = IntegerField(
+        'จำนวนรางวัลสูงสุดต่อคน',
+        validators=[DataRequired(), NumberRange(min=1)],
+    )
+    notify_participants_by_line = BooleanField('แจ้งผลการจับรางวัลทาง LINE ให้ผู้ได้รับรางวัล')
+    line_message_template = TextAreaField(
+        'ข้อความ LINE',
+        validators=[DataRequired(), Length(max=5000)],
+    )
+    submit = SubmitField('บันทึกการตั้งค่า')
+
+
+class StaffLuckyDrawInstructionForm(FlaskForm):
+    participant_instruction = TextAreaField(
+        'คำแนะนำสำหรับผู้เข้าร่วม',
+        validators=[Optional(), Length(max=5000)],
+    )
+    submit = SubmitField('บันทึกคำแนะนำ')
