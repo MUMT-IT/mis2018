@@ -50,6 +50,14 @@
                         {% for error in settings_form.max_prizes_per_person.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
                     </div>
                     <div class="field">
+                        {{ settings_form.draw_mechanism.label(class="label") }}
+                        <div class="control">
+                            <div class="select is-fullwidth">{{ settings_form.draw_mechanism() }}</div>
+                        </div>
+                        <p class="help">สุ่มปกติจะเลือกตามจำนวนรางวัลที่เหลือ ส่วนแบบถ่วงน้ำหนักจะเพิ่มโอกาสได้รางวัลมูลค่าสูงตามจำนวนเหรียญเช็กอินที่ผู้จับรางวัลได้รับ โดยทุกคนยังมีโอกาสได้รับรางวัลทุกมูลค่า</p>
+                        {% for error in settings_form.draw_mechanism.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field">
                         <label class="checkbox">{{ settings_form.notify_participants_by_line() }} {{ settings_form.notify_participants_by_line.label.text }}</label>
                         <p class="help">ส่งข้อความ LINE ถึงผู้ได้รับรางวัลที่เชื่อมบัญชี LINE หลังจับรางวัลสำเร็จ โดยจะไม่ส่งใน debug mode</p>
                     </div>

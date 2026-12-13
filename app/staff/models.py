@@ -1287,6 +1287,7 @@ class StaffLuckyDrawRound(db.Model):
     start_at = db.Column(db.DateTime(timezone=False), nullable=True)
     end_at = db.Column(db.DateTime(timezone=False), nullable=True)
     max_prizes_per_person = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    draw_mechanism = db.Column(db.String(32), nullable=False, default='random', server_default='random')
     notify_participants_by_line = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     line_message_template = db.Column(
         db.Text,

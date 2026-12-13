@@ -146,6 +146,14 @@ class StaffLuckyDrawSettingsForm(FlaskForm):
         'จำนวนรางวัลสูงสุดต่อคน',
         validators=[DataRequired(), NumberRange(min=1)],
     )
+    draw_mechanism = SelectField(
+        'กลไกการสุ่มรางวัล',
+        choices=[
+            ('random', 'สุ่มปกติ'),
+            ('medal_weighted', 'ถ่วงน้ำหนักตามเหรียญเช็กอิน'),
+        ],
+        validators=[DataRequired()],
+    )
     notify_participants_by_line = BooleanField('แจ้งผลการจับรางวัลทาง LINE ให้ผู้ได้รับรางวัล')
     line_message_template = TextAreaField(
         'ข้อความ LINE',
