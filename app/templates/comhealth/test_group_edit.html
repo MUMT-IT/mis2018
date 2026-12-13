@@ -16,7 +16,26 @@
             </div>
             <div class="columns">
                 <div class="column has-text-centered">
+                    {% if comhealth_admin_menu_visible %}
+                    <form method="post" action="{{ url_for('comhealth.rename_test_set', kind='groups', item_id=group.id) }}" class="box has-text-left">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <label class="label" for="group-name">ชื่อ Group</label>
+                        <div class="field is-grouped">
+                            <div class="control is-expanded">
+                                <input class="input" id="group-name" name="name" value="{{ group.name or '' }}" maxlength="64" required>
+                            </div>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="group-description">Description</label>
+                            <div class="control">
+                                <textarea class="textarea" id="group-description" name="desc" rows="3">{{ group.desc or '' }}</textarea>
+                            </div>
+                        </div>
+                        <button class="button is-link" type="submit">บันทึกข้อมูล</button>
+                    </form>
+                    {% else %}
                     <h1 class="title">{{ group.name }}</h1>
+                    {% endif %}
                 </div>
             </div>
             <div class="columns">
@@ -45,7 +64,7 @@
                             <th></th>
                             </thead>
                             <tbody>
-                            {% for item in group.test_items %}
+                            {% for item in group.test_items|sorttest_display_order %}
                                 <tr>
                                     <td>{{ item.test.name }}</td>
                                     <td>{{ item.test.desc }}</td>

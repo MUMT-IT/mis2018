@@ -240,13 +240,13 @@
                                 <tr>
                                     <td colspan="3" bgcolor="#d3d3d3"><strong>ตรวจตามชุด Profile Tests</strong></td>
                                 </tr>
-                                {% for profile_name in all_order_profile %}
+                                {% for profile_name in all_order_profile|sort_comhealth_by_name %}
                                     <tr>
                                         <td><b>{{ profile_name }}</b></td>
                                     </tr>
                                     <tr>
                                         <td id="test-order-profiletest">
-                                            {% for item in record.ordered_tests %}
+                                            {% for item in record.ordered_tests|sorttest_display_order %}
                                                 {% if item.profile == profile_name %}
                                                     {{ item.test }} ,
                                                 {% endif %}
@@ -257,13 +257,13 @@
                                 <tr>
                                     <td colspan="3" bgcolor="#d3d3d3"><strong>ตรวจตามกลุ่ม Other Tests</strong></td>
                                 </tr>
-                                {% for group_name in all_order_group %}
+                                {% for group_name in all_order_group|sort_comhealth_by_name %}
                                     <tr>
                                         <td><b>{{ group_name }}</b></td>
                                     </tr>
                                         <tr>
                                             <td>
-                                            {% for item in record.ordered_tests %}
+                                            {% for item in record.ordered_tests|sorttest_display_order %}
                                                 {% if item.group == group_name %}
                                                     {{ item.test }} ,
                                                 {% endif %}
@@ -369,12 +369,12 @@
                                 <th></th>
                                 </thead>
                                 <tbody>
-                                {% for profile in record.service.profiles %}
+                                {% for profile in record.service.profiles|sort_comhealth_by_name %}
                                     <tr>
                                         <td colspan="1" class="is-light"><strong>{{ profile.name }}</strong></td>
                                         <td colspan="1" class="is-light"><strong>{{ "{:,.02f}".format(profile.quote_price) }}</strong></td>
                                     </tr>
-                                    {% for test_item in profile.test_items|sorttest %}
+                                    {% for test_item in profile.test_items|sorttest_display_order %}
                                         <tr>
                                             {% if test_item in record.ordered_tests %}
                                             <td class="has-text-info">{{ test_item.test.name }} ({{ test_item.test.desc }})</td>
@@ -424,12 +424,12 @@
                                 <th></th>
                                 </thead>
                                 <tbody>
-                                {% for group in record.service.groups %}
+                                {% for group in record.service.groups|sort_comhealth_by_name %}
                                     <tr>
                                         <td colspan="1" class="is-light"><strong>{{ group.name }}</strong></td>
                                         <td colspan="1" class="is-light"></td>
                                     </tr>
-                                    {% for test_item in group.test_items|sorttest %}
+                                    {% for test_item in group.test_items|sorttest_display_order %}
                                         <tr>
                                             {% if test_item in record.ordered_tests %}
                                                 <td><strong>{{ test_item.test.name }} ({{ test_item.test.desc }})

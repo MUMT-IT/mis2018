@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% block head %}
+{{ super() }}
+<style>
+    .container-admin-page { background: #f3f6fa; min-height: 80vh; }
+    .container-admin { max-width: 1150px; color: #19365d; }
+    .container-admin .box { border: 1px solid #e1e8f0; border-radius: 16px; box-shadow: 0 4px 18px #19365d06; padding: 26px; }
+    .container-admin .input, .container-admin .textarea, .container-admin select { border-color: #d8e1ec; border-radius: 8px; box-shadow: none; }
+    .container-admin .label { font-size: .95rem; color: #43556d; }
+    .container-admin .button { border-radius: 8px; }
+    .container-admin .button.is-info { background: #245a92; }
+    .container-admin-header { display: flex; align-items: center; gap: 18px; margin: 24px 0; }
+    .container-admin-emblem { display: flex; align-items: center; justify-content: center; background: #e2ecf8; color: #245a92; width: 60px; height: 60px; border-radius: 16px; font-size: 24px; flex-shrink: 0; }
+    .container-admin-header h1 { margin-bottom: 6px; color: #19365d; }
+    .container-admin-header p { color: #61718a; }
+    .container-tabs { display: flex; gap: 8px; margin-bottom: 22px; flex-wrap: wrap; }
+    .container-tabs button { border: 1px solid #d8e1ec; background: white; color: #52647d; padding: 12px 20px; border-radius: 10px; font: inherit; cursor: pointer; }
+    .container-tabs button[aria-selected="true"] { background: #19365d; color: white; border-color: #19365d; }
+    .container-panel[hidden], .container-editor[hidden] { display: none !important; }
+    .container-section-heading { display: flex; justify-content: space-between; gap: 16px; align-items: center; margin-bottom: 20px; flex-wrap: wrap; }
+    .container-section-heading h2 { margin: 0; color: #19365d; }
+    .container-section-heading .control { width: min(100%, 360px); }
+    .container-editor { border: 1px solid #e2e8f0; border-radius: 10px; margin-top: 10px; overflow: hidden; }
+    .container-editor summary { cursor: pointer; padding: 16px 18px; color: #19365d; display: flex; align-items: center; gap: 14px; list-style: none; }
+    .container-editor summary::-webkit-details-marker { display: none; }
+    .container-editor summary::after { content: '+'; margin-left: auto; font-size: 22px; color: #61718a; }
+    .container-editor[open] summary::after { content: '−'; }
+    .container-editor[open] summary { background: #eef4fb; border-bottom: 1px solid #e2e8f0; }
+    .container-editor summary:hover { background: #f5f8fc; }
+    .container-summary-name { flex: 1; overflow-wrap: anywhere; }
+    .container-summary-name small { display: block; color: #61718a; margin-top: 3px; }
+    .container-id { color: #718096; font-size: .8rem; min-width: 42px; }
+    .container-test-count { white-space: nowrap; background: #edf3fa; color: #3a658f; padding: 4px 10px; border-radius: 6px; font-size: .85rem; }
+    .container-editor form { padding: 20px; }
+    .container-editor .delete-container { border-top: 1px solid #edf1f6; background: #fafbfc; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+    .container-create summary { cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: 600; color: #245a92; }
+    .container-note { background: #f2f6fb; padding: 12px 16px; color: #52647d; border-radius: 8px; margin-bottom: 20px; font-size: .9rem; }
+    .container-admin #test-containers td { vertical-align: middle; padding: 14px 12px; }
+    .container-admin #test-containers th { background: #f3f6fa; color: #52647d; padding: 14px 12px; }
+    #tests-panel { min-width: 0; }
+    #test-containers_wrapper { width: 100%; max-width: 100%; margin: 0; }
+    #test-containers_wrapper .dataTables_scroll { clear: both; width: 100%; }
+    #test-containers_wrapper .dataTables_filter { margin-bottom: 16px; }
+    #test-containers_wrapper .dataTables_info,
+    #test-containers_wrapper .dataTables_paginate { margin-top: 12px; }
+    .container-admin .container-actions .select { flex: 1; min-width: 180px; }
+    .container-admin .container-actions select { width: 100%; max-width: 420px; }
+    @media (max-width: 600px) {
+        .container-admin-page { padding: 24px 12px; }
+        .container-admin .box { padding: 18px; }
+        .container-editor summary { padding: 12px; gap: 8px; }
+        .container-editor form { padding: 14px; }
+        .container-admin-header { align-items: flex-start; }
+    }
+    .container-admin :focus-visible { outline: 3px solid #90b6e3; outline-offset: 3px; }
+    .container-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+</style>
+{% endblock %}
+{% macro fields(values) %}
+<div class="columns is-multiline">
+    <div class="column is-half">
+        <label class="label">ชื่อ Container
+            <input class="input" name="name" value="{{ values.name or '' }}" maxlength="64" required>
+        </label>
+    </div>
+    <div class="column is-half">
+        <label class="label">รายละเอียดเพิ่มเติม
+            <input class="input" name="detail" value="{{ values.detail or '' }}" maxlength="64">
+        </label>
+    </div>
+    <div class="column is-half">
+        <label class="label">ปริมาตร
+            <input class="input" type="number" name="volume" value="{{ values.volume or 0 }}" min="0" step="any">
+        </label>
+    </div>
+    <div class="column is-half">
+        <label class="label">กลุ่ม
+            <input class="input" name="group" value="{{ values.group or '' }}">
+        </label>
+    </div>
+    <div class="column is-full">
+        <label class="label">คำอธิบาย
+            <textarea class="textarea" name="desc" rows="2">{{ values.desc or '' }}</textarea>
+        </label>
+    </div>
+</div>
+{% endmacro %}
+{% block page_content %}
+{% include "comhealth/nav.html" %}
+<section class="section container-admin-page">
+    <div class="container container-admin">
+        <a class="button is-light mb-4" href="{{ url_for('comhealth.admin_menu') }}">กลับเมนู Admin</a>
+        <header class="container-admin-header">
+            <span class="container-admin-emblem"><i class="fas fa-vials" aria-hidden="true"></i></span>
+            <div><h1 class="title is-4">จัดการ Container</h1><p>ดูแลข้อมูลภาชนะและกำหนด Container ให้แต่ละ Test</p></div>
+        </header>
+        {% include "messages.html" %}
+        <div class="container-tabs" role="tablist" aria-label="งานจัดการ Container">
+            <button type="button" role="tab" id="containers-tab" aria-selected="true" aria-controls="containers-panel">Container ({{ containers|length }})</button>
+            <button type="button" role="tab" id="tests-tab" aria-selected="false" aria-controls="tests-panel">Container ของ Test ({{ tests|length }})</button>
+        </div>
+        <div class="container-panel" id="containers-panel" role="tabpanel" aria-labelledby="containers-tab">
+        <div class="box">
+            <details class="container-create">
+                <summary><i class="fas fa-plus-circle" aria-hidden="true"></i> เพิ่ม Container</summary>
+                <form method="post" class="mt-4">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="create">
+                    {{ fields({}) }}
+                    <button type="submit" class="button is-info">เพิ่ม Container</button>
+                </form>
+            </details>
+        </div>
+        <div class="box">
+            <div class="container-section-heading">
+                <h2 class="title is-5">รายการ Container</h2>
+                <div class="control has-icons-left">
+                    <input id="container-search" type="search" class="input" placeholder="ค้นหาชื่อหรือ ID" aria-label="ค้นหา Container">
+                    <span class="icon is-left"><i class="fas fa-search" aria-hidden="true"></i></span>
+                </div>
+            </div>
+            {% for container in containers %}
+            <details class="container-editor" data-id="{{ container.id }}" data-history="{{ history_counts.get(container.id, 0) }}" data-search="{{ (container.id|string ~ ' ' ~ container.name ~ ' ' ~ (container.detail or ''))|lower }}">
+                <summary>
+                    <span class="container-id">#{{ container.id }}</span>
+                    <span class="container-summary-name"><strong>{{ container.name }}</strong>{% if container.detail %}<small>{{ container.detail }}</small>{% endif %}</span>
+                    <span class="container-test-count">{{ test_counts.get(container.id, 0) }} Test</span>
+                </summary>
+                <form method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="update">
+                    <input type="hidden" name="container_id" value="{{ container.id }}">
+                    {{ fields(container) }}
+                    <button type="submit" class="button is-info">บันทึกการแก้ไข</button>
+                    <p class="save-message help" role="status" aria-live="polite"></p>
+                </form>
+                <form method="post" class="delete-container">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="delete">
+                    <input type="hidden" name="container_id" value="{{ container.id }}">
+                    {% set used = test_counts.get(container.id, 0) or history_counts.get(container.id, 0) %}
+                    <button type="submit" class="button is-danger is-outlined" {% if used %}disabled{% endif %}>ลบ Container</button>
+                    <p class="help delete-note" {% if not used %}hidden{% endif %}>ลบได้เมื่อไม่มี Test และประวัติรับตัวอย่างผูกอยู่</p>
+                </form>
+            </details>
+            {% endfor %}
+            <p id="container-empty" class="has-text-grey has-text-centered p-4" hidden>ไม่พบ Container ที่ค้นหา</p>
+        </div>
+        </div>
+        <div class="box container-panel" id="tests-panel" role="tabpanel" aria-labelledby="tests-tab">
+            <h2 class="title is-5">Container ของแต่ละ Test</h2>
+            <p class="container-note"><i class="fas fa-info-circle" aria-hidden="true"></i> การเปลี่ยน Container มีผลกับรายการตรวจที่อ้างอิง Test นี้ รวมถึงรอบตรวจเดิม</p>
+            <table class="table is-fullwidth is-striped" id="test-containers" style="width: 100%">
+                <thead><tr><th>Code</th><th>ชื่อ Test</th><th>Container</th></tr></thead>
+                <tbody>
+                {% for test in tests %}
+                <tr>
+                    <td>{{ test.code }}</td><td>{{ test.name }}</td>
+                    <td data-container-id="{{ test.container_id or '' }}" data-search="{{ test.container.name ~ ' ' ~ (test.container.detail or '') ~ ' ' ~ test.container.id if test.container else 'ไม่ระบุ Container' }}">
+                        <form method="post" class="container-actions">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="action" value="assign">
+                            <input type="hidden" name="test_id" value="{{ test.id }}">
+                            <div class="select">
+                                <select name="container_id" aria-label="Container ของ {{ test.code }}">
+                                    <option value="">ไม่ระบุ Container</option>
+                                    {% for container in containers %}
+                                    <option value="{{ container.id }}" data-name="{{ container.name }}" data-detail="{{ container.detail or '' }}" {% if test.container_id == container.id %}selected{% endif %}>{{ container.name }} (ID {{ container.id }})</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <button type="submit" class="button is-info">บันทึก</button>
+                            <p class="save-message help" role="status" aria-live="polite"></p>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+$(function() {
+    const table = $('#test-containers').DataTable({
+        scrollX: true, autoWidth: false,
+        columnDefs: [{targets: 0, width: '15%'}, {targets: 1, width: '30%'},
+                     {targets: 2, width: '55%', orderable: false}],
+        language: {search: 'ค้นหา Test หรือ Container', searchPlaceholder: 'รหัส Test, ชื่อ หรือ Container', lengthMenu: 'แสดง _MENU_ รายการ',
+                   info: 'รายการ _START_–_END_ จาก _TOTAL_', emptyTable: 'ยังไม่มี Test',
+                   zeroRecords: 'ไม่พบ Test ที่ค้นหา', paginate: {previous: 'ก่อนหน้า', next: 'ถัดไป'}}
+    });
+    function selectPanel(tab) {
+        const tests = tab.id === 'tests-tab';
+        $('#containers-tab').attr('aria-selected', String(!tests)).attr('tabindex', tests ? '-1' : '0');
+        $('#tests-tab').attr('aria-selected', String(tests)).attr('tabindex', tests ? '0' : '-1');
+        document.getElementById('containers-panel').hidden = tests;
+        document.getElementById('tests-panel').hidden = !tests;
+        if (tests) table.columns.adjust();
+        try { sessionStorage.setItem('comhealth-container-panel', tests ? 'tests' : 'containers'); } catch (error) {}
+    }
+    $('.container-tabs button').on('click', function() { selectPanel(this); });
+    $('.container-tabs button').on('keydown', function(event) {
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+            event.preventDefault();
+            const next = event.key === 'Home' ? 'containers-tab' : event.key === 'End' ? 'tests-tab'
+                : this.id === 'containers-tab' ? 'tests-tab' : 'containers-tab';
+            const tab = document.getElementById(next);
+            selectPanel(tab);
+            tab.focus();
+        }
+    });
+    let initialTab = 'containers-tab';
+    try { if (sessionStorage.getItem('comhealth-container-panel') === 'tests') initialTab = 'tests-tab'; } catch (error) {}
+    selectPanel(document.getElementById(initialTab));
+    $('#container-search').on('input', function() {
+        const term = this.value.trim().toLowerCase();
+        let visible = 0;
+        $('.container-editor').each(function() {
+            this.hidden = !this.dataset.search.includes(term);
+            if (!this.hidden) visible++;
+        });
+        document.getElementById('container-empty').hidden = visible > 0;
+    });
+    $('.delete-container').on('submit', function(event) {
+        if (!window.confirm('ยืนยันลบ Container นี้?')) event.preventDefault();
+    });
+    $('.container-admin').on('submit', 'form', function(event) {
+        const form = $(this);
+        const action = form.find('[name="action"]').val();
+        if (!['update', 'assign'].includes(action)) return;
+        event.preventDefault();
+        if (form.data('saving')) return;
+        const data = form.serialize();
+        const selectedId = form.find('[name="container_id"]').val();
+        const button = form.find('button[type="submit"]');
+        const message = form.find('.save-message');
+        form.data('saving', true);
+        form.find('input, select, textarea, button').prop('disabled', true);
+        button.addClass('is-loading');
+        message.removeClass('is-danger is-success').text('กำลังบันทึก');
+        $.ajax({
+            url: {{ url_for('comhealth.admin_containers')|tojson }},
+            method: 'POST', data, dataType: 'json',
+            headers: {'X-Requested-With': 'XMLHttpRequest'}
+        }).done(function(result) {
+            const container = result.container;
+            const rows = table.rows().nodes().to$();
+            if (container && action === 'update') {
+                const editor = $('.container-editor[data-id="' + container.id + '"]');
+                editor.find('.container-summary-name strong').text(container.name);
+                editor.find('.container-summary-name small').remove();
+                if (container.detail) $('<small>').text(container.detail).appendTo(editor.find('.container-summary-name'));
+                editor.attr('data-search', (container.id + ' ' + container.name + ' ' + container.detail).toLowerCase());
+                rows.find('select option[value="' + container.id + '"]')
+                    .text(container.name + ' (ID ' + container.id + ')')
+                    .attr('data-name', container.name).attr('data-detail', container.detail);
+            }
+            if (action === 'assign') form.closest('td').attr('data-container-id', selectedId);
+            rows.each(function() {
+                const cell = $(this).find('td').eq(2);
+                const id = cell.attr('data-container-id');
+                const option = cell.find('option').filter(function() { return this.value === id; });
+                cell.attr('data-search', id
+                    ? option.attr('data-name') + ' ' + option.attr('data-detail') + ' ' + id
+                    : 'ไม่ระบุ Container');
+            });
+            $('.container-editor').each(function() {
+                const count = result.counts[this.dataset.id] || 0;
+                const used = count > 0 || Number(this.dataset.history) > 0;
+                $(this).find('.container-test-count').text(count + ' Test');
+                $(this).find('.delete-container button').prop('disabled', used);
+                $(this).find('.delete-note').prop('hidden', !used);
+            });
+            table.rows().invalidate('dom').draw(false);
+            $('#container-search').trigger('input');
+            message.addClass('is-success').text(result.message);
+        }).fail(function(xhr) {
+            message.addClass('is-danger').text(
+                xhr.responseJSON && xhr.responseJSON.message || 'บันทึกไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่'
+            );
+        }).always(function() {
+            form.data('saving', false);
+            form.find('input, select, textarea, button').prop('disabled', false);
+            button.removeClass('is-loading');
+        });
+    });
+});
+</script>
+{% endblock %}

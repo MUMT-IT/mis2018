@@ -17,6 +17,7 @@ from functools import lru_cache
 from types import SimpleNamespace
 from collections import OrderedDict, defaultdict
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from urllib.parse import urljoin
 
@@ -47,7 +48,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (SimpleDocTemplate, Table, Image,
                                 Spacer, Paragraph, TableStyle, PageBreak, KeepTogether)
-from sqlalchemy import or_, case
+from sqlalchemy import or_, case, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import and_
@@ -238,9 +240,192 @@ def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
 
 
+@comhealth.route('/admin/<any(profiles,groups):kind>/<int:item_id>/name', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def rename_test_set(kind, item_id):
+    model = ComHealthTestProfile if kind == 'profiles' else ComHealthTestGroup
+    item = model.query.get_or_404(item_id)
+    name = request.form.get('name', item.name or '').strip()
+    endpoint = 'comhealth.test_profile' if kind == 'profiles' else 'comhealth.test_group_index'
+    params = {'profile_id': item.id} if kind == 'profiles' else {'group_id': item.id}
+    if not name or len(name) > 64:
+        flash('กรุณาระบุชื่อความยาวไม่เกิน 64 ตัวอักษร', 'warning')
+    else:
+        item.name = name
+        if 'desc' in request.form:
+            item.desc = request.form.get('desc', '').strip() or None
+        db.session.commit()
+        flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+    return redirect(url_for(endpoint, **params))
+
+
+@comhealth.route('/admin/employment-types', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_employment_types():
+    message = ''
+    if request.method == 'POST':
+        try:
+            # Serialize code changes and creation of the fallback type.
+            db.session.execute(text('LOCK TABLE comhealth_customer_employment_types IN SHARE ROW EXCLUSIVE MODE'))
+            action = request.form.get('action')
+            employment_type = None
+            if action in ('update', 'delete'):
+                employment_type = ComHealthCustomerEmploymentType.query.filter_by(
+                    id=request.form.get('id', type=int)
+                ).with_for_update().first()
+                if employment_type is None:
+                    raise ValueError('ไม่พบประเภทการจ้าง กรุณาโหลดข้อมูลใหม่')
+            if action == 'delete':
+                if employment_type.emptype_id == '00':
+                    raise ValueError('ไม่สามารถลบประเภทการจ้างรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                fallback = ComHealthCustomerEmploymentType.query.filter_by(emptype_id='00').order_by(
+                    ComHealthCustomerEmploymentType.id
+                ).with_for_update().first()
+                if fallback is None:
+                    fallback = ComHealthCustomerEmploymentType(emptype_id='00', name='ไม่ระบุ')
+                    db.session.add(fallback)
+                    db.session.flush()
+                moved = ComHealthCustomer.query.filter_by(emptype_id=employment_type.id).update(
+                    {ComHealthCustomer.emptype_id: fallback.id}, synchronize_session=False
+                )
+                db.session.delete(employment_type)
+                message = 'ลบเรียบร้อยแล้ว ย้ายผู้รับบริการ {} รายไปยังประเภทการจ้างรหัส 00'.format(moved)
+            elif action in ('create', 'update'):
+                code = request.form.get('emptype_id', '').strip()
+                name = request.form.get('name', '').strip()
+                if not code or not name:
+                    raise ValueError('กรุณาระบุรหัสและชื่อประเภทการจ้าง')
+                if employment_type and employment_type.emptype_id == '00' and code != '00':
+                    raise ValueError('ไม่สามารถเปลี่ยนรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                duplicate = ComHealthCustomerEmploymentType.query.filter_by(emptype_id=code)
+                if employment_type:
+                    duplicate = duplicate.filter(ComHealthCustomerEmploymentType.id != employment_type.id)
+                if duplicate.first():
+                    raise ValueError('รหัสประเภทการจ้างนี้มีอยู่แล้ว')
+                if employment_type is None:
+                    employment_type = ComHealthCustomerEmploymentType()
+                employment_type.emptype_id = code
+                employment_type.name = name
+                employment_type.finance_comment = request.form.get('finance_comment', '').strip() or None
+                db.session.add(employment_type)
+                message = 'บันทึกประเภทการจ้างเรียบร้อยแล้ว'
+            else:
+                raise ValueError('คำขอไม่ถูกต้อง')
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify(message=str(error)), 400
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาลองใหม่'), 409
+    types = ComHealthCustomerEmploymentType.query.order_by(
+        ComHealthCustomerEmploymentType.name, ComHealthCustomerEmploymentType.id
+    ).all()
+    rows = [{'id': item.id, 'emptype_id': item.emptype_id, 'name': item.name,
+             'finance_comment': item.finance_comment or ''}
+            for item in types]
+    if request.method == 'POST':
+        return jsonify(message=message, rows=rows)
+    return render_template('comhealth/admin/employment_types.html', rows=rows)
+
+
+@comhealth.route('/admin/containers', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_containers():
+    if request.method == 'POST':
+        action = request.form.get('action')
+        ajax_edit = request.headers.get('X-Requested-With') == 'XMLHttpRequest' and action in ('update', 'assign')
+        try:
+            if action == 'assign':
+                test = ComHealthTest.query.filter_by(id=request.form.get('test_id', type=int)).with_for_update().first_or_404()
+                selected_id = request.form.get('container_id', '')
+                container = None
+                if selected_id:
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                test.container = container
+            elif action in ('create', 'update', 'delete'):
+                container = ComHealthContainer()
+                if action != 'create':
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                if action == 'delete':
+                    if ComHealthTest.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้ยังผูกกับ Test', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    if ComHealthSpecimensCheckinRecord.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้มีประวัติรับตัวอย่าง', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    db.session.delete(container)
+                else:
+                    name = request.form.get('name', '').strip()
+                    detail = request.form.get('detail', '').strip()
+                    volume = Decimal(request.form.get('volume', '').strip() or '0')
+                    if not name or len(name) > 64 or len(detail) > 64:
+                        raise ValueError('กรุณาระบุชื่อ Container และกรอกชื่อกับรายละเอียดเพิ่มเติมไม่เกิน 64 ตัวอักษร')
+                    if not volume.is_finite() or volume < 0:
+                        raise ValueError('กรุณาระบุปริมาตรเป็นตัวเลขตั้งแต่ 0 ขึ้นไป')
+                    container.name = name
+                    container.detail = detail or None
+                    container.desc = request.form.get('desc', '').strip() or None
+                    container.volume = volume
+                    container.group = request.form.get('group', '').strip() or None
+                    db.session.add(container)
+            else:
+                return jsonify(message='คำขอไม่ถูกต้อง'), 400
+            db.session.commit()
+            if ajax_edit:
+                counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                              .group_by(ComHealthTest.container_id).all())
+                return jsonify(message='บันทึกข้อมูลเรียบร้อยแล้ว',
+                               counts={str(key): value for key, value in counts.items() if key is not None},
+                               container={'id': container.id, 'name': container.name,
+                                          'detail': container.detail or ''} if container else None)
+            flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+        except (ValueError, InvalidOperation) as error:
+            db.session.rollback()
+            message = str(error) if isinstance(error, ValueError) else 'กรุณาระบุปริมาตรให้ถูกต้อง'
+            if ajax_edit:
+                return jsonify(message=message), 400
+            flash(message, 'danger')
+        except IntegrityError:
+            db.session.rollback()
+            if ajax_edit:
+                return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาตรวจสอบอีกครั้ง'), 409
+            flash('บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลงหรือยังมีรายการอ้างอิง กรุณาตรวจสอบอีกครั้ง', 'danger')
+        return redirect(url_for('comhealth.admin_containers'))
+    containers = ComHealthContainer.query.order_by(ComHealthContainer.name, ComHealthContainer.id).all()
+    tests = ComHealthTest.query.order_by(ComHealthTest.code, ComHealthTest.id).all()
+    test_counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                       .group_by(ComHealthTest.container_id).all())
+    history_counts = dict(db.session.query(ComHealthSpecimensCheckinRecord.container_id,
+                                           db.func.count(ComHealthSpecimensCheckinRecord.id))
+                          .group_by(ComHealthSpecimensCheckinRecord.container_id).all())
+    return render_template('comhealth/admin/containers.html', containers=containers, tests=tests,
+                           test_counts=test_counts, history_counts=history_counts)
+
+
 def _test_order_version(tests):
     values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
     return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.app_template_filter('sorttest_display_order')
+def sort_test_items_by_display_order(items):
+    return sorted(items, key=lambda item: (
+        item.test.display_order == 0, item.test.display_order,
+        item.test.code or '', item.test.id, item.id
+    ))
+
+
+@comhealth.app_template_filter('sort_comhealth_by_name')
+def sort_comhealth_by_name(items):
+    return sorted(items, key=lambda item: ((item.name or '').casefold(), item.id))
 
 
 @comhealth.route('/admin/test-order', methods=['GET', 'POST'])
@@ -2839,7 +3024,7 @@ def edit_record(record_id):
     all_order_profile = set([item.profile for item in record.ordered_tests if item.profile])
     all_order_group = set([item.group for item in record.ordered_tests if item.group])
     dic_con = {}
-    for item in record.ordered_tests:
+    for item in sort_test_items_by_display_order(record.ordered_tests):
         dic_con[item.test.name] = item.test.container.id
     return render_template('comhealth/record_summary.html',
                            record=record,
@@ -3073,11 +3258,18 @@ def cancel_checkin_record(record_id):
 
 @comhealth.route('/tests')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def test_index():
     profiles = ComHealthTestProfile.query.all()
     pf_schema = ComHealthTestProfileSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.profile_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.profile_id.isnot(None))
+                  .group_by(ComHealthTestItem.profile_id).all())
+    data = pf_schema.dump(profiles)
+    for profile in data:
+        profile['test_count'] = counts.get(profile['id'], 0)
     return render_template('comhealth/test_profile.html',
-                           profiles=pf_schema.dump(profiles))
+                           profiles=data)
 
 
 @comhealth.route('/test/groups')
@@ -3090,8 +3282,14 @@ def test_group_index(group_id=None):
 
     groups = ComHealthTestGroup.query.all()
     gr_schema = ComHealthTestGroupSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.group_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.group_id.isnot(None))
+                  .group_by(ComHealthTestItem.group_id).all())
+    data = gr_schema.dump(groups)
+    for group in data:
+        group['test_count'] = counts.get(group['id'], 0)
     return render_template('comhealth/test_group.html',
-                           groups=gr_schema.dump(groups))
+                           groups=data)
 
 
 @comhealth.route('/test/profiles/new', methods=['GET', 'POST'])
@@ -3254,7 +3452,10 @@ def group_test_menu(group_id=None):
     :return:
     '''
     if group_id:
-        tests = ComHealthTest.query.all()
+        tests = ComHealthTest.query.order_by(
+            case((ComHealthTest.display_order == 0, 1), else_=0),
+            ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+        ).all()
         t_schema = ComHealthTestSchema(many=True)
         form = TestListForm()
         group = ComHealthTestGroup.query.get(group_id)
@@ -3898,6 +4099,7 @@ def scan_container(service_id, container_id):
 
 @comhealth.route('/organizations')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def list_orgs():
     org_schema = ComHealthOrgSchema(many=True)
     orgs = ComHealthOrg.query.all()
@@ -4277,7 +4479,7 @@ def export_csv(service_id):
 
     if web_results:
         test_column = headers.index('tests')
-        web_headers = headers[:test_column] + ['Profile', 'Group'] + headers[test_column + 1:]
+        web_headers = [headers[0], 'Profile', 'Group'] + headers[1:test_column] + headers[test_column + 1:]
         rows = []
         for record in query.yield_per(1000):
             row = _serialize_row(record)
@@ -4291,8 +4493,18 @@ def export_csv(service_id):
                                      if item.profile_id is not None and item.test and item.test.code)
             group_codes = ','.join(item.test.code for item in ordered_items
                                    if item.group_id is not None and item.test and item.test.code)
-            row[test_column:test_column + 1] = [profile_codes, group_codes]
+            row = [row[0], profile_codes, group_codes] + row[1:test_column] + row[test_column + 1:]
             rows.append(row)
+        if request.form.get('output') == 'csv':
+            buffer = io.StringIO()
+            buffer.write('\ufeff')
+            writer = csv.writer(buffer, lineterminator='\n')
+            writer.writerow(web_headers)
+            writer.writerows(rows)
+            filename = 'checkin_results_{}_{}.csv'.format(service_id, selected_date.strftime('%Y%m%d'))
+            response = current_app.response_class(buffer.getvalue(), mimetype='text/csv; charset=utf-8')
+            response.headers['Content-Disposition'] = 'attachment; filename="{}"'.format(filename)
+            return response
         return render_template('comhealth/checkin_results.html', service=service,
                                headers=web_headers, rows=rows, checkin_dates=checkin_dates,
                                selected_date=selected_date.isoformat())
