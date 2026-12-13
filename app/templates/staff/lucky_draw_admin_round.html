@@ -22,14 +22,69 @@
                         <span class="tag is-medium {% if draw_round.status == 'open' %}is-success{% elif draw_round.status == 'closed' %}is-dark{% else %}is-warning{% endif %} is-light">{{ {'draft': 'ฉบับร่าง', 'open': 'เปิดให้จับรางวัล', 'closed': 'ปิดรอบ'}[draw_round.status] }}</span>
                     </div>
                     <div class="column is-two-thirds">
-                        <form method="post" class="field has-addons is-justify-content-flex-end">
+                        <div class="is-flex is-justify-content-flex-end is-align-items-center" style="gap: .75rem; flex-wrap: wrap;">
+                        <a class="button is-light" href="{{ url_for('staff.lucky_draw_admin_preview', round_id=draw_round.id) }}">ดูตัวอย่างหน้าผู้จับรางวัล</a>
+                        <a class="button is-info is-light" href="{{ url_for('staff.lucky_draw_admin_winners', round_id=draw_round.id) }}">ดูผู้ได้รับรางวัล</a>
+                        <form method="post" class="field has-addons mb-0">
                             {{ status_form.hidden_tag() }}
                             <input type="hidden" name="action" value="set_status">
                             <div class="control"><div class="select">{{ status_form.status() }}</div></div>
                             <div class="control">{{ status_form.submit(class="button is-link") }}</div>
                         </form>
+                        </div>
                     </div>
                 </div>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">การตั้งค่าการจับรางวัล</h2>
+                <form method="post">
+                    {{ settings_form.hidden_tag() }}
+                    <input type="hidden" name="action" value="set_settings">
+                    <div class="field">
+                        {{ settings_form.max_prizes_per_person.label(class="label") }}
+                        <div class="field has-addons">
+                            <div class="control">{{ settings_form.max_prizes_per_person(class="input", type="number", min="1", step="1") }}</div>
+                        </div>
+                        <p class="help">กำหนดจำนวนรางวัลสูงสุดที่บุคลากรหนึ่งคนจับได้ในรอบนี้</p>
+                        {% for error in settings_form.max_prizes_per_person.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field">
+                        {{ settings_form.draw_mechanism.label(class="label") }}
+                        <div class="control">
+                            <div class="select is-fullwidth">{{ settings_form.draw_mechanism() }}</div>
+                        </div>
+                        <p class="help">สุ่มปกติจะเลือกตามจำนวนรางวัลที่เหลือ ส่วนแบบถ่วงน้ำหนักจะเพิ่มโอกาสได้รางวัลมูลค่าสูงตามจำนวนเหรียญเช็กอินที่ผู้จับรางวัลได้รับ โดยทุกคนยังมีโอกาสได้รับรางวัลทุกมูลค่า</p>
+                        {% for error in settings_form.draw_mechanism.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field">
+                        <label class="checkbox">{{ settings_form.notify_participants_by_line() }} {{ settings_form.notify_participants_by_line.label.text }}</label>
+                        <p class="help">ส่งข้อความ LINE ถึงผู้ได้รับรางวัลที่เชื่อมบัญชี LINE หลังจับรางวัลสำเร็จ โดยจะไม่ส่งใน debug mode</p>
+                    </div>
+                    <div class="field">
+                        {{ settings_form.line_message_template.label(class="label") }}
+                        <div class="control">{{ settings_form.line_message_template(class="textarea", rows="5", maxlength="5000") }}</div>
+                        <p class="help">ใช้ {round_name} แทนชื่อรอบ, {winner} แทนชื่อผู้ได้รับรางวัล และ {prize_name} แทนชื่อรางวัล</p>
+                        {% for error in settings_form.line_message_template.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field is-grouped is-grouped-right mt-5">
+                        <div class="control">{{ settings_form.submit(class="button is-link", type="submit") }}</div>
+                    </div>
+                </form>
+                <hr>
+                <form method="post">
+                    {{ instruction_form.hidden_tag() }}
+                    <input type="hidden" name="action" value="set_instruction">
+                    <div class="field">
+                        {{ instruction_form.participant_instruction.label(class="label") }}
+                        <div class="control">{{ instruction_form.participant_instruction(class="textarea", rows="4", maxlength="5000", placeholder="เช่น กรุณากดยืนยันเพื่อจับรางวัล ผลที่จับได้ไม่สามารถเปลี่ยนแปลงได้") }}</div>
+                        <p class="help">แสดงข้อความนี้บนหน้าตรวจสอบก่อนจับรางวัลของผู้เข้าร่วม</p>
+                        {% for error in instruction_form.participant_instruction.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="field is-grouped is-grouped-right mt-5">
+                        <div class="control">{{ instruction_form.submit(class="button is-link", type="submit") }}</div>
+                    </div>
+                </form>
             </div>
 
             <div class="box">
@@ -136,6 +191,14 @@
                 <form method="post">
                     {{ status_form.hidden_tag() }}
                     <input type="hidden" name="action" value="set_eligibility">
+                    <div class="field is-grouped is-grouped-multiline mb-4" aria-label="เลือกประเภทบุคลากร">
+                        <label class="checkbox mr-4"><input type="checkbox" data-eligibility-group="all"> ทั้งหมด</label>
+                        <label class="checkbox mr-4"><input type="checkbox" data-eligibility-group="academic"> สายวิชาการ</label>
+                        <label class="checkbox"><input type="checkbox" data-eligibility-group="support"> สายสนับสนุน</label>
+                        {% for employment_title in active_accounts|map(attribute='personal_info.employment.title')|select|unique|sort %}
+                        <label class="checkbox mr-4"><input type="checkbox" data-eligibility-group="employment" data-eligibility-employment="{{ employment_title }}"> {{ employment_title }}</label>
+                        {% endfor %}
+                    </div>
                     <div class="table-container">
                         <table class="table is-fullwidth is-hoverable">
                             <thead><tr><th>มีสิทธิ์</th><th>ชื่อบุคลากร</th><th>ประเภทการจ้าง</th><th>หน่วยงาน</th><th>อีเมล</th><th>ผลการจับรางวัล</th></tr></thead>
@@ -144,7 +207,7 @@
                                     {% set eligibility = eligibility_by_user[account.id] %}
                                     {% set has_won = account.id in draw_user_ids %}
                                     <tr>
-                                        <td><input type="checkbox" name="eligible_user_ids" value="{{ account.id }}" {% if eligibility.is_eligible or has_won %}checked{% endif %} {% if has_won %}disabled{% endif %} aria-label="มีสิทธิ์: {{ account.fullname }}"></td>
+                                        <td><input type="checkbox" name="eligible_user_ids" value="{{ account.id }}" data-eligibility-staff-type="{{ 'academic' if account.personal_info.academic_staff else 'support' }}" data-eligibility-employment="{{ account.personal_info.employment.title if account.personal_info.employment else 'ไม่ระบุ' }}" {% if eligibility.is_eligible or has_won %}checked{% endif %} {% if has_won %}disabled{% endif %} aria-label="มีสิทธิ์: {{ account.fullname }}"></td>
                                         <td>{{ account.fullname }}</td>
                                         <td>{{ account.personal_info.employment.title if account.personal_info.employment else 'ไม่ระบุ' }}</td>
                                         <td>{{ account.personal_info.org.name if account.personal_info.org else 'ไม่ระบุ' }}</td>
@@ -163,6 +226,37 @@
 
             <script>
                 (() => {
+                    const eligibilityChoices = Array.from(document.querySelectorAll('input[name="eligible_user_ids"]'));
+                    const eligibilityGroups = Array.from(document.querySelectorAll('[data-eligibility-group]'));
+                    const matchesGroup = (choice, groupInput) => {
+                        const group = groupInput.dataset.eligibilityGroup;
+                        if (group === 'all') return true;
+                        if (groupInput.dataset.eligibilityEmployment) {
+                            return choice.dataset.eligibilityEmployment === groupInput.dataset.eligibilityEmployment;
+                        }
+                        return choice.dataset.eligibilityStaffType === group;
+                    };
+                    const updateGroupStates = () => {
+                        eligibilityGroups.forEach((groupInput) => {
+                            const groupChoices = eligibilityChoices.filter((choice) => matchesGroup(choice, groupInput));
+                            const checkedCount = groupChoices.filter((choice) => choice.checked || choice.disabled).length;
+                            groupInput.checked = groupChoices.length > 0 && checkedCount === groupChoices.length;
+                            groupInput.indeterminate = checkedCount > 0 && checkedCount < groupChoices.length;
+                        });
+                    };
+                    eligibilityGroups.forEach((groupInput) => {
+                        groupInput.addEventListener('change', () => {
+                            eligibilityChoices.forEach((choice) => {
+                                if (matchesGroup(choice, groupInput) && !choice.disabled) {
+                                    choice.checked = groupInput.checked;
+                                }
+                            });
+                            updateGroupStates();
+                        });
+                    });
+                    eligibilityChoices.forEach((choice) => choice.addEventListener('change', updateGroupStates));
+                    updateGroupStates();
+
                     const modal = document.querySelector('[data-edit-prize-modal]');
                     if (!modal) return;
                     const fields = {
