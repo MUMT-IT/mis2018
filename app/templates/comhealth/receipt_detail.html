@@ -302,8 +302,8 @@
             <div class="column is-two-thirds is-offset-2 has-text-centered">
             <div class="buttons is-centered">
                 <a class="button is-light" href="{{
-                        url_for('comhealth.list_all_receipts',
-                        record_id=receipt.record.id)
+                        url_for('comhealth.show_finance_records',
+                        service_id=receipt.record.service_id)
                         }}">
                     <span class="icon">
                         <i class="fas fa-chevron-left"></i>

@@ -159,6 +159,8 @@ class RoomEvent(db.Model):
     occupancy = db.Column('occupancy', db.Integer())
     is_refreshment = db.Column('is_refreshment', db.Boolean(), default=False, info={'label': 'ต้องการอาหารว่าง'})
     refreshment = db.Column('refreshment', db.Integer(), default=0, info={'label': 'จำนวนอาหารว่าง'})
+    snack = db.Column('snack', db.Boolean(), default=False, info={'label': 'อาหารว่าง'})
+    lunch = db.Column('lunch', db.Boolean(), default=False, info={'label': 'อาหารกลางวัน'})
     refreshment_detail = db.Column('refreshment_detail', db.Text(), info={'label': 'รายละเอียด'})
     request = db.Column('request', db.Text(), info={'label': 'ความต้องการเพิ่มเติม'})
     approved = db.Column('approved', db.Boolean(), default=True)

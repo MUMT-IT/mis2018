@@ -9,7 +9,11 @@
         {{ form.deadline(class='input') }}
         <hr>
         <label class="label">ผู้รับผิดชอบ</label>
-        {{ form.admins(class='js-example-basic-multiple', multiple='multiple') }}
+        <select id="admins" class="js-example-basic-multiple" placeholder="ค้นหารายชื่อ" name="admins" multiple="multiple">
+            {% for admin in admins %}
+                <option value="{{ admin.id }}" selected>{{ admin.fullname }}</option>
+            {% endfor %}
+        </select>
     </td>
     <td style="width: 10%">
         <a class="button is-success is-outlined"

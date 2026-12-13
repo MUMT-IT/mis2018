@@ -73,6 +73,10 @@
         .maintenance-status-remark summary::-webkit-details-marker { display: none; }
         .maintenance-status-remark-text { line-height: 1.4; margin-top: .3rem; overflow-wrap: anywhere; white-space: pre-line; }
         .maintenance-status-repair { color: #bd314b; display: inline-block; font-size: .85rem; }
+        .maintenance-status-repair summary { cursor: pointer; list-style: none; }
+        .maintenance-status-repair summary::-webkit-details-marker { display: none; }
+        .maintenance-repair-links { font-size: .75rem; line-height: 1.4; max-width: 220px; overflow-wrap: anywhere; }
+        .maintenance-repair-links a { display: block; margin-top: .3rem; }
         .maintenance-setup-btn { align-items: center; background: linear-gradient(180deg,#f1f7ff,#e5efff); border: 1px solid rgba(47,101,192,.18); border-radius: 14px; color: #255ea8; display: inline-flex; font-weight: 800; gap: .35rem; padding: .55rem .75rem; text-decoration: none; }
         .maintenance-setup-btn:hover { background: #daeaff; color: #173f78; }
         @media screen and (max-width: 768px) { .maintenance-head { flex-direction: column; } .maintenance-updated { text-align: left; white-space: normal; } .maintenance-summary { grid-template-columns: 1fr; } }
@@ -82,6 +86,7 @@
 {% block page_content %}
 {% include "maintenance/nav.html" %}
 {% macro render_system_status(status, room_id, system_id) %}
+    {% set repairs = repairing_room_systems.get((room_id, system_id), []) %}
     <div class="maintenance-status-cell">
     {% if status %}
         <a class="maintenance-status {% if status.status == 'unavailable' %}is-unavailable{% elif status.is_overdue or status.status == 'minor_issue' %}is-minor{% else %}is-checked{% endif %}" href="{{ url_for('maintenance.maintenance_system_check', room_id=room_id, prefill_system_id=system_id) }}" title="เปิดผลตรวจล่าสุดเพื่อแก้ไขข้อมูล">
@@ -95,7 +100,11 @@
     {% if (status and status.remark) or (room_id, system_id) in repairing_room_systems %}
         <div class="maintenance-status-icons">
             {% if status and status.remark %}<details class="maintenance-status-remark"><summary title="ดูหมายเหตุ" aria-label="ดูหมายเหตุ"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></summary><div class="maintenance-status-remark-text">{{ status.remark }}</div></details>{% endif %}
-            {% if (room_id, system_id) in repairing_room_systems %}<span class="maintenance-status-repair" title="มีครุภัณฑ์ส่งซ่อม" aria-label="มีครุภัณฑ์ส่งซ่อม"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></span>{% endif %}
+            {% if repairs|length == 1 %}
+                <a class="maintenance-status-repair" href="{{ url_for('comp_tracker.view_record_complaint', record_id=repairs[0].record_id) }}" target="_blank" rel="noopener" title="ดูรายละเอียดการส่งซ่อม" aria-label="ดูรายละเอียดการส่งซ่อม"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></a>
+            {% elif repairs %}
+                <details class="maintenance-status-repair"><summary title="ดูรายการส่งซ่อม" aria-label="ดูรายการส่งซ่อม"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i></summary><div class="maintenance-repair-links">{% for repair in repairs %}<a href="{{ url_for('comp_tracker.view_record_complaint', record_id=repair.record_id) }}" target="_blank" rel="noopener">{{ repair.erp_code or '-' }} | {{ repair.name }}</a>{% endfor %}</div></details>
+            {% endif %}
         </div>
     {% endif %}
     </div>

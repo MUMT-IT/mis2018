@@ -9,11 +9,15 @@ import re
 import secrets
 import tempfile
 import time
+import unicodedata
 import zipfile
+import xlsxwriter
+from xlsxwriter.utility import cell_autofit_width
 from functools import lru_cache
 from types import SimpleNamespace
 from collections import OrderedDict, defaultdict
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from urllib.parse import urljoin
 
@@ -27,6 +31,7 @@ from flask import (render_template, flash, redirect,
 from flask_admin import BaseView, expose
 from flask_cors import cross_origin
 from flask_login import login_required, current_user
+from flask_principal import Permission
 from flask_mail import Message
 from flask_wtf.csrf import generate_csrf
 from itsdangerous.url_safe import URLSafeTimedSerializer as TimedJSONWebSignatureSerializer
@@ -43,7 +48,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (SimpleDocTemplate, Table, Image,
                                 Spacer, Paragraph, TableStyle, PageBreak, KeepTogether)
-from sqlalchemy import or_, case
+from sqlalchemy import or_, case, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import and_
@@ -74,6 +80,7 @@ from .models import *
 from ..e_sign_api import e_sign
 
 bangkok = pytz.timezone('Asia/Bangkok')
+comhealth_finance_permission = Permission(('finance', None, None))
 
 ALLOWED_EXTENSIONS = ['xlsx', 'xls']
 
@@ -221,6 +228,7 @@ def _inject_comhealth_admin_flags():
     return {
         'comhealth_admin_tools_visible': current_user.is_authenticated and admin_permission.can(),
         'comhealth_admin_menu_visible': current_user.is_authenticated and comhealth_admin_permission.can(),
+        'comhealth_finance_visible': current_user.is_authenticated and comhealth_finance_permission.can(),
         'comhealth_approve_lab_visible': current_user.is_authenticated and approve_lab_permission.can(),
     }
 
@@ -230,6 +238,222 @@ def _inject_comhealth_admin_flags():
 @comhealth_admin_permission.require(http_exception=403)
 def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
+
+
+@comhealth.route('/admin/<any(profiles,groups):kind>/<int:item_id>/name', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def rename_test_set(kind, item_id):
+    model = ComHealthTestProfile if kind == 'profiles' else ComHealthTestGroup
+    item = model.query.get_or_404(item_id)
+    name = request.form.get('name', item.name or '').strip()
+    endpoint = 'comhealth.test_profile' if kind == 'profiles' else 'comhealth.test_group_index'
+    params = {'profile_id': item.id} if kind == 'profiles' else {'group_id': item.id}
+    if not name or len(name) > 64:
+        flash('กรุณาระบุชื่อความยาวไม่เกิน 64 ตัวอักษร', 'warning')
+    else:
+        item.name = name
+        if 'desc' in request.form:
+            item.desc = request.form.get('desc', '').strip() or None
+        db.session.commit()
+        flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+    return redirect(url_for(endpoint, **params))
+
+
+@comhealth.route('/admin/employment-types', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_employment_types():
+    message = ''
+    if request.method == 'POST':
+        try:
+            # Serialize code changes and creation of the fallback type.
+            db.session.execute(text('LOCK TABLE comhealth_customer_employment_types IN SHARE ROW EXCLUSIVE MODE'))
+            action = request.form.get('action')
+            employment_type = None
+            if action in ('update', 'delete'):
+                employment_type = ComHealthCustomerEmploymentType.query.filter_by(
+                    id=request.form.get('id', type=int)
+                ).with_for_update().first()
+                if employment_type is None:
+                    raise ValueError('ไม่พบประเภทการจ้าง กรุณาโหลดข้อมูลใหม่')
+            if action == 'delete':
+                if employment_type.emptype_id == '00':
+                    raise ValueError('ไม่สามารถลบประเภทการจ้างรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                fallback = ComHealthCustomerEmploymentType.query.filter_by(emptype_id='00').order_by(
+                    ComHealthCustomerEmploymentType.id
+                ).with_for_update().first()
+                if fallback is None:
+                    fallback = ComHealthCustomerEmploymentType(emptype_id='00', name='ไม่ระบุ')
+                    db.session.add(fallback)
+                    db.session.flush()
+                moved = ComHealthCustomer.query.filter_by(emptype_id=employment_type.id).update(
+                    {ComHealthCustomer.emptype_id: fallback.id}, synchronize_session=False
+                )
+                db.session.delete(employment_type)
+                message = 'ลบเรียบร้อยแล้ว ย้ายผู้รับบริการ {} รายไปยังประเภทการจ้างรหัส 00'.format(moved)
+            elif action in ('create', 'update'):
+                code = request.form.get('emptype_id', '').strip()
+                name = request.form.get('name', '').strip()
+                if not code or not name:
+                    raise ValueError('กรุณาระบุรหัสและชื่อประเภทการจ้าง')
+                if employment_type and employment_type.emptype_id == '00' and code != '00':
+                    raise ValueError('ไม่สามารถเปลี่ยนรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                duplicate = ComHealthCustomerEmploymentType.query.filter_by(emptype_id=code)
+                if employment_type:
+                    duplicate = duplicate.filter(ComHealthCustomerEmploymentType.id != employment_type.id)
+                if duplicate.first():
+                    raise ValueError('รหัสประเภทการจ้างนี้มีอยู่แล้ว')
+                if employment_type is None:
+                    employment_type = ComHealthCustomerEmploymentType()
+                employment_type.emptype_id = code
+                employment_type.name = name
+                employment_type.finance_comment = request.form.get('finance_comment', '').strip() or None
+                db.session.add(employment_type)
+                message = 'บันทึกประเภทการจ้างเรียบร้อยแล้ว'
+            else:
+                raise ValueError('คำขอไม่ถูกต้อง')
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify(message=str(error)), 400
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาลองใหม่'), 409
+    types = ComHealthCustomerEmploymentType.query.order_by(
+        ComHealthCustomerEmploymentType.name, ComHealthCustomerEmploymentType.id
+    ).all()
+    rows = [{'id': item.id, 'emptype_id': item.emptype_id, 'name': item.name,
+             'finance_comment': item.finance_comment or ''}
+            for item in types]
+    if request.method == 'POST':
+        return jsonify(message=message, rows=rows)
+    return render_template('comhealth/admin/employment_types.html', rows=rows)
+
+
+@comhealth.route('/admin/containers', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_containers():
+    if request.method == 'POST':
+        action = request.form.get('action')
+        ajax_edit = request.headers.get('X-Requested-With') == 'XMLHttpRequest' and action in ('update', 'assign')
+        try:
+            if action == 'assign':
+                test = ComHealthTest.query.filter_by(id=request.form.get('test_id', type=int)).with_for_update().first_or_404()
+                selected_id = request.form.get('container_id', '')
+                container = None
+                if selected_id:
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                test.container = container
+            elif action in ('create', 'update', 'delete'):
+                container = ComHealthContainer()
+                if action != 'create':
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                if action == 'delete':
+                    if ComHealthTest.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้ยังผูกกับ Test', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    if ComHealthSpecimensCheckinRecord.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้มีประวัติรับตัวอย่าง', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    db.session.delete(container)
+                else:
+                    name = request.form.get('name', '').strip()
+                    detail = request.form.get('detail', '').strip()
+                    volume = Decimal(request.form.get('volume', '').strip() or '0')
+                    if not name or len(name) > 64 or len(detail) > 64:
+                        raise ValueError('กรุณาระบุชื่อ Container และกรอกชื่อกับรายละเอียดเพิ่มเติมไม่เกิน 64 ตัวอักษร')
+                    if not volume.is_finite() or volume < 0:
+                        raise ValueError('กรุณาระบุปริมาตรเป็นตัวเลขตั้งแต่ 0 ขึ้นไป')
+                    container.name = name
+                    container.detail = detail or None
+                    container.desc = request.form.get('desc', '').strip() or None
+                    container.volume = volume
+                    container.group = request.form.get('group', '').strip() or None
+                    db.session.add(container)
+            else:
+                return jsonify(message='คำขอไม่ถูกต้อง'), 400
+            db.session.commit()
+            if ajax_edit:
+                counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                              .group_by(ComHealthTest.container_id).all())
+                return jsonify(message='บันทึกข้อมูลเรียบร้อยแล้ว',
+                               counts={str(key): value for key, value in counts.items() if key is not None},
+                               container={'id': container.id, 'name': container.name,
+                                          'detail': container.detail or ''} if container else None)
+            flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+        except (ValueError, InvalidOperation) as error:
+            db.session.rollback()
+            message = str(error) if isinstance(error, ValueError) else 'กรุณาระบุปริมาตรให้ถูกต้อง'
+            if ajax_edit:
+                return jsonify(message=message), 400
+            flash(message, 'danger')
+        except IntegrityError:
+            db.session.rollback()
+            if ajax_edit:
+                return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาตรวจสอบอีกครั้ง'), 409
+            flash('บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลงหรือยังมีรายการอ้างอิง กรุณาตรวจสอบอีกครั้ง', 'danger')
+        return redirect(url_for('comhealth.admin_containers'))
+    containers = ComHealthContainer.query.order_by(ComHealthContainer.name, ComHealthContainer.id).all()
+    tests = ComHealthTest.query.order_by(ComHealthTest.code, ComHealthTest.id).all()
+    test_counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                       .group_by(ComHealthTest.container_id).all())
+    history_counts = dict(db.session.query(ComHealthSpecimensCheckinRecord.container_id,
+                                           db.func.count(ComHealthSpecimensCheckinRecord.id))
+                          .group_by(ComHealthSpecimensCheckinRecord.container_id).all())
+    return render_template('comhealth/admin/containers.html', containers=containers, tests=tests,
+                           test_counts=test_counts, history_counts=history_counts)
+
+
+def _test_order_version(tests):
+    values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.app_template_filter('sorttest_display_order')
+def sort_test_items_by_display_order(items):
+    return sorted(items, key=lambda item: (
+        item.test.display_order == 0, item.test.display_order,
+        item.test.code or '', item.test.id, item.id
+    ))
+
+
+@comhealth.app_template_filter('sort_comhealth_by_name')
+def sort_comhealth_by_name(items):
+    return sorted(items, key=lambda item: ((item.name or '').casefold(), item.id))
+
+
+@comhealth.route('/admin/test-order', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_test_order():
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        ids = payload.get('ids')
+        if not isinstance(ids, list) or any(type(value) is not int for value in ids):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        tests = ComHealthTest.query.order_by(ComHealthTest.id).with_for_update().all()
+        if len(ids) != len(tests) or set(ids) != {test.id for test in tests}:
+            return jsonify(message='รายการ Test เปลี่ยนแปลง กรุณาโหลดหน้าใหม่ก่อนจัดลำดับ'), 409
+        if payload.get('version') != _test_order_version(tests):
+            return jsonify(message='ข้อมูลถูกแก้ไขระหว่างจัดลำดับ กรุณาโหลดหน้าใหม่'), 409
+        positions = {test_id: (index + 1) * 10 for index, test_id in enumerate(ids)}
+        for test in tests:
+            test.display_order = positions[test.id]
+        db.session.commit()
+        return jsonify(message='บันทึกลำดับเรียบร้อยแล้ว', version=_test_order_version(tests))
+    tests = ComHealthTest.query.order_by(
+        case((ComHealthTest.display_order == 0, 1), else_=0),
+        ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+    ).all()
+    return render_template('comhealth/admin/test_order.html', tests=tests, version=_test_order_version(tests))
 
 
 @comhealth.route('/admin/customers')
@@ -1882,6 +2106,7 @@ def verify_email_registration_email():
 
 @comhealth.route('/services/finance')
 @login_required
+@comhealth_finance_permission.require(http_exception=403)
 def finance_index():
     services = ComHealthService.query.all()
     services_data = []
@@ -2018,7 +2243,7 @@ def _paid_amount_for_record(record):
     ])
 
 
-def _comhealth_export_records_query(service_id):
+def _comhealth_export_records_query(service_id, checked_in_only=False):
     return (
         ComHealthRecord.query
         .execution_options(stream_results=True)
@@ -2030,12 +2255,12 @@ def _comhealth_export_records_query(service_id):
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.test),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.profile),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.group),
-            selectinload(ComHealthRecord.receipts),
+            selectinload(ComHealthRecord.receipts).selectinload(ComHealthReceipt.invoices),
         )
         .filter(
             ComHealthRecord.service_id == service_id,
-            ComHealthRecord.labno.isnot(None),
-            ComHealthRecord.labno != ''
+            ComHealthRecord.checkin_datetime.isnot(None) if checked_in_only else ComHealthRecord.labno.isnot(None),
+            True if checked_in_only else ComHealthRecord.labno != ''
         )
         .order_by(ComHealthRecord.labno.asc(), ComHealthRecord.id.asc())
     )
@@ -2231,6 +2456,31 @@ def export_finance_test_items(service_id, schedule_date_thaiform):
 @login_required
 def export_finance_test_items_from_form(service_id):
     return export_finance_test_items(service_id, 'all')
+
+
+@comhealth.route('/services/<int:service_id>/finance/billing.xlsx', methods=['POST'])
+@login_required
+def export_billing_workbook(service_id):
+    from .billing_export import build_billing_workbook
+    service = ComHealthService.query.get_or_404(service_id)
+    records = list(_comhealth_export_records_query(service_id, checked_in_only=True))
+    prices = None
+    if service.prices_frozen_at:
+        prices = {entry.test_item_id: entry.unit_price for entry in service.frozen_test_prices}
+        missing = {item.id for record in records for item in record.ordered_tests if item.test and item.id not in prices}
+        if missing:
+            flash('ไม่สามารถ Export ได้ เนื่องจากไม่มีราคาที่ตรึงไว้สำหรับรายการตรวจ ID: {}'.format(', '.join(map(str, sorted(missing)))), 'danger')
+            return redirect(url_for('comhealth.finance_summary', service_id=service_id))
+    def receipt_link(record):
+        receipts = [receipt for receipt in record.receipts if receipt.code and not receipt.cancelled]
+        if len(receipts) == 1:
+            return url_for('comhealth.show_receipt_pdf', receipt_id=receipts[0].id, _external=True)
+        if receipts:
+            return url_for('comhealth.list_all_receipts', record_id=record.id, _external=True)
+        return None
+    output = build_billing_workbook(service, records, prices, _customer_citizen_id, _receipt_codes_for_record, receipt_link)
+    return send_file(output, download_name='comhealth_billing_{}.xlsx'.format(service_id),
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True)
 
 @comhealth.route('/services/<int:service_id>/finance/summary',methods=('GET', 'POST'))
 @login_required
@@ -2774,7 +3024,7 @@ def edit_record(record_id):
     all_order_profile = set([item.profile for item in record.ordered_tests if item.profile])
     all_order_group = set([item.group for item in record.ordered_tests if item.group])
     dic_con = {}
-    for item in record.ordered_tests:
+    for item in sort_test_items_by_display_order(record.ordered_tests):
         dic_con[item.test.name] = item.test.container.id
     return render_template('comhealth/record_summary.html',
                            record=record,
@@ -3008,11 +3258,18 @@ def cancel_checkin_record(record_id):
 
 @comhealth.route('/tests')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def test_index():
     profiles = ComHealthTestProfile.query.all()
     pf_schema = ComHealthTestProfileSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.profile_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.profile_id.isnot(None))
+                  .group_by(ComHealthTestItem.profile_id).all())
+    data = pf_schema.dump(profiles)
+    for profile in data:
+        profile['test_count'] = counts.get(profile['id'], 0)
     return render_template('comhealth/test_profile.html',
-                           profiles=pf_schema.dump(profiles))
+                           profiles=data)
 
 
 @comhealth.route('/test/groups')
@@ -3025,8 +3282,14 @@ def test_group_index(group_id=None):
 
     groups = ComHealthTestGroup.query.all()
     gr_schema = ComHealthTestGroupSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.group_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.group_id.isnot(None))
+                  .group_by(ComHealthTestItem.group_id).all())
+    data = gr_schema.dump(groups)
+    for group in data:
+        group['test_count'] = counts.get(group['id'], 0)
     return render_template('comhealth/test_group.html',
-                           groups=gr_schema.dump(groups))
+                           groups=data)
 
 
 @comhealth.route('/test/profiles/new', methods=['GET', 'POST'])
@@ -3189,7 +3452,10 @@ def group_test_menu(group_id=None):
     :return:
     '''
     if group_id:
-        tests = ComHealthTest.query.all()
+        tests = ComHealthTest.query.order_by(
+            case((ComHealthTest.display_order == 0, 1), else_=0),
+            ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+        ).all()
         t_schema = ComHealthTestSchema(many=True)
         form = TestListForm()
         group = ComHealthTestGroup.query.get(group_id)
@@ -3450,27 +3716,12 @@ def delete_service_group(service_id=None, group_id=None):
 
 
 def _get_service_specimen_containers(service_id):
-    containers = {}
-    profile_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(profile_service_assoc_table,
-              profile_service_assoc_table.c.profile_id == ComHealthTestItem.profile_id) \
-        .filter(profile_service_assoc_table.c.service_id == service_id) \
-        .all()
-    group_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(group_service_assoc_table,
-              group_service_assoc_table.c.group_id == ComHealthTestItem.group_id) \
-        .filter(group_service_assoc_table.c.service_id == service_id) \
-        .all()
-
-    for container in profile_containers + group_containers:
-        if container:
-            containers[container.id] = container
-
-    return sorted(containers.values(), key=lambda container: container.name or '')
+    return db.session.query(ComHealthContainer).select_from(ComHealthRecord) \
+        .join(ComHealthRecord.ordered_tests) \
+        .join(ComHealthTestItem.test) \
+        .join(ComHealthContainer, ComHealthTest.container_id == ComHealthContainer.id) \
+        .filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '') \
+        .distinct().order_by(ComHealthContainer.name, ComHealthContainer.id).all()
 
 
 @comhealth.route('/services/<int:service_id>/specimens-summary')
@@ -3480,10 +3731,31 @@ def summarize_specimens(service_id):
 
     columns = [{'data': 'labno', 'searchable': True}]
     headers = _get_service_specimen_containers(service_id)
+    checkin = ComHealthSpecimensCheckinRecord
+    required = db.session.query(
+        ComHealthRecord.id.label('record_id'),
+        ComHealthTest.container_id.label('container_id'),
+    ).select_from(ComHealthRecord).join(ComHealthRecord.ordered_tests).join(
+        ComHealthTestItem.test
+    ).filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '').distinct().subquery()
+    received = db.session.query(checkin.record_id, checkin.container_id).join(
+        ComHealthRecord, ComHealthRecord.id == checkin.record_id
+    ).filter(ComHealthRecord.service_id == service_id, checkin.checkin_datetime.isnot(None)).distinct().subquery()
+    counts = db.session.query(
+        required.c.container_id,
+        db.func.count(required.c.record_id),
+        db.func.count(received.c.record_id),
+    ).outerjoin(
+        received, and_(received.c.record_id == required.c.record_id,
+                       received.c.container_id == required.c.container_id)
+    ).group_by(
+        required.c.container_id
+    ).all()
     for ct in headers:
-        columns.append({'data': str(ct.id)})
+        columns.append({'data': str(ct.id), 'defaultContent': ''})
 
     return render_template('comhealth/specimens_checklist.html',
+                           container_counts={ct_id: (required, received) for ct_id, required, received in counts},
                            summary_date=datetime.now(tz=bangkok),
                            columns=columns,
                            headers=headers,
@@ -3506,31 +3778,129 @@ def get_specimens_summary_data(service_id):
     search = request.values.get('search[value]')
     if search:
         query = query.filter(ComHealthRecord.labno.like('%{}%'.format(search)))
-    filtered_count = query.count()
+    filtered_count = query.count() if search else total_count
 
     containers = _get_service_specimen_containers(service_id)
     records = query.options(
         selectinload(ComHealthRecord.ordered_tests)
-        .joinedload(ComHealthTestItem.test)
-        .joinedload(ComHealthTest.container)
+        .joinedload(ComHealthTestItem.test),
+        selectinload(ComHealthRecord.container_checkins)
     ).order_by(ComHealthRecord.labno).offset(start).limit(length)
 
     data = []
     for rec in records:
         if rec.labno:
             d = {'labno': rec.labno}
+            required_ids = {item.test.container_id for item in rec.ordered_tests if item.test}
+            received_ids = {entry.container_id for entry in rec.container_checkins
+                            if entry.checkin_datetime is not None}
             for ct in containers:
-                if ct.name in rec.container_set:
-                    d[
-                        str(ct.id)] = '''<td><span class="icon"><i class="fa-solid fa-circle-check has-text-success"></i></span></td>'''
-                else:
-                    d[str(ct.id)] = None
+                if ct.id not in required_ids:
+                    d[str(ct.id)] = ''
+                    continue
+                color, label = ('has-text-success', 'ส่งแล้ว') if ct.id in received_ids else ('has-text-grey', 'ยังไม่ส่ง')
+                d[str(ct.id)] = (f'<span class="icon {color}" role="img" aria-label="{label}" title="{label}">'
+                                 '<i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>')
             data.append(d)
     return jsonify({'data': data,
                     'recordsFiltered': filtered_count,
                     'recordsTotal': total_count,
                     'draw': request.values.get('draw', type=int),
                     })
+
+
+@comhealth.route('/services/<int:service_id>/specimens-summary.xlsx')
+@login_required
+def export_specimens_summary(service_id):
+    service = ComHealthService.query.get_or_404(service_id)
+    containers = _get_service_specimen_containers(service_id)
+    records = ComHealthRecord.query.filter(
+        ComHealthRecord.service_id == service_id,
+        ComHealthRecord.labno != ''
+    ).options(
+        selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.test),
+        selectinload(ComHealthRecord.container_checkins)
+    ).order_by(ComHealthRecord.labno).all()
+
+    output = BytesIO()
+    workbook = xlsxwriter.Workbook(output, {'in_memory': True, 'strings_to_formulas': False,
+                                            'strings_to_urls': False})
+    sheet = workbook.add_worksheet('Specimens')
+    heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5', 'text_wrap': True,
+                                   'align': 'center', 'valign': 'vcenter', 'border': 1})
+    vertical_heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5',
+                                            'rotation': 90, 'align': 'center',
+                                            'valign': 'vcenter', 'border': 1})
+    cell_format = workbook.add_format({'border': 1, 'align': 'center', 'valign': 'vcenter'})
+    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'border': 1})
+    pending_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'border': 1})
+    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True, 'border': 1})
+    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True, 'border': 1})
+    status_container_ids = {7, 3, 1, 2, 11, 12}
+    last_col = max(1, len(containers))
+    title_format = workbook.add_format({'bold': True, 'text_wrap': True})
+    legend_format = workbook.add_format({'text_wrap': True})
+    sheet.merge_range(0, 0, 0, last_col, 'Location ' + str(service.location or ''), title_format)
+    sheet.set_row(0, 30)
+    service_date = service.date.strftime('%d/%m/%Y') if service.date else ''
+    sheet.merge_range(1, 0, 1, last_col, 'Service Date ' + service_date, title_format)
+    sheet.merge_range(2, 0, 2, last_col,
+                      '✓ ส่งแล้ว    ○ ยังไม่ส่ง    ช่องว่าง = ไม่มีรายการตรวจที่ใช้ Container นี้',
+                      legend_format)
+    sheet.set_row(2, 30)
+    header_row = 3
+    sheet.write_string(header_row, 0, 'Lab No.', heading)
+    widths = [cell_autofit_width('Lab No.')] + [0] * len(containers)
+    header_height = max((
+        cell_autofit_width(''.join(
+            char for char in (container.name or '').strip()
+            if unicodedata.category(char) not in ('Mn', 'Me')
+        )) for container in containers
+    ), default=0)
+    sheet.set_row(header_row, min(max(header_height * 0.75 + 18, 35), 409))
+    for col, container in enumerate(containers, 1):
+        sheet.write_string(header_row, col, container.name or '', vertical_heading)
+    for row, record in enumerate(records, header_row + 1):
+        short_labno = record.labno[-4:]
+        sheet.write_string(row, 0, short_labno, cell_format)
+        widths[0] = max(widths[0], cell_autofit_width(short_labno))
+        required = {item.test.container_id for item in record.ordered_tests if item.test}
+        received = {entry.container_id for entry in record.container_checkins if entry.checkin_datetime}
+        codes = defaultdict(set)
+        for item in record.ordered_tests:
+            if item.test and item.test.code:
+                codes[item.test.container_id].add(item.test.code)
+        for col, container in enumerate(containers, 1):
+            if container.id in required:
+                is_received = container.id in received
+                symbol = '✓' if is_received else '○'
+                if container.id not in status_container_ids:
+                    text = '\n'.join(symbol + ' ' + code for code in sorted(codes[container.id])) or symbol
+                    sheet.write_string(row, col, text,
+                                       received_code_format if is_received else pending_code_format)
+                else:
+                    text = symbol
+                    sheet.write_string(row, col, text,
+                                       received_format if is_received else pending_format)
+                widths[col] = max(widths[col], max(cell_autofit_width(line) for line in text.split('\n')))
+            else:
+                sheet.write_blank(row, col, None, cell_format)
+    for col, width in enumerate(widths):
+        sheet.set_column_pixels(col, col, min(max(width + 8, 35), 120))
+    sheet.freeze_panes(header_row + 1, 1)
+    sheet.autofilter(header_row, 0, header_row + len(records), len(containers))
+    sheet.set_paper(9)
+    sheet.set_landscape()
+    sheet.set_margins(0.25, 0.25, 0.3, 0.3)
+    sheet.fit_to_pages(1, 0)
+    sheet.repeat_rows(0, header_row)
+    sheet.print_area(0, 0, header_row + len(records), last_col)
+    sheet.print_black_and_white()
+    sheet.set_footer('หน้า &P / &N')
+    workbook.close()
+    output.seek(0)
+    return send_file(output, download_name=f'specimens_{service_id}.xlsx', as_attachment=True,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 @comhealth.route('/services/<int:service_id>/containers/<int:container_id>/check_multi_container', methods=['POST'])
@@ -3608,13 +3978,41 @@ def list_tests_in_container(service_id, container_id):
                     tests[rec].append(test_item.test.code)
         records = sorted(tests.keys(), key=lambda x: x.labno)
         for rec1 in records:
-            if rec1.get_container_checkin(container.id):
+            if any(checkin.container_id == container.id and checkin.checkin_datetime
+                   for checkin in rec1.container_checkins):
                 checkincount += 1
     else:
         flash('The service no longer exists.', 'danger')
     return render_template('comhealth/container_tests.html',
                            records=records, tests=tests,
                            service=service, container=container, labnocount=len(records), checkincount=checkincount)
+
+
+@comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/status', methods=['POST'])
+@login_required
+def set_container_status(service_id, record_id, container_id):
+    record = ComHealthRecord.query.filter_by(id=record_id, service_id=service_id).with_for_update().first_or_404()
+    if not record.checkin_datetime or not any(
+        item.test and item.test.container_id == container_id for item in record.ordered_tests
+    ):
+        return jsonify({'message': 'ไม่พบรายการตรวจที่ใช้ Container นี้'}), 400
+    status = request.form.get('received')
+    if status not in ('yes', 'no'):
+        return jsonify({'message': 'สถานะไม่ถูกต้อง'}), 400
+    entries = ComHealthSpecimensCheckinRecord.query.filter_by(
+        record_id=record.id, container_id=container_id
+    ).all()
+    checked_at = None
+    if status == 'yes':
+        checked_at = datetime.now(tz=bangkok)
+        entry = entries.pop(0) if entries else ComHealthSpecimensCheckinRecord(record.id, container_id, checked_at)
+        entry.checkin_datetime = checked_at
+        db.session.add(entry)
+    for entry in entries:
+        db.session.delete(entry)
+    db.session.commit()
+    return jsonify({'received': status == 'yes',
+                    'checked_at': checked_at.strftime('%d/%m/%Y %H:%M:%S') if checked_at else ''})
 
 
 @comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/check')
@@ -3701,6 +4099,7 @@ def scan_container(service_id, container_id):
 
 @comhealth.route('/organizations')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def list_orgs():
     org_schema = ComHealthOrgSchema(many=True)
     orgs = ComHealthOrg.query.all()
@@ -3943,11 +4342,26 @@ def export_csv_page(service_id):
 # TODO: export the price of tests
 
 @comhealth.route('/services/<int:service_id>/to-csv', methods=['POST'])
+@comhealth.route('/services/<int:service_id>/checkin-results', methods=['GET', 'POST'], endpoint='checkin_results')
 @login_required
 def export_csv(service_id):
     # TODO: add employment types (number)
     # TODO: add organization + dept + unit
     service = ComHealthService.query.get_or_404(service_id)
+    web_results = request.endpoint == 'comhealth.checkin_results'
+    checkin_dates = []
+    if web_results:
+        local_date = db.func.date(db.func.timezone('Asia/Bangkok', ComHealthRecord.checkin_datetime))
+        checkin_dates = [row[0] for row in db.session.query(local_date).filter(
+            ComHealthRecord.service_id == service_id,
+            ComHealthRecord.labno.isnot(None),
+            ComHealthRecord.labno != '',
+            ComHealthRecord.checkin_datetime.isnot(None)
+        ).distinct().order_by(local_date.desc()).all()]
+    if web_results and request.method == 'GET':
+        return render_template('comhealth/checkin_results.html', service=service, rows=None,
+                               checkin_dates=checkin_dates,
+                               selected_date=checkin_dates[0].isoformat() if checkin_dates else '')
     export_date = request.form.get('export_date', '').strip()
     selected_date = None
     if export_date:
@@ -3959,7 +4373,14 @@ def export_csv(service_id):
                 continue
         if selected_date is None:
             flash('รูปแบบวันที่ไม่ถูกต้อง', 'warning')
-            return redirect(url_for('comhealth.export_csv_page', service_id=service_id))
+            return redirect(url_for('comhealth.checkin_results' if web_results else 'comhealth.export_csv_page',
+                                    service_id=service_id))
+    if web_results and selected_date is None:
+        flash('กรุณาเลือกวันที่', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
+    if web_results and selected_date not in checkin_dates:
+        flash('ไม่พบข้อมูล check-in ในวันที่เลือก', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
 
     def _to_bangkok(dt):
         if not dt:
@@ -4055,6 +4476,38 @@ def export_csv(service_id):
             u'{}'.format(reason),
             u'{}'.format(local_checkin.strftime('%Y-%m-%d %H:%M:%S') if local_checkin else ''),
         ]
+
+    if web_results:
+        test_column = headers.index('tests')
+        web_headers = [headers[0], 'Profile', 'Group'] + headers[1:test_column] + headers[test_column + 1:]
+        rows = []
+        for record in query.yield_per(1000):
+            row = _serialize_row(record)
+            row[1] = record.customer.hn or '' if record.customer else ''
+            ordered_items = sorted(
+                (item for item in record.ordered_tests if item.test),
+                key=lambda item: (item.test.display_order == 0, item.test.display_order,
+                                  item.test.code or '', item.test.id, item.id)
+            )
+            profile_codes = ','.join(item.test.code for item in ordered_items
+                                     if item.profile_id is not None and item.test and item.test.code)
+            group_codes = ','.join(item.test.code for item in ordered_items
+                                   if item.group_id is not None and item.test and item.test.code)
+            row = [row[0], profile_codes, group_codes] + row[1:test_column] + row[test_column + 1:]
+            rows.append(row)
+        if request.form.get('output') == 'csv':
+            buffer = io.StringIO()
+            buffer.write('\ufeff')
+            writer = csv.writer(buffer, lineterminator='\n')
+            writer.writerow(web_headers)
+            writer.writerows(rows)
+            filename = 'checkin_results_{}_{}.csv'.format(service_id, selected_date.strftime('%Y%m%d'))
+            response = current_app.response_class(buffer.getvalue(), mimetype='text/csv; charset=utf-8')
+            response.headers['Content-Disposition'] = 'attachment; filename="{}"'.format(filename)
+            return response
+        return render_template('comhealth/checkin_results.html', service=service,
+                               headers=web_headers, rows=rows, checkin_dates=checkin_dates,
+                               selected_date=selected_date.isoformat())
 
     def _stream_csv():
         rows_per_chunk = 500

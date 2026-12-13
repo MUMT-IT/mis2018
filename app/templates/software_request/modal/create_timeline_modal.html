@@ -97,7 +97,13 @@
     })
     $(document).ready(() => {
         moment.locale('th');
-        $('.js-example-basic-single').select2({
+        $('#timeline-modal [id$="issue"]').select2({
+            width: '100%',
+        });
+        $('#timeline-modal [id$="status"]').select2({
+            width: '100%',
+        });
+        $('#timeline-modal [id$="admin"]').select2({
             width: '100%',
         });
         $('input[name="start"]').daterangepicker({

@@ -62,7 +62,7 @@ class OtCompensationRateForm(ModelForm):
                                    get_label='role',
                                    query_factory=lambda: OtJobRole.query.all())
     time_slot = QuerySelectField(u'ช่วงเวลา',
-                                 get_label=lambda slot: f'{slot.start} - {slot.end}',
+                                 get_label=lambda slot: f'{slot.start} - {slot.end} (ID {slot.id})',
                                  query_factory=lambda: OtTimeSlot.query.all())
     announcement = QuerySelectField(u'ประกาศ',
                                     get_label='topic',

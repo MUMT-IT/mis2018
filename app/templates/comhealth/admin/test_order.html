@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block head %}
+{{ super() }}
+<style>
+    .test-order-container { max-width: 960px; }
+    .test-order-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 20px; }
+    .test-order-toolbar input { flex: 1; min-width: 200px; }
+    .test-order-list { border: 1px solid #dfe7f0; border-radius: 12px; overflow: hidden; }
+    .test-order-row { display: flex; align-items: center; gap: 14px; padding: 14px; background: white; border-bottom: 1px solid #e8edf3; }
+    .test-order-row:last-child { border-bottom: 0; }
+    .test-order-row.is-match { background: #fff4ce; }
+    .test-order-row.is-dragging { opacity: .45; }
+    .test-order-handle { cursor: grab; color: #718096; }
+    .test-order-position { min-width: 2.5em; text-align: center; color: #52647d; font-weight: 600; }
+    .test-order-name { flex: 1; overflow-wrap: anywhere; }
+    .test-order-name strong { display: block; color: #19365d; }
+    .test-order-actions { display: flex; gap: 6px; }
+    .test-order-row:focus { outline: 2px solid #3273dc; outline-offset: -2px; }
+</style>
+{% endblock %}
+{% block page_content %}
+{% include "comhealth/nav.html" %}
+<section class="section">
+    <div class="container test-order-container">
+        <a href="{{ url_for('comhealth.admin_menu') }}" class="button is-light mb-4">กลับเมนู Admin</a>
+        <h1 class="title is-4">จัดลำดับ Test</h1>
+        <p class="mb-4">ลากรายการหรือใช้ปุ่มลูกศรเพื่อย้ายตำแหน่ง แล้วกดบันทึกลำดับ</p>
+        <div class="test-order-toolbar">
+            <input id="test-search" class="input" type="search" placeholder="ค้นหารหัสหรือชื่อ Test" aria-label="ค้นหา Test">
+            <button id="find-test" class="button is-light" type="button">ไปยังรายการที่พบ</button>
+            <button id="save-order" class="button is-info" type="button" disabled>บันทึกลำดับ</button>
+        </div>
+        <p id="order-message" class="mb-3" role="status" aria-live="polite"></p>
+        <ul id="test-order-list" class="test-order-list">
+            {% for test in tests %}
+            <li class="test-order-row" draggable="true" data-id="{{ test.id }}" tabindex="-1">
+                <span class="test-order-position" title="display_order">{{ test.display_order }}</span>
+                <span class="test-order-handle" aria-hidden="true"><i class="fas fa-grip-vertical"></i></span>
+                <div class="test-order-name"><strong>{{ test.name }}</strong><span>{{ test.code }}</span></div>
+                <div class="test-order-actions">
+                    <button type="button" class="button is-small move-up" aria-label="เลื่อน {{ test.code }} ขึ้น"><i class="fas fa-arrow-up" aria-hidden="true"></i></button>
+                    <button type="button" class="button is-small move-down" aria-label="เลื่อน {{ test.code }} ลง"><i class="fas fa-arrow-down" aria-hidden="true"></i></button>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+(() => {
+    const list = document.getElementById('test-order-list');
+    const save = document.getElementById('save-order');
+    const message = document.getElementById('order-message');
+    const search = document.getElementById('test-search');
+    let version = {{ version|tojson }};
+    let dirty = false;
+    let saving = false;
+    let dragged = null;
+    function changed() {
+        Array.from(list.children).forEach((row, index) => {
+            row.querySelector('.test-order-position').textContent = (index + 1) * 10;
+        });
+        dirty = true;
+        save.disabled = false;
+        message.textContent = 'มีการเปลี่ยนลำดับที่ยังไม่ได้บันทึก';
+    }
+    list.addEventListener('click', event => {
+        if (saving) return;
+        const row = event.target.closest('.test-order-row');
+        if (!row) return;
+        if (event.target.closest('.move-up') && row.previousElementSibling) {
+            list.insertBefore(row, row.previousElementSibling);
+        } else if (event.target.closest('.move-down') && row.nextElementSibling) {
+            list.insertBefore(row.nextElementSibling, row);
+        } else return;
+        row.focus();
+        changed();
+    });
+    list.addEventListener('dragstart', event => {
+        if (saving) { event.preventDefault(); return; }
+        dragged = event.target.closest('.test-order-row');
+        if (!dragged) return;
+        event.dataTransfer.setData('text/plain', dragged.dataset.id);
+        event.dataTransfer.effectAllowed = 'move';
+        dragged.classList.add('is-dragging');
+    });
+    list.addEventListener('dragover', event => {
+        if (dragged) event.preventDefault();
+    });
+    list.addEventListener('drop', event => {
+        event.preventDefault();
+        const target = event.target.closest('.test-order-row');
+        if (!dragged || !target || target === dragged || saving) return;
+        const after = event.clientY > target.getBoundingClientRect().top + target.offsetHeight / 2;
+        list.insertBefore(dragged, after ? target.nextElementSibling : target);
+        changed();
+    });
+    list.addEventListener('dragend', () => {
+        if (dragged) dragged.classList.remove('is-dragging');
+        dragged = null;
+    });
+    search.addEventListener('input', () => {
+        const term = search.value.trim().toLowerCase();
+        list.querySelectorAll('.test-order-row').forEach(row => {
+            row.classList.toggle('is-match', Boolean(term) && row.querySelector('.test-order-name').textContent.toLowerCase().includes(term));
+        });
+    });
+    document.getElementById('find-test').addEventListener('click', () => {
+        const found = list.querySelector('.is-match');
+        if (found) {
+            found.scrollIntoView({block: 'center'});
+            found.focus();
+        } else message.textContent = 'ไม่พบรายการที่ค้นหา';
+    });
+    save.addEventListener('click', async () => {
+        saving = true;
+        save.disabled = true;
+        save.classList.add('is-loading');
+        message.textContent = 'กำลังบันทึก';
+        try {
+            const response = await fetch({{ url_for('comhealth.admin_test_order')|tojson }}, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': {{ csrf_token()|tojson }}},
+                body: JSON.stringify({version, ids: Array.from(list.children, row => Number(row.dataset.id))})
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || 'บันทึกไม่สำเร็จ');
+            version = result.version;
+            dirty = false;
+            message.textContent = result.message;
+        } catch (error) {
+            message.textContent = error.message || 'บันทึกไม่สำเร็จ กรุณาลองใหม่';
+        } finally {
+            saving = false;
+            save.classList.remove('is-loading');
+            save.disabled = !dirty;
+        }
+    });
+    window.addEventListener('beforeunload', event => {
+        if (dirty) { event.preventDefault(); event.returnValue = ''; }
+    });
+})();
+</script>
+{% endblock %}

@@ -175,6 +175,13 @@
         gap: 0.9rem;
     }
 
+    .staff-login-snapshot-table-wrap { margin-top: .85rem; overflow-x: auto; }
+    .staff-login-snapshot-table { background: rgba(255,255,255,.9); min-width: 900px; }
+    .staff-login-snapshot-table th, .staff-login-snapshot-table td { vertical-align: middle; white-space: nowrap; }
+    .staff-login-snapshot-person { align-items: center; display: inline-flex; gap: .55rem; min-width: 12rem; }
+    .staff-login-snapshot-detail { background: none; border: 0; color: var(--theme-navy-deep); cursor: pointer; font: inherit; font-weight: 800; padding: 0; text-align: left; }
+    .staff-login-snapshot-detail:hover { text-decoration: underline; }
+
     .staff-login-employee-card {
         background: rgba(255, 255, 255, 0.9);
         border: 1px solid rgba(18, 39, 84, 0.08);
@@ -364,6 +371,15 @@
     }
 
     .staff-login-locations { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid rgba(18,39,84,.12); }
+    .staff-login-quota-list { display: grid; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); margin-top: .85rem; }
+    .staff-login-quota-person { align-items: center; background: rgba(255,255,255,.86); border: 1px solid rgba(18,39,84,.08); border-radius: 16px; display: flex; gap: .7rem; min-width: 0; padding: .7rem .8rem; }
+    .staff-login-quota-avatar { align-items: center; background: linear-gradient(135deg, #183b68, #caa84a); border-radius: 50%; color: white; display: inline-flex; flex: 0 0 2.6rem; font-size: .8rem; font-weight: 800; height: 2.6rem; justify-content: center; overflow: hidden; width: 2.6rem; }
+    .staff-login-quota-avatar img { height: 100%; object-fit: cover; width: 100%; }
+    .staff-login-quota-person-main { flex: 1; min-width: 0; }
+    .staff-login-quota-person-name { color: var(--theme-navy-deep); font-size: .88rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .staff-login-quota-person-meta { color: var(--theme-muted); font-size: .75rem; margin-top: .1rem; }
+    .staff-login-quota-meter { background: rgba(18,39,84,.1); border-radius: 999px; height: .35rem; margin-top: .35rem; overflow: hidden; }
+    .staff-login-quota-meter span { background: #d94b58; border-radius: inherit; display: block; height: 100%; }
     .staff-login-location-legend { display: flex; gap: 1rem; margin: .75rem 0; font-size: .8rem; }
     .staff-login-location-legend span:first-child { color: #276b59; }
     .staff-login-location-legend span:last-child { color: #325a9c; }
@@ -884,6 +900,30 @@
                     <div id="locationFrequencyChart" aria-live="polite"><p class="staff-login-chart-empty">กำลังโหลดข้อมูลสถานที่…</p></div>
                     <p class="staff-login-export-note">ไม่ระบุสถานที่: รายการที่ไม่มีรหัสสถานที่ เช่น การสแกน QR Code บางรายการ</p>
                 </section>
+                <section class="staff-login-locations" aria-labelledby="quotaUsageHeading">
+                    <div class="staff-login-board-head">
+                        <div>
+                            <h2 id="quotaUsageHeading" class="staff-login-board-title">บุคลากรที่ใช้โควตาเกิน 50%</h2>
+                            <p class="staff-login-export-note">แสดงการใช้โควตาสะสมตลอดรอบสิทธิ์</p>
+                        </div>
+                        <span class="staff-login-board-count" id="quotaUsageCount">กำลังโหลด</span>
+                    </div>
+                    <div class="staff-login-quota-list" id="quotaUsageList" aria-live="polite">
+                        <div class="staff-login-chart-empty">กำลังโหลดข้อมูลโควตา...</div>
+                    </div>
+                </section>
+                <section class="staff-login-locations" aria-labelledby="absenceStaffHeading">
+                    <div class="staff-login-board-head">
+                        <div>
+                            <h2 id="absenceStaffHeading" class="staff-login-board-title">บุคลากรที่มีวันขาดงาน</h2>
+                            <p class="staff-login-export-note">แสดงบุคลากรที่มีวันทำงานซึ่งไม่พบการลงเวลาหรือรายการรองรับในช่วงวันที่เลือก</p>
+                        </div>
+                        <span class="staff-login-board-count" id="absenceStaffCount">กำลังโหลด</span>
+                    </div>
+                    <div class="staff-login-quota-list" id="absenceStaffList" aria-live="polite">
+                        <div class="staff-login-chart-empty">กำลังโหลดข้อมูล...</div>
+                    </div>
+                </section>
             </div>
         </div>
         {% endif %}
@@ -1015,9 +1055,9 @@
             <div class="staff-login-card-inner">
                 <div class="staff-login-board-head">
                     <div>
-                        <div class="staff-login-board-title">Employee mini dashboard</div>
+                        <div class="staff-login-board-title">ตารางสรุปข้อมูลการลงเวลา (Snapshot)</div>
                         <div class="staff-login-board-note">
-                            คลิกชื่อบุคลากรเพื่อดูสถิติแบบละเอียดในหน้าต่างป๊อปอัป
+                            สรุปข้อมูลบุคลากรตามช่วงวันที่เลือก · คลิกชื่อเพื่อดูรายละเอียด
                         </div>
                         <div class="staff-login-board-period" id="summaryBoardPeriod">
                             ช่วงข้อมูล: {{ summary_start_date }} - {{ summary_end_date }}
@@ -1025,7 +1065,7 @@
                     </div>
                     <div class="staff-login-board-count" id="summaryCount">Loading employees...</div>
                 </div>
-                <div class="staff-login-employee-list" id="employeeList"></div>
+                <div class="staff-login-snapshot-table-wrap" id="employeeList"></div>
             </div>
         </div>
 
@@ -1170,6 +1210,81 @@
         });
     }
 
+    function renderQuotaUsageList(employees) {
+        const target = $('#quotaUsageList');
+        const overQuotaThreshold = (employees || []).map(function(employee) {
+            const limit = Number(employee.quota_limit) || 0;
+            const used = Number(employee.quota_used) || 0;
+            return Object.assign({}, employee, {
+                quota_percent: limit ? (used / limit * 100) : 0
+            });
+        }).filter(function(employee) {
+            return employee.quota_percent > 50;
+        }).sort(function(left, right) {
+            return right.quota_percent - left.quota_percent || left.name.localeCompare(right.name, 'th');
+        });
+
+        $('#quotaUsageCount').text(overQuotaThreshold.length + ' คน');
+        if (!overQuotaThreshold.length) {
+            target.html('<div class="staff-login-chart-empty">ไม่มีบุคลากรที่ใช้โควตาเกิน 50%</div>');
+            return;
+        }
+
+        target.html(overQuotaThreshold.map(function(employee) {
+            const quotaPercent = Math.min(100, employee.quota_percent);
+            const avatar = employee.image_url
+                ? '<img src="' + escapeHtml(employee.image_url) + '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-flex\';">' +
+                    '<span class="staff-login-avatar-fallback">' + escapeHtml(initials(employee.name)) + '</span>'
+                : escapeHtml(initials(employee.name));
+            return (
+                '<div class="staff-login-quota-person">' +
+                '<div class="staff-login-quota-avatar">' + avatar + '</div>' +
+                '<div class="staff-login-quota-person-main">' +
+                '<div class="staff-login-quota-person-name">' + escapeHtml(employee.name || '-') + '</div>' +
+                '<div class="staff-login-quota-person-meta">' + escapeHtml(employee.org_name || '-') + ' · ' +
+                    escapeHtml(employee.quota_used) + ' / ' + escapeHtml(employee.quota_limit) + ' วัน · ' +
+                    escapeHtml(formatNumber(employee.quota_percent)) + '%</div>' +
+                '<div class="staff-login-quota-meter" aria-hidden="true"><span style="width:' + quotaPercent + '%"></span></div>' +
+                '</div></div>'
+            );
+        }).join(''));
+    }
+
+    function renderAbsenceStaffList(employees) {
+        const target = $('#absenceStaffList');
+        const absentStaff = (employees || []).map(function(employee) {
+            return Object.assign({}, employee, {
+                absence_days: Number((employee.status_counts || {}).missing) || 0
+            });
+        }).filter(function(employee) {
+            return employee.absence_days > 0;
+        }).sort(function(left, right) {
+            return right.absence_days - left.absence_days || left.name.localeCompare(right.name, 'th');
+        });
+
+        $('#absenceStaffCount').text(absentStaff.length + ' คน');
+        if (!absentStaff.length) {
+            target.html('<div class="staff-login-chart-empty">ไม่พบบุคลากรที่มีวันขาดงานในช่วงวันที่เลือก</div>');
+            return;
+        }
+
+        target.html(absentStaff.map(function(employee) {
+            const avatar = employee.image_url
+                ? '<img src="' + escapeHtml(employee.image_url) + '" alt="" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-flex\';">' +
+                    '<span class="staff-login-avatar-fallback">' + escapeHtml(initials(employee.name)) + '</span>'
+                : escapeHtml(initials(employee.name));
+            return (
+                '<div class="staff-login-quota-person">' +
+                '<div class="staff-login-quota-avatar">' + avatar + '</div>' +
+                '<div class="staff-login-quota-person-main">' +
+                '<div class="staff-login-quota-person-name">' + escapeHtml(employee.name || '-') + '</div>' +
+                '<div class="staff-login-quota-person-meta">' + escapeHtml(employee.org_name || '-') + ' · ' +
+                    escapeHtml(employee.absence_days) + ' วัน</div>' +
+                '</div></div>'
+            );
+        }).join(''));
+    }
+
     function renderSummaryCards(data) {
         const totals = data.totals || {};
         const cards = [
@@ -1237,43 +1352,42 @@
         $('#summaryCount').text((totals.employees || 0) + ' employees');
     }
 
-    function renderEmployeeCard(employee) {
-        const subtitleParts = [];
-        if (employee.org_name) subtitleParts.push(employee.org_name);
-        if (employee.position) subtitleParts.push(employee.position);
-
+    function renderEmployeeSnapshotRow(employee) {
+        const statuses = employee.status_counts || {};
         return (
-            '<div class="staff-login-employee-card">' +
-            '<button type="button" class="staff-login-employee-row" data-employee-id="' + escapeHtml(employee.staff_id) + '">' +
-            '<div class="staff-login-employee-left">' +
-            '<div class="staff-login-avatar">' + employeeAvatar(employee) + '</div>' +
-            '<div style="min-width: 0; flex: 1;">' +
-            '<div class="staff-login-employee-name">' + escapeHtml(employee.name || '-') + '</div>' +
-            '<div class="staff-login-employee-meta">' + escapeHtml(subtitleParts.join(' • ') || 'No department') + '</div>' +
-            '<div class="staff-login-employee-statuses">' +
-            '<span class="is-missing"><i class="fas fa-triangle-exclamation"></i> ' + escapeHtml((employee.status_counts || {}).missing || 0) + ' missing</span>' +
-            '<span><i class="fas fa-calendar-check"></i> ' + escapeHtml((employee.status_counts || {}).leave || 0) + ' leave</span>' +
-            '<span><i class="fas fa-house-laptop"></i> ' + escapeHtml((employee.status_counts || {}).wfh || 0) + ' WFH</span>' +
-            '<span><i class="fas fa-chalkboard-user"></i> ' + escapeHtml((employee.status_counts || {}).seminar || 0) + ' seminar</span>' +
-            '</div>' +
-            '</div>' +
-            '</div>' +
-            '<span class="staff-login-employee-chevron"><i class="fas fa-chevron-right" aria-hidden="true"></i></span>' +
-            '</button>' +
-            '</div>'
+            '<tr>' +
+            '<td><span class="staff-login-snapshot-person">' +
+            '<span class="staff-login-quota-avatar">' + employeeAvatar(employee) + '</span>' +
+            '<button type="button" class="staff-login-snapshot-detail" data-employee-id="' + escapeHtml(employee.staff_id) + '">' +
+            escapeHtml(employee.name || '-') + '</button></span></td>' +
+            '<td>' + escapeHtml(employee.complete_days || 0) + '</td>' +
+            '<td>' + escapeHtml(statuses.present || 0) + '</td>' +
+            '<td class="has-text-danger has-text-weight-bold">' + escapeHtml(statuses.missing || 0) + '</td>' +
+            '<td>' + escapeHtml(statuses.leave || 0) + '</td>' +
+            '<td>' + escapeHtml(statuses.wfh || 0) + '</td>' +
+            '<td>' + escapeHtml(statuses.seminar || 0) + '</td>' +
+            '<td>' + escapeHtml(employee.late_checkins || 0) + '</td>' +
+            '<td>' + escapeHtml(employee.early_checkouts || 0) + '</td>' +
+            '<td>' + escapeHtml(employee.quota_used || 0) + ' / ' + escapeHtml(employee.quota_limit || 0) + '</td>' +
+            '</tr>'
         );
     }
 
     function renderEmployeeList(employees) {
         employeeSummaryMap = {};
         if (!employees || !employees.length) {
-            $('#employeeList').html('<div class="staff-login-chart-empty">No employees found for the selected range</div>');
+            $('#employeeList').html('<div class="staff-login-chart-empty">ไม่พบบุคลากรในช่วงวันที่เลือก</div>');
             return;
         }
         employees.forEach(function(employee) {
             employeeSummaryMap[String(employee.staff_id)] = employee;
         });
-        $('#employeeList').html(employees.map(renderEmployeeCard).join(''));
+        const rows = employees.map(renderEmployeeSnapshotRow).join('');
+        $('#employeeList').html(
+            '<table class="table is-fullwidth is-striped is-hoverable staff-login-snapshot-table">' +
+            '<thead><tr><th>บุคลากร</th><th>ลงเวลาครบ</th><th>มาปฏิบัติงาน</th><th>ขาดงาน</th><th>ลา</th><th>WFH</th><th>สัมมนา</th><th>เข้าสาย</th><th>ออกก่อน</th><th>ใช้โควตา</th></tr></thead>' +
+            '<tbody>' + rows + '</tbody></table>'
+        );
     }
 
     function renderEmployeeDetail(employee) {
@@ -1381,6 +1495,8 @@
             .done(function(response) {
                 renderSummaryCards(response);
                 renderLocationFrequencies(response.location_frequencies || []);
+                renderQuotaUsageList(response.employees || []);
+                renderAbsenceStaffList(response.employees || []);
                 renderEmployeeList(response.employees || []);
                 $('#exportDatePicker').val(startDate + ' - ' + endDate);
             })
@@ -1389,6 +1505,10 @@
                     '<div class="staff-login-summary-card is-accent"><span class="eyebrow">Error</span><div class="value">--</div><div class="delta">Unable to load summary</div></div>'
                 );
                 $('#locationFrequencyChart').html('<p class="staff-login-chart-empty">ไม่สามารถโหลดข้อมูลสถานที่ได้</p>');
+                $('#quotaUsageCount').text('—');
+                $('#quotaUsageList').html('<div class="staff-login-chart-empty">ไม่สามารถโหลดข้อมูลโควตาได้</div>');
+                $('#absenceStaffCount').text('—');
+                $('#absenceStaffList').html('<div class="staff-login-chart-empty">ไม่สามารถโหลดข้อมูลได้</div>');
                 $('#summaryCount').text('Summary unavailable');
                 $('#employeeList').html('<div class="staff-login-chart-empty">Unable to load summary data</div>');
             });
@@ -1475,7 +1595,7 @@
             $('#calendar').fullCalendar('next');
         });
 
-        $('#employeeList').on('click', '.staff-login-employee-row', function() {
+        $('#employeeList').on('click', '.staff-login-snapshot-detail', function() {
             openEmployeeDetail($(this).data('employee-id'));
         });
 

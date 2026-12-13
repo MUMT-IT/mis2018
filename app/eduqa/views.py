@@ -1475,9 +1475,10 @@ def show_revision_detail(revision_id):
                            courses=courses)
 
 
+@edu.route('/qa/courses/add', defaults={'revision_id': None}, methods=['GET', 'POST'])
 @edu.route('/qa/revisions/<int:revision_id>/courses/add', methods=['GET', 'POST'])
 @login_required
-def add_course(revision_id):
+def add_course(revision_id=None):
     form = EduCourseForm()
     if request.method == 'POST':
         if form.validate_on_submit():
@@ -1485,7 +1486,9 @@ def add_course(revision_id):
             form.populate_obj(course)
             course.en_code = course.en_code.replace(' ', '')
             course.th_code = course.th_code.replace(' ', '')
-            course.revision_id = revision_id
+            if revision_id is not None:
+                course.revision_id = revision_id
+            revision_id = course.revision_id
             course.creator = current_user
             course.created_at = arrow.now('Asia/Bangkok').datetime
             course.updater = current_user
@@ -1493,7 +1496,9 @@ def add_course(revision_id):
             db.session.add(course)
             db.session.commit()
             flash(u'บันทึกข้อมูลรายวิชาเรียบร้อย', 'success')
-            return redirect(url_for('eduqa.show_revision_detail', revision_id=revision_id))
+            if revision_id is not None:
+                return redirect(url_for('eduqa.show_revision_detail', revision_id=revision_id))
+            return redirect(url_for('eduqa.index'))
         else:
             flash(u'เกิดความผิดพลาดบางประการ กรุณาตรวจสอบข้อมูล', 'warning')
     return render_template('eduqa/QA/course_edit.html', form=form, revision_id=revision_id)
@@ -3382,21 +3387,36 @@ def instructor_evaluation_result(course_id, instructor_id):
 def search_course():
     course_code = request.args.get('course_code')
     source = request.args.get('source')
+    display_revision = request.args.get('display_revision') == 'true'
     if course_code:
         courses = EduQACourse.query.filter(or_(EduQACourse.en_code.like('%{}%'.format(course_code)),
                                                EduQACourse.th_code.like('%{}%'.format(course_code))))
         template = '<table class="table is-fullwidth">'
-        template += '<thead><th>Course</th><th>Semester</th><th>Year</th></thead>'
+        if display_revision:
+            template += '<thead><th>Course</th><th>Curriculum revision</th><th>Semester</th><th>Year</th></thead>'
+        else:
+            template += '<thead><th>Course</th><th>Semester</th><th>Year</th></thead>'
         for c in courses:
             if source == 'backoffice':
-                course_url = url_for('eduqa.show_course_detail_public', course_id=c.id, source=source)
+                course_url = url_for('eduqa.show_course_detail_public', course_id=c.id,
+                                     source=source, _anchor='section-4')
             else:
-                course_url = url_for('eduqa.show_course_detail', course_id=c.id)
-            template += '<tr><td><a href="{}">{} ({})</a></td><td>{}</td><td>{}</td>'.format(course_url,
-                                                                                             c.th_name,
-                                                                                             c.en_code,
-                                                                                             c.semester,
-                                                                                             c.academic_year)
+                course_url = url_for('eduqa.show_course_detail', course_id=c.id,
+                                     _anchor='section-4')
+            if display_revision:
+                revision = c.revision
+                curriculum_revision = str(revision) if revision else '-'
+                template += '<tr><td><a href="{}">{} ({})</a></td><td>{}</td><td>{}</td><td>{}</td>'.format(
+                    course_url, c.th_name, c.en_code, curriculum_revision, c.semester, c.academic_year)
+            else:
+                template += '<tr><td><a href="{}">{} ({})</a></td><td>{}</td><td>{}</td>'.format(course_url,
+                                                                                                 c.th_name,
+                                                                                                 c.en_code,
+                                                                                                 c.semester,
+                                                                                                 c.academic_year)
+        if not courses.count():
+            template += '<tbody><tr><td colspan="{}">หากไม่พบรายวิชา คลิก เพิ่มรายวิชาเพื่อสร้างใหม่</td></tr></tbody>'.format(
+                4 if display_revision else 3)
         template += '</table>'
         return template
     return ''
