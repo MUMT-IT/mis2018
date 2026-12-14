@@ -65,7 +65,7 @@ def _refreshment_types(event):
         label for field, label in ((event.snack, 'อาหารว่าง'), (event.lunch, 'อาหารกลางวัน'))
         if field
     ]
-    return 'กับ '.join(selected_types) or '-'
+    return 'กับ'.join(selected_types) or '-'
 
 
 def _selected_rooms(primary_room):
@@ -1017,6 +1017,8 @@ def get_rooms():
 @room.route('/api/events')
 @login_required
 def get_events():
+    note = ''
+    refreshment = ''
     cal_query = request.args.get('query', 'all')
     cal_start = request.args.get('start')
     cal_end = request.args.get('end')
@@ -1037,10 +1039,24 @@ def get_events():
         end = localtz.localize(event.datetime.upper)
         event_rooms = _event_rooms(event)
         room_label = _room_names(event_rooms)
+        if event.is_refreshment:
+            if event.refreshment:
+                refreshment = f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+            else:
+                refreshment = f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+        if event.note:
+            note = f'มีความต้องการเพิ่มเติมคือ {event.note}'
         for booked_room in event_rooms:
             evt = {
                 'location': booked_room.location,
-                'title': u'({} {})({}) {} ({} คน): {}'.format(room_label, booked_room.location, event.creator.fullname[:14] + '..' if len(event.creator.fullname) >= 14 else event.creator.fullname, event.title, event.occupancy, event.note),
+                'title': u'({} {})({}) {} ({} คน) {} {}'.format(
+                    room_label,
+                    booked_room.location,
+                    event.creator.fullname[:14] + '..' if len(event.creator.fullname) >= 14 else event.creator.fullname,
+                    event.title,
+                    event.occupancy if event.occupancy else '0',
+                    refreshment,
+                    note),
                 'description': event.note,
                 'start': start.isoformat(),
                 'end': end.isoformat(),
