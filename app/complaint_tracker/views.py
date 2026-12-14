@@ -2257,14 +2257,12 @@ def admin_record_complaint_summary():
     for record in backlog_records:
         created_at = record.created_at.astimezone(localtz) if record.created_at and record.created_at.tzinfo else record.created_at
         deadline = record.deadline.astimezone(localtz) if record.deadline and record.deadline.tzinfo else record.deadline
-        overdue_days = max((today - deadline.date()).days, 0) if deadline and deadline.date() < today else 0
         assignee_names = [str(assignee.assignee) for assignee in record.assignees if assignee.assignee]
         backlog_items.append({
             'record': record,
             'description': ' '.join(str(record.desc or '').split()),
             'created_at_label': created_at.strftime('%d/%m/%Y') if created_at else None,
             'age_days': max((today - created_at.date()).days, 0) if created_at else 0,
-            'overdue_days': overdue_days,
             'deadline_label': deadline.strftime('%d/%m/%Y') if deadline else None,
             'assignees': ', '.join(assignee_names) if assignee_names else None
         })
