@@ -96,6 +96,98 @@
             color: #94a3b8;
             font-size: .78rem;
         }
+        .complaint-summary .summary-comparison-card {
+            margin-bottom: 1.5rem;
+            padding: 1.2rem 1.3rem;
+            background: #fff;
+            border: 1px solid #dbe4f0;
+            border-top: 3px solid #2563eb;
+            border-radius: 14px;
+            box-shadow: 0 5px 16px rgba(15, 23, 42, .045);
+        }
+        .complaint-summary .summary-comparison-heading {
+            margin-bottom: 1rem;
+            color: #172554;
+            font-size: 1.05rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+        }
+        .complaint-summary .summary-comparison-item {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: .65rem;
+            min-width: 0;
+            padding: .9rem 1rem;
+            background: #fbfcfe;
+            border: 1px solid #dbe5f1;
+            border-radius: 12px;
+        }
+        .complaint-summary .summary-comparison-label {
+            color: #475569;
+            font-size: .9rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-body {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .8rem;
+        }
+        .complaint-summary .summary-comparison-flow {
+            display: flex;
+            align-items: center;
+            flex: 1;
+            min-width: 0;
+            gap: .55rem;
+        }
+        .complaint-summary .summary-comparison-year {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+            gap: .2rem;
+        }
+        .complaint-summary .summary-comparison-year:last-child {
+            padding-left: .9rem;
+            border-left: 1px solid #dbe4f0;
+        }
+        .complaint-summary .summary-comparison-year small {
+            color: #64748b;
+            font-size: .78rem;
+            font-weight: 500;
+        }
+        .complaint-summary .summary-comparison-year strong {
+            color: #172554;
+            font-size: 1.2rem;
+            line-height: 1.2;
+            white-space: nowrap;
+        }
+        .complaint-summary .summary-comparison-year:first-child strong { color: #475569; }
+        .complaint-summary .summary-comparison-arrow {
+            flex: 0 0 auto;
+            color: #2563eb;
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-change {
+            padding: .4rem .65rem;
+            color: #475569;
+            background: #f1f5f9;
+            border: 0;
+            border-radius: 999px;
+            font-size: .82rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .complaint-summary .summary-comparison-sign { margin-right: .25em; }
+        .complaint-summary .summary-comparison-change.is-positive { color: #047857; background: #ecfdf5; }
+        .complaint-summary .summary-comparison-change.is-negative { color: #b91c1c; background: #fef2f2; }
+        .complaint-summary .summary-comparison-change.is-neutral { color: #2563eb; background: #eff6ff; }
         .complaint-summary .summary-actions {
             display: flex;
             flex-direction: column;
@@ -288,6 +380,7 @@
         @media (max-width: 1023px) {
             .complaint-summary .summary-header { align-items: flex-start; flex-direction: column; }
             .complaint-summary .summary-actions { align-items: flex-start; }
+            .complaint-summary .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .complaint-summary .summary-sidebar { flex: 0 0 100%; }
             .complaint-summary .summary-sidebar .menu { padding: 1rem; }
             .complaint-summary .summary-sidebar .menu-list { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -296,10 +389,16 @@
         }
         @media (max-width: 760px) {
             .complaint-summary .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+            .complaint-summary .summary-comparison-grid { grid-template-columns: 1fr; }
+            .complaint-summary .summary-comparison-body { align-items: flex-start; }
         }
         @media (max-width: 600px) {
             .complaint-summary.section { padding: 1rem .75rem; }
             .complaint-summary .summary-header, .complaint-summary .summary-chart-card { padding: 1rem; }
+            .complaint-summary .summary-comparison-card { padding: 1rem; }
+            .complaint-summary .summary-comparison-body { align-items: stretch; flex-direction: column; }
+            .complaint-summary .summary-comparison-flow { width: 100%; }
+            .complaint-summary .summary-comparison-change { align-self: flex-start; }
             .complaint-summary .summary-heading { align-items: flex-start; }
             .complaint-summary .summary-heading .title { font-size: 1.35rem; }
             .complaint-summary .summary-actions { width: 100%; align-items: stretch; }
@@ -395,6 +494,53 @@
                     <div class="summary-metric-value">{{ '%.1f'|format(summary_stats.completion_rate) }}%</div>
                     <p class="summary-metric-note">เทียบกับรายการทั้งหมด</p>
                 </article>
+            </section>
+            <section class="summary-comparison-card" aria-label="เปรียบเทียบกับปีงบประมาณก่อนหน้า">
+                <div class="summary-comparison-heading">
+                    เปรียบเทียบผลการดำเนินงาน · ปีงบประมาณ {{ comparison_stats.previous_fiscal_year }} → {{ summary_stats.fiscal_year }}
+                </div>
+                <div class="summary-comparison-grid">
+                    <div class="summary-comparison-item">
+                        <span class="summary-comparison-label">จำนวนเรื่องแจ้ง</span>
+                        <div class="summary-comparison-body">
+                            <div class="summary-comparison-flow">
+                                <span class="summary-comparison-year">
+                                    <small>ปีก่อน · {{ comparison_stats.previous_fiscal_year }}</small>
+                                    <strong>{{ comparison_stats.previous_total }} เรื่อง</strong>
+                                </span>
+                                <span class="summary-comparison-arrow" aria-hidden="true">→</span>
+                                <span class="summary-comparison-year">
+                                    <small>ปีล่าสุด · {{ summary_stats.fiscal_year }}</small>
+                                    <strong>{{ summary_stats.total }} เรื่อง</strong>
+                                </span>
+                            </div>
+                            <span class="summary-comparison-change {% if comparison_stats.total_delta > 0 %}is-positive{% elif comparison_stats.total_delta < 0 %}is-negative{% else %}is-neutral{% endif %}">{% if comparison_stats.total_delta != 0 %}<span class="summary-comparison-sign">{% if comparison_stats.total_delta < 0 %}−{% else %}+{% endif %}</span>{% endif %}{{ comparison_stats.total_delta|abs }} เรื่อง</span>
+                        </div>
+                    </div>
+                    <div class="summary-comparison-item">
+                        <span class="summary-comparison-label">อัตราปิดเรื่อง</span>
+                        <div class="summary-comparison-body">
+                            <div class="summary-comparison-flow">
+                                <span class="summary-comparison-year">
+                                    <small>ปีก่อน · {{ comparison_stats.previous_fiscal_year }}</small>
+                                    <strong>{{ '%.1f'|format(comparison_stats.previous_completion_rate) }}%</strong>
+                                </span>
+                                <span class="summary-comparison-arrow" aria-hidden="true">→</span>
+                                <span class="summary-comparison-year">
+                                    <small>ปีล่าสุด · {{ summary_stats.fiscal_year }}</small>
+                                    <strong>{{ '%.1f'|format(summary_stats.completion_rate) }}%</strong>
+                                </span>
+                            </div>
+                            <span class="summary-comparison-change {% if comparison_stats.completion_rate_delta > 0 %}is-positive{% elif comparison_stats.completion_rate_delta < 0 %}is-negative{% else %}is-neutral{% endif %}">
+                                {% if summary_stats.completion_rate == 0 and comparison_stats.previous_completion_rate == 0 %}
+                                    0.0%
+                                {% else %}
+                                    {% if comparison_stats.completion_rate_delta != 0 %}<span class="summary-comparison-sign">{% if comparison_stats.completion_rate_delta < 0 %}−{% else %}+{% endif %}</span>{% endif %}{{ '%.1f'|format(comparison_stats.completion_rate_delta|abs) }} เปอร์เซ็นต์
+                                {% endif %}
+                            </span>
+                        </div>
+                    </div>
+                </div>
             </section>
             <section class="summary-chart-card summary-backlog-card" aria-labelledby="summary-backlog-title">
                 <div class="summary-backlog-heading">
