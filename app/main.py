@@ -2241,6 +2241,10 @@ app.register_blueprint(shorturl_blueprint)
 from app.staff.commands import register_commands as register_staff_commands
 
 register_staff_commands(app)
+
+from app.procurement.commands import register_commands as register_procurement_commands
+
+register_procurement_commands(app)
 from app.room_scheduler.commands import register_commands as register_room_scheduler_commands
 
 register_room_scheduler_commands(app)
