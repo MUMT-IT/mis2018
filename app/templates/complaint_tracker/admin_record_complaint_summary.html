@@ -20,10 +20,10 @@
             gap: 1.5rem;
             margin-bottom: 1.5rem;
             padding: 1.5rem;
-            background: linear-gradient(120deg, #fff 55%, #eff6ff);
-            border: 1px solid var(--summary-border);
-            border-radius: 16px;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, .05);
+            background: linear-gradient(125deg, #173b76, #245b9e);
+            border-radius: 18px;
+            box-shadow: 0 10px 26px rgba(23, 59, 118, .14);
+            color: #fff;
         }
         .complaint-summary .summary-heading {
             display: flex;
@@ -36,20 +36,20 @@
             width: 3.25rem;
             height: 3.25rem;
             place-items: center;
-            color: #2563eb;
-            background: #dbeafe;
+            color: #fff;
+            background: rgba(255, 255, 255, .14);
             border-radius: 12px;
             font-size: 1.35rem;
         }
         .complaint-summary .summary-eyebrow {
             margin-bottom: .25rem;
-            color: #2563eb;
+            color: #ffe08a;
             font-size: .7rem;
-            font-weight: 700;
+            font-weight: 800;
             letter-spacing: .12em;
         }
-        .complaint-summary .summary-heading .title { margin-bottom: .3rem; color: #172554; }
-        .complaint-summary .summary-description { margin: 0; color: var(--summary-muted); }
+        .complaint-summary .summary-heading .title { margin-bottom: .3rem; color: #fff; }
+        .complaint-summary .summary-description { margin: 0; color: rgba(255, 255, 255, .82); }
         .complaint-summary .summary-fiscal-filter {
             display: flex;
             align-items: center;
@@ -98,12 +98,12 @@
         }
         .complaint-summary .summary-actions {
             display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-end;
+            flex-direction: column;
+            align-items: flex-end;
             gap: .55rem;
         }
-        .complaint-summary .summary-actions form { display: flex; margin: 0; }
-        .complaint-summary .summary-actions .button { min-height: 2.5rem; border-radius: 9px; }
+        .complaint-summary .summary-actions form { display: flex; width: 280px; margin: 0; }
+        .complaint-summary .summary-actions .button { width: 100%; min-height: 2.5rem; border-radius: 9px; }
         .complaint-summary .summary-layout { align-items: flex-start; }
         .complaint-summary .summary-sidebar { flex: 0 0 250px; }
         .complaint-summary .summary-sidebar .menu {
@@ -215,6 +215,23 @@
             vertical-align: middle;
             overflow-wrap: anywhere;
         }
+        .complaint-summary table#records tbody tr,
+        .complaint-summary table#records tbody td {
+            background-color: #fff !important;
+            box-shadow: none !important;
+        }
+        .complaint-summary table#records tbody tr:hover,
+        .complaint-summary table#records tbody tr:hover > td,
+        .complaint-summary table#records tbody tr:active,
+        .complaint-summary table#records tbody tr:active > td,
+        .complaint-summary table#records tbody tr:focus-within,
+        .complaint-summary table#records tbody tr:focus-within > td,
+        .complaint-summary table#records tbody tr.selected,
+        .complaint-summary table#records tbody tr.selected > td,
+        .complaint-summary table#records tbody tr.is-selected,
+        .complaint-summary table#records tbody tr.is-selected > td {
+            background-color: #eff6ff !important;
+        }
         .complaint-summary .summary-backlog-link {
             display: -webkit-box;
             overflow: hidden;
@@ -270,7 +287,7 @@
         .complaint-summary .summary-calendar svg { max-width: none; }
         @media (max-width: 1023px) {
             .complaint-summary .summary-header { align-items: flex-start; flex-direction: column; }
-            .complaint-summary .summary-actions { justify-content: flex-start; }
+            .complaint-summary .summary-actions { align-items: flex-start; }
             .complaint-summary .summary-sidebar { flex: 0 0 100%; }
             .complaint-summary .summary-sidebar .menu { padding: 1rem; }
             .complaint-summary .summary-sidebar .menu-list { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -285,7 +302,7 @@
             .complaint-summary .summary-header, .complaint-summary .summary-chart-card { padding: 1rem; }
             .complaint-summary .summary-heading { align-items: flex-start; }
             .complaint-summary .summary-heading .title { font-size: 1.35rem; }
-            .complaint-summary .summary-actions { width: 100%; flex-direction: column; }
+            .complaint-summary .summary-actions { width: 100%; align-items: stretch; }
             .complaint-summary .summary-actions form, .complaint-summary .summary-actions .button { width: 100%; }
             .complaint-summary .summary-calendar-card { display: block; }
             .complaint-summary .summary-backlog-heading { align-items: flex-start; flex-direction: column; gap: 0; }
@@ -312,7 +329,7 @@
                 {% if can_send_summary %}
                     <div class="summary-actions">
                     <a href="{{ url_for('comp_tracker.line_remind_no_status_today', dry_run='true') }}"
-                       class="button is-warning is-light">
+                       class="button is-success">
                         <span class="icon">
                             <i class="fab fa-line"></i>
                         </span>
@@ -387,12 +404,12 @@
                             <span>ค้างทั้งหมด</span><strong>{{ backlog_total }}</strong><span>รายการ</span>
                         </span>
                         <span class="summary-backlog-stat summary-backlog-stat--fiscal">
-                            <span>ปีงบฯ {{ summary_stats.fiscal_year }}</span>
+                            <span>ปีงบประมาณ {{ summary_stats.fiscal_year }}</span>
                             <strong>{{ current_fiscal_backlog_count }}</strong>
                             <span>รายการ</span>
                         </span>
                         <span class="summary-backlog-stat summary-backlog-stat--outside">
-                            <span>นอกช่วงปีงบฯ</span>
+                            <span>ปีงบประมาณอื่น</span>
                             <strong>{{ outside_fiscal_backlog_count }}</strong>
                             <span>รายการ</span>
                         </span>
@@ -412,7 +429,8 @@
                             <tbody>
                                 {% for item in backlog_items %}
                                     {% set record = item.record %}
-                                    <tr>
+                                    <tr onmouseenter="this.style.setProperty('background-color', '#eff6ff', 'important'); this.querySelectorAll('td').forEach(function (cell) { cell.style.setProperty('background-color', '#eff6ff', 'important'); });"
+                                        onmouseleave="this.style.removeProperty('background-color'); this.querySelectorAll('td').forEach(function (cell) { cell.style.removeProperty('background-color'); });">
                                         <td>
                                             <a class="summary-backlog-link" title="{{ item.description }}"
                                                href="{{ url_for('comp_tracker.edit_record_admin', record_id=record.id,
@@ -515,6 +533,7 @@
                     paginate: { previous: 'ก่อนหน้า', next: 'ถัดไป' }
                 }
             });
+
         });
     </script>
     <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
