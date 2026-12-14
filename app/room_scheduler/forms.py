@@ -69,14 +69,14 @@ class RoomEventForm(ModelForm):
                                  StaffAccount.personal_info.has(retired=False)).all(), get_label='fullname')
     cost_center = QuerySelectFieldRequired(
         query_factory=lambda: CostCenter.query.all(),
-        get_label='id',
+        get_label='cost_center',
         allow_blank=True,
         blank_text='กรุณาเลือกรหัสศูนย์ต้นทุน',
         validators=[_required_when_refreshment_requested('กรุณาเลือกรหัสศูนย์ต้นทุน')],
     )
     iocode = QuerySelectFieldRequired(
         query_factory=lambda: IOCode.query.all(),
-        get_label='id',
+        get_label='io_code',
         allow_blank=True,
         blank_text='กรุณาเลือกรหัสใบสั่งงานภายใน',
         validators=[_required_when_refreshment_requested('กรุณาเลือกรหัสใบสั่งงานภายใน')],

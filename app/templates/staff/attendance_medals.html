@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% include "staff/nav.html" %}
+{% block title %}Attendance medals{% endblock %}
+{% block page_content %}
+<section class="section">
+    <div class="container" style="max-width: 900px;">
+        <div class="level">
+            <div>
+                <h1 class="title is-4">เหรียญกิจกรรมการลงเวลา</h1>
+                <p class="subtitle is-6">
+                    คำนวณจากวันทำงานย้อนหลัง 3 เดือน ตั้งแต่ {{ medal_progress.period_start.strftime('%d/%m/%Y') }} ถึง {{ medal_progress.period_end.strftime('%d/%m/%Y') }}
+                    โดยนับเฉพาะวันจันทร์–ศุกร์ และไม่นับวันหยุดที่บันทึกไว้ในระบบ
+                </p>
+            </div>
+            <a class="button is-light" href="{{ url_for('index') }}">กลับหน้าหลัก</a>
+        </div>
+        <div class="columns is-multiline">
+            {% for medal, title, description, color in [
+                ('double-tap', 'Double Tap', 'มีเวลาเข้างานและออกงานครบในวันเดียวกัน มากกว่า 80% ของวันทำงาน', '#d6a73b'),
+                ('clockwork', 'Clockwork', 'ทำงานได้อย่างน้อย 8 ชั่วโมง มากกว่า 80% ของวันทำงาน', '#5578a8'),
+            ] %}
+            {% set progress = medal_progress[medal] %}
+            {% set progress_days = progress.qualifying_days %}
+            <div class="column is-half">
+                <article class="box has-text-centered">
+                    <img src="{{ url_for('static', filename='img/attendance/' ~ medal ~ '.svg') }}"
+                         alt="{{ title }} medal" width="88" height="88">
+                    <h2 class="title is-5 mt-3">{{ title }}</h2>
+                    <p>{{ description }}</p>
+                    <p class="has-text-weight-bold mt-2">
+                        {% if progress.earned %}
+                            ได้รับแล้ว
+                        {% elif not medal_progress.has_more_than_three_months_data %}
+                            ต้องมีข้อมูลลงเวลาย้อนหลังเกิน 3 เดือนก่อน
+                        {% else %}
+                            อีก {{ progress.days_needed }} วันตามเกณฑ์
+                        {% endif %}
+                    </p>
+                    <div style="max-width: 240px; margin: 1rem auto 0;">
+                        <canvas id="medal-chart-{{ medal }}" height="180"
+                                data-progress="{{ progress_days }}"
+                                data-needed="{{ progress.days_needed }}"
+                                data-workdays="{{ medal_progress.workday_count }}"></canvas>
+                    </div>
+                    <p class="has-text-grey is-size-7 mt-2">
+                        ผ่านเกณฑ์ {{ progress.qualifying_days }} / {{ medal_progress.workday_count }} วันทำงาน · ต้องได้ {{ progress.target_days }} วัน
+                    </p>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="box content is-size-7 has-text-grey has-background-white">
+            <p>
+                <strong>วิธีนับ:</strong> นำจำนวนวันทำงานที่ผ่านเงื่อนไขของเหรียญ หารด้วยจำนวนวันทำงานทั้งหมดในช่วงที่แสดง
+                แล้วต้องได้ผลมากกว่า 80% พอดี 80% ยังไม่ผ่านเกณฑ์ เช่น มีวันทำงาน 60 วัน ต้องผ่านอย่างน้อย 49 วัน
+                ระบบนับข้อมูลถึงวันที่ {{ medal_progress.period_end.strftime('%d/%m/%Y') }}
+            </p>
+            <p>
+                <strong>เงื่อนไขอายุข้อมูล:</strong> จะได้รับเหรียญเมื่อมีข้อมูลลงเวลาเก่ากว่าวันเริ่มช่วง 3 เดือนที่แสดง
+                เพื่อยืนยันว่ามีประวัติข้อมูลยาวนานกว่า 3 เดือน
+                {% if medal_progress.first_attendance_date %}
+                    ข้อมูลลงเวลาที่เก่าที่สุดของคุณคือ {{ medal_progress.first_attendance_date.strftime('%d/%m/%Y') }}
+                {% else %}
+                    ขณะนี้ยังไม่มีข้อมูลลงเวลาบันทึกไว้
+                {% endif %}
+            </p>
+            <p>
+                <strong>Double Tap:</strong> ต้องมีทั้งเวลาเข้างานและออกงานในวันเดียวกัน
+                <strong>Clockwork:</strong> ต้องมีชั่วโมงทำงานที่ระบบคำนวณได้อย่างน้อย 8 ชั่วโมงในวันนั้น
+            </p>
+            <p>เหรียญและรายชื่อผู้ได้รับคำนวณใหม่จากข้อมูลลงเวลาปัจจุบันทุกครั้งที่เปิดหน้านี้ ไม่มีการบันทึกประวัติการได้รับเหรียญแยกไว้</p>
+        </div>
+    </div>
+</section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        [
+            {id: 'medal-chart-double-tap', color: '#d6a73b'},
+            {id: 'medal-chart-clockwork', color: '#5578a8'}
+        ].forEach(function (medal) {
+            var canvas = document.getElementById(medal.id);
+            if (!canvas || typeof Chart === 'undefined') return;
+            var progress = Number(canvas.dataset.progress) || 0;
+            var needed = Number(canvas.dataset.needed) || 0;
+            var workdays = Number(canvas.dataset.workdays) || 0;
+            new Chart(canvas.getContext('2d'), {
+                type: 'pie',
+                data: {
+                    labels: ['วันที่ผ่านเกณฑ์', 'วันทำงานอื่น'],
+                    datasets: [{
+                        data: [progress, Math.max(0, workdays - progress)],
+                        backgroundColor: [medal.color, '#e8edf3'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    legend: {position: 'bottom'}
+                }
+            });
+        });
+    });
+</script>
+{% endblock %}

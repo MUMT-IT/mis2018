@@ -231,7 +231,7 @@
                 <div class="field">
                     <div class="control">
                         <input class="button is-success" type="submit"/>
-                        <button class="button is-info is-light" type="submit" formaction="{{ url_for('comhealth.preview_new_receipt', record_id=record.id) }}" formtarget="_blank" formmethod="post">
+                        <button id="receipt-preview-button" class="button is-info is-light" type="submit" formaction="{{ url_for('comhealth.preview_new_receipt', record_id=record.id) }}" formtarget="receipt-preview-frame" formmethod="post">
                             <span class="icon"><i class="fas fa-eye" aria-hidden="true"></i></span><span>Preview ใบเสร็จ</span>
                         </button>
                     </div>
@@ -239,6 +239,11 @@
             </div>
         </div>
         </form>
+        <div id="receipt-preview-container" class="box mt-4" hidden>
+            <h2 class="title is-5">Preview ใบเสร็จ</h2>
+            <p class="mb-3">ตัวอย่างก่อนออกใบเสร็จ หากแก้ไขข้อมูลให้กด Preview อีกครั้ง</p>
+            <iframe name="receipt-preview-frame" title="ตัวอย่างใบเสร็จรับเงิน" style="width: 100%; height: 850px; border: 1px solid #dfe5ee;"></iframe>
+        </div>
         </div>
     </section>
 {% endblock %}
@@ -246,6 +251,9 @@
     {{ super() }}
     <script type="text/javascript">
         $(document).ready(function() {
+            document.getElementById('receipt-preview-button').addEventListener('click', function () {
+                document.getElementById('receipt-preview-container').hidden = false;
+            });
             $("#all_reimbursable").on('click', function() {
                 if (this.checked) {
                     $(".reimbursable").each(function() {

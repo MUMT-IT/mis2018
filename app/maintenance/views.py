@@ -192,11 +192,10 @@ def maintenance_list_room():
     system_statuses = _get_latest_room_system_check_statuses(
         [room.id for room in pagination.items]
     )
-    repairing_room_systems = set()
+    repairing_room_systems = {}
     page_room_ids = [room.id for room in pagination.items]
     if page_room_ids:
-        repairing_room_systems = set(
-            repairing_equipment_query.join(
+        repair_rows = repairing_equipment_query.join(
                 MaintenanceRoomSystemEquipment,
                 MaintenanceRoomSystemEquipment.procurement_detail_id == ProcurementDetail.id
             ).filter(
@@ -204,9 +203,15 @@ def maintenance_list_room():
                 MaintenanceRoomSystemEquipment.is_active.is_(True)
             ).with_entities(
                 MaintenanceRoomSystemEquipment.room_id,
-                MaintenanceRoomSystemEquipment.system_id
-            ).distinct().all()
-        )
+                MaintenanceRoomSystemEquipment.system_id,
+                ComplaintRecord.id,
+                ProcurementDetail.erp_code,
+                ProcurementDetail.name
+            ).distinct().order_by(ComplaintRecord.id.desc()).all()
+        for room_id, system_id, record_id, erp_code, name in repair_rows:
+            repairing_room_systems.setdefault((room_id, system_id), []).append({
+                'record_id': record_id, 'erp_code': erp_code, 'name': name
+            })
     return render_template(
         'maintenance/maintenance_list_room.html',
         pagination=pagination,

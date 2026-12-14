@@ -1284,6 +1284,8 @@ class StaffLuckyDrawRound(db.Model):
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     name = db.Column(db.String(255), nullable=False)
+    start_at = db.Column(db.DateTime(timezone=False), nullable=True)
+    end_at = db.Column(db.DateTime(timezone=False), nullable=True)
     status = db.Column(db.String(16), nullable=False, default='draft', server_default='draft')
     created_by_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
@@ -1296,6 +1298,10 @@ class StaffLuckyDrawRound(db.Model):
     draws = db.relationship(
         'StaffLuckyDrawEntry', back_populates='round',
         foreign_keys='StaffLuckyDrawEntry.round_id',
+    )
+    eligibility = db.relationship(
+        'StaffLuckyDrawEligibility', back_populates='round',
+        cascade='all, delete-orphan', order_by='StaffLuckyDrawEligibility.id',
     )
 
     __table_args__ = (
@@ -1310,6 +1316,8 @@ class StaffLuckyDrawPrize(db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
     name = db.Column(db.String(255), nullable=False)
+    value = db.Column(db.Numeric(12, 2), nullable=True)
+    image_url = db.Column(db.String(2048), nullable=True)
     quantity = db.Column(db.Integer, nullable=False)
 
     round = db.relationship('StaffLuckyDrawRound', back_populates='prizes')
@@ -1351,4 +1359,21 @@ class StaffLuckyDrawEntry(db.Model):
             ['staff_lucky_draw_prizes.round_id', 'staff_lucky_draw_prizes.id'],
             name='fk_staff_lucky_draw_entry_round_prize',
         ),
+    )
+
+
+class StaffLuckyDrawEligibility(db.Model):
+    """Per-round eligibility, retained after admins exclude an employee."""
+    __tablename__ = 'staff_lucky_draw_eligibility'
+
+    id = db.Column(db.Integer, primary_key=True, autoincrement=True)
+    round_id = db.Column(db.Integer, db.ForeignKey('staff_lucky_draw_rounds.id'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('staff_account.id'), nullable=False, index=True)
+    is_eligible = db.Column(db.Boolean, nullable=False, default=True, server_default=db.true())
+
+    round = db.relationship('StaffLuckyDrawRound', back_populates='eligibility')
+    user = db.relationship('StaffAccount', foreign_keys=[user_id])
+
+    __table_args__ = (
+        db.UniqueConstraint('round_id', 'user_id', name='uq_staff_lucky_draw_eligibility_round_user'),
     )

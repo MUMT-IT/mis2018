@@ -43,7 +43,7 @@ from .models import (
     room_coordinator_assoc,
 )
 from .normalizer import normalize_user_request
-from ..models import IOCode
+from ..models import CostCenter, IOCode
 from ..roles import admin_permission
 from flask_mail import Message
 
@@ -58,6 +58,14 @@ def _event_rooms(event):
 
 def _room_names(rooms):
     return ' + '.join(room.number for room in rooms)
+
+
+def _refreshment_types(event):
+    selected_types = [
+        label for field, label in ((event.snack, 'อาหารว่าง'), (event.lunch, 'อาหารกลางวัน'))
+        if field
+    ]
+    return 'กับ '.join(selected_types) or '-'
 
 
 def _selected_rooms(primary_room):
@@ -958,6 +966,28 @@ def get_iocodes():
     return jsonify(codes)
 
 
+@room.route('/api/iocodes/by-cost-center')
+@login_required
+def get_iocodes_by_cost_center():
+    cost_center_id = request.args.get('cost_center_id')
+    if not cost_center_id:
+        return jsonify([])
+
+    codes = (
+        IOCode.query
+        .join(IOCode.cost_center)
+        .filter(CostCenter.id == cost_center_id)
+        .order_by(IOCode.id)
+        .all()
+    )
+    if not codes:
+        codes = IOCode.query.order_by(IOCode.id).all()
+    return jsonify([
+        {'id': code.id, 'text': f'{code.id} {code.name}'}
+        for code in codes
+    ])
+
+
 @room.route('/api/rooms')
 @login_required
 def get_rooms():
@@ -1206,6 +1236,66 @@ def show_event_detail(event_id=None):
                                    )
     else:
         return 'No event ID specified.'
+
+
+@room.route('/events/resend-participant-email/<int:event_id>', methods=['POST'])
+@login_required
+def resend_participant_email(event_id):
+    event = RoomEvent.query.get_or_404(event_id)
+    is_htmx = request.headers.get('HX-Request') == 'true'
+
+    def respond(message, category='success', status=200):
+        if is_htmx:
+            response = make_response(
+                render_template('scheduler/partials/resend_email_result.html', message=message, category=category),
+                status,
+            )
+            return response
+        flash(message, category)
+        return redirect(url_for('room.show_event_detail', event_id=event.id))
+
+    if event.creator != current_user:
+        if is_htmx:
+            return respond('You are not allowed to resend this email.', 'danger', 403)
+        abort(403)
+
+    if not event.participants:
+        return respond('รายการนี้ยังไม่มีรายชื่อผู้เข้าร่วม', 'warning', 400)
+
+    if event.cancelled_at:
+        return respond('ไม่สามารถส่งอีเมลสำหรับรายการที่ยกเลิกแล้ว', 'warning', 400)
+
+    participant_emails = [
+        f'{participant.email}@mahidol.ac.th'
+        for participant in event.participants
+        if getattr(participant, 'email', None)
+    ]
+    if not participant_emails:
+        return respond('ไม่พบอีเมลของผู้เข้าร่วมที่สามารถส่งได้', 'warning', 400)
+
+    start = event.start if event.start.tzinfo else localtz.localize(event.start)
+    end = event.end if event.end.tzinfo else localtz.localize(event.end)
+    category = event.category.category if event.category else ''
+    title = f'แจ้งนัดหมาย{category}'
+    message = f'ท่านได้รับเชิญให้เข้าร่วม {event.title}'
+    message += f' เวลา {start.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - {end.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}'
+    message += f' ณ ห้อง {_room_names(_event_rooms(event))} {event.room.location}'
+    message += '\n\nขอความอนุเคราะห์เข้าร่วมในวันและเวลาดังกล่าว'
+
+    try:
+        if current_app.debug:
+            print(message)
+        else:
+            send_mail(
+                participant_emails,
+                title,
+                message,
+                attachments=_build_room_event_attachment(event),
+            )
+    except Exception:
+        current_app.logger.exception('Failed to resend participant email for event %s', event.id)
+        return respond('ส่งอีเมลไม่สำเร็จ กรุณาลองอีกครั้ง', 'danger', 500)
+    return respond('ส่งอีเมลแจ้งผู้เข้าร่วมอีกครั้งเรียบร้อยแล้ว')
 
 
 def _participant_meeting_title(event):
@@ -1685,7 +1775,7 @@ def cancel(event_id=None):
     event_rooms = _event_rooms(event)
     msg = f'{event.creator.fullname} ได้ยกเลิกการจอง {_room_names(event_rooms)} สำหรับ {event.title} เวลา {event_time}.'
     if not current_app.debug:
-        if event.is_refreshment:
+        if event.is_refreshment or event.note:
             coordinators = {coord.id: coord for booked_room in event_rooms for coord in booked_room.coordinators}
             for coord in coordinators.values():
                 try:
@@ -1762,6 +1852,8 @@ def edit_detail(event_id):
         if not form.is_refreshment.data:
             event.refreshment = 0
             event.refreshment_detail = None
+            event.snack = False
+            event.lunch = False
             event.cost_center_id = None
             event.iocode_id = None
             event.product_code_id = None
@@ -1830,10 +1922,9 @@ def edit_detail(event_id):
                    f'เวลา {event_start.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - '
                    f'{event_end.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}.')
         if event.is_refreshment:
-            msg += (
-                f'\nขอรับอาหารจำนวน {event.refreshment} ชุด'
-                f'\nรายละเอียดอาหารคือ {event.refreshment_detail}'
-            )
+            msg += f'\nขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+        if event.refreshment_detail:
+            msg += f'\nข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
         if event.note:
             msg += f'\nมีความต้องการเพิ่มเติมคือ {event.note}'
 
@@ -1866,10 +1957,9 @@ def edit_detail(event_id):
                 f'เวลา {new_event_times}.'
             )
             if new_events[0].is_refreshment:
-                msg += (
-                    f'\nขอรับอาหารจำนวน {new_events[0].refreshment} ชุด'
-                    f'\nรายละเอียดอาหารคือ {new_events[0].refreshment_detail}'
-                )
+                msg += f'\nขอรับ{_refreshment_types(new_events[0])} จำนวน {new_events[0].refreshment} ชุด'
+            if new_events[0].refreshment_detail:
+                msg += f'\nข้อมูลเพิ่มเติมคือ {new_events[0].refreshment_detail}'
             if new_events[0].note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_events[0].note}'
             title = f'แจ้งนัดหมาย{new_events[0].category}'
@@ -2241,6 +2331,8 @@ def room_reserve(room_id):
             if not form.is_refreshment.data:
                 new_event.refreshment = 0
                 new_event.refreshment_detail = None
+                new_event.snack = False
+                new_event.lunch = False
                 new_event.cost_center_id = None
                 new_event.iocode_id = None
                 new_event.product_code_id = None
@@ -2323,10 +2415,9 @@ def room_reserve(room_id):
                        f'เวลา {startdatetime.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - {enddatetime.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}.'
                        )
             if new_event.is_refreshment:
-                msg += (
-                    f'\nขอรับอาหารจำนวน {new_event.refreshment} ชุด'
-                    f'\nรายละเอียดอาหารคือ {new_event.refreshment_detail}'
-                )
+                msg += f'\nขอรับ{_refreshment_types(new_event)} จำนวน {new_event.refreshment} ชุด'
+            if new_event.refreshment_detail:
+                msg += f'\nข้อมูลเพิ่มเติมคือ {new_event.refreshment_detail}'
             if new_event.note:
                 msg += f'\nมีความต้องการเพิ่มเติมคือ {new_event.note}'
             if not current_app.debug:
@@ -2405,8 +2496,28 @@ def room_event_list():
         ))
     )
     for event in query:
-        if event.is_refreshment:
-            flash(f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} ต้องการอาหารจำนวน {event.refreshment} ชุด เป็น{event.refreshment_detail}', 'warning')
+        if event.is_refreshment or event.note:
+            if event.is_refreshment and event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+                )
+                if event.refreshment_detail:
+                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+                message += f' มีความต้องการเพิ่มเติมคือ {event.note}'
+            if event.is_refreshment and not event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+                )
+                if event.refreshment_detail:
+                    message += f' ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
+            if not event.is_refreshment and event.note:
+                message = (
+                    f'ห้อง{event.room} เวลา{event.start.astimezone(pytz.timezone("Asia/Bangkok")).strftime("%d/%m %H:%M")} '
+                    f'มีความต้องการเพิ่มเติมคือ {event.note}'
+                )
+            flash(message, 'warning')
     return render_template('scheduler/room_event_list.html')
 
 

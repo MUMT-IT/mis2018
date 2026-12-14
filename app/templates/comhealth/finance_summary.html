@@ -72,6 +72,12 @@
             </span>
             <span>Export CSV รายการตรวจ</span>
         </button>
+        <button class="button is-primary" type="submit"
+                formaction="{{ url_for('comhealth.export_billing_workbook', service_id=service.id) }}"
+                formmethod="post">
+            <span class="icon"><i class="fas fa-file-excel" aria-hidden="true"></i></span>
+            <span>Excel ทำเรื่องเรียกเก็บเงิน</span>
+        </button>
         </form>
     </div>
 </section>

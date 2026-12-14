@@ -213,7 +213,7 @@
                 <div class="columns">
                     <div class="column">
                         <h1 class="title is-size-4">รายการตรวจทั่วไป (Test Profiles)</h1>
-                        {% for profile in record.service.profiles %}
+                        {% for profile in record.service.profiles|sort_comhealth_by_name %}
                             <b-collapse @open="isOpen = {{ profile.id }}"
                                         :open="isOpen == {{ profile.id }}"
                                         class="card"
@@ -243,7 +243,7 @@
                                     </div>
                                     <table>
                                         <tbody>
-                                        {% for item in profile.test_items|sorttest %}
+                                        {% for item in profile.test_items|sorttest_display_order %}
                                         <tr>
                                             <td class="field">
                                                 <input class="is-checkradio is-block is-medium is-info profile_{{ profile.id }}_select }}"
@@ -279,7 +279,7 @@
                 <div class="columns">
                     <div class="column">
                         <h1 class="title is-size-4">รายการตรวจพิเศษ (Special Tests)</h1>
-                {% for group in record.service.groups %}
+                {% for group in record.service.groups|sort_comhealth_by_name %}
                 <b-collapse class="card" animation="slide"
                             {% if group.id in group_preregister %}
                                 :open="open"
@@ -307,7 +307,7 @@
                         <div class="content">
                             <p class="subtitle is-size-6">{{ group.desc }}</p>
                             <table>
-                                {% for item in group.test_items|sorttest %}
+                                {% for item in group.test_items|sorttest_display_order %}
                                 <tr>
                                     <td class="field">
                                         <input type="checkbox" name="test_{{ item.id }}"

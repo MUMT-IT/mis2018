@@ -99,6 +99,7 @@
         }
         .meeting-agenda-table .label { margin: .4rem 0; }
         .meeting-agenda-table textarea { min-height: 5rem; resize: vertical; }
+        .meeting-agenda-table .select2-search__field { height: 18px; min-height: 0; resize: none; }
         .meeting-agenda-table tbody[id^="tasks-"] tr:not(:last-child) td { border-bottom: 1px solid rgba(58, 101, 184, .14) !important; }
         .meeting-agenda-empty { color: #66738d; margin: 0; padding: .75rem; }
 
@@ -327,15 +328,48 @@
     </script>
     <script>
         let adminsSelect2Counter = 0;
+        const staffUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
+        let staffListPromise;
         function initSelect2(target) {
+             staffListPromise = staffListPromise || $.getJSON(staffUrl);
              $(target).find('.js-example-basic-multiple').each(function () {
+                    if ($(this).hasClass('select2-hidden-accessible')) {
+                        return;
+                    }
                     if (this.id === 'admins' && document.getElementsByName(this.name).length > 1) {
                         this.id = 'meeting-admins-' + (++adminsSelect2Counter);
                     }
 
                     $(this).select2({
                         width: '100%',
-                        placeholder: 'กรุณาเลือกผู้รับผิดชอบ'
+                        placeholder: 'กรุณาเลือกผู้รับผิดชอบ',
+                        ajax: {
+                            url: staffUrl,
+                            dataType: 'json',
+                            transport: function (params, success, failure) {
+                                let aborted = false;
+                                staffListPromise.done(function (staff) {
+                                    if (!aborted) success(staff);
+                                }).fail(function (error) {
+                                    if (!aborted) failure(error);
+                                });
+                                return { abort: function () { aborted = true; } };
+                            },
+                            processResults: function (staff, params) {
+                                const term = (params.term || '').toLocaleLowerCase();
+                                return {
+                                    results: staff
+                                        .filter(function (person) {
+                                            const name = (person.fullname || '').toLocaleLowerCase();
+                                            return person.account_id && name.includes(term);
+                                        })
+                                        .map(function (person) {
+                                            return { id: person.account_id, text: person.fullname };
+                                        })
+                                };
+                            },
+                            cache: true
+                        }
                     });
                 }
             );

@@ -947,6 +947,12 @@ def reset_slot_selector(announcement_id):
     slot_query = OtTimeSlot.query.filter_by(announcement_id=announcement_id)
     if selected_work_at_org:
         slot_query = slot_query.filter(OtTimeSlot.work_at_org == selected_work_at_org)
+    slot_query = slot_query.filter(
+        OtTimeSlot.id.in_(db.session.query(OtCompensationRate.timeslot_id).filter(
+            OtCompensationRate.announce_id == announcement_id,
+            OtCompensationRate.timeslot_id.isnot(None),
+        ).distinct())
+    )
     for slot in slot_query.order_by(OtTimeSlot.start).all():
         slots += f'<option value="timeslot-{slot.id}" >{slot}</option>'
 

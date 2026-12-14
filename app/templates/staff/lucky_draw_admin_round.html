@@ -33,45 +33,172 @@
             </div>
 
             <div class="box">
-                <h2 class="title is-5">เพิ่มรางวัล</h2>
-                <form method="post">
+                <h2 class="title is-5">รายการรางวัลในรอบนี้</h2>
+                <form method="post" class="mb-4">
                     {{ prize_form.hidden_tag() }}
                     <input type="hidden" name="action" value="add_prize">
                     <div class="columns is-vcentered">
-                        <div class="column is-two-thirds">
+                        <div class="column">
                             <div class="field">
                                 {{ prize_form.name.label(class="label") }}
-                                <div class="control">{{ prize_form.name(class="input", maxlength="255", placeholder="เช่น บัตรของขวัญ") }}</div>
+                                <div class="control">{{ prize_form.name(class="input", maxlength="255", placeholder="เช่น บัตรของขวัญ", id="prize-add-name") }}</div>
                                 {% for error in prize_form.name.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
                             </div>
                         </div>
                         <div class="column">
                             <div class="field">
+                                {{ prize_form.value.label(class="label") }}
+                                <div class="control">{{ prize_form.value(class="input", min="0", step="0.01", type="number", placeholder="เช่น 500.00", id="prize-add-value") }}</div>
+                                {% for error in prize_form.value.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="column">
+                            <div class="field">
+                                {{ prize_form.image_url.label(class="label") }}
+                                <div class="control">{{ prize_form.image_url(class="input", maxlength="2048", placeholder="https://example.com/prize.jpg", id="prize-add-image-url") }}</div>
+                                {% for error in prize_form.image_url.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                        </div>
+                        <div class="column">
+                            <div class="field">
                                 {{ prize_form.quantity.label(class="label") }}
-                                <div class="control">{{ prize_form.quantity(class="input", min="1", type="number") }}</div>
+                                <div class="control">{{ prize_form.quantity(class="input", min="1", type="number", id="prize-add-quantity") }}</div>
                                 {% for error in prize_form.quantity.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
                             </div>
                         </div>
-                        <div class="column is-narrow"><div class="field">{{ prize_form.submit(class="button is-primary") }}</div></div>
+                        <div class="column is-narrow"><div class="field">{{ prize_form.submit(class="button is-primary", value='เพิ่มรางวัล') }}</div></div>
                     </div>
                 </form>
-            </div>
-
-            <div class="box">
-                <h2 class="title is-5">รายการรางวัลในรอบนี้</h2>
                 <div class="table-container">
                     <table class="table is-fullwidth is-hoverable">
-                        <thead><tr><th>รางวัล</th><th class="has-text-right">จำนวน</th></tr></thead>
+                        <thead><tr><th>รูปภาพ</th><th>รางวัล</th><th class="has-text-right">มูลค่า (บาท)</th><th class="has-text-right">จำนวน</th><th></th></tr></thead>
                         <tbody>
                             {% for prize in draw_round.prizes %}
-                                <tr><td>{{ prize.name }}</td><td class="has-text-right">{{ prize.quantity }}</td></tr>
+                                <tr>
+                                    <td>{% if prize.image_url %}<a href="{{ prize.image_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy" style="max-width: 88px; max-height: 64px; object-fit: contain;"></a>{% else %}—{% endif %}</td>
+                                    <td>{{ prize.name }}</td>
+                                    <td class="has-text-right">{{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }}</td>
+                                    <td class="has-text-right">{{ prize.quantity }}</td>
+                                    <td class="has-text-right"><button type="button" class="button is-small is-light" data-prize-edit data-prize-id="{{ prize.id }}" data-prize-name="{{ prize.name }}" data-prize-value="{{ prize.value if prize.value is not none else '' }}" data-prize-image-url="{{ prize.image_url or '' }}" data-prize-quantity="{{ prize.quantity }}">แก้ไข</button></td>
+                                </tr>
                             {% else %}
-                                <tr><td colspan="2" class="has-text-centered has-text-grey">ยังไม่มีรางวัลในรอบนี้</td></tr>
+                                <tr><td colspan="5" class="has-text-centered has-text-grey">ยังไม่มีรางวัลในรอบนี้</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
             </div>
+
+            <div class="modal{% if editing_prize %} is-active{% endif %}" id="edit-prize-modal" data-edit-prize-modal aria-hidden="{{ 'false' if editing_prize else 'true' }}">
+                <div class="modal-background" data-prize-modal-close></div>
+                <div class="modal-card">
+                    <header class="modal-card-head">
+                        <p class="modal-card-title">แก้ไขรางวัล</p>
+                        <button class="delete" type="button" aria-label="ปิด" data-prize-modal-close></button>
+                    </header>
+                    <form method="post">
+                        {{ prize_form.hidden_tag() }}
+                        <input type="hidden" name="action" value="edit_prize">
+                        <input type="hidden" name="prize_id" value="{{ editing_prize.id if editing_prize else '' }}" data-prize-id-input>
+                        <section class="modal-card-body">
+                            <div class="field">
+                                {{ prize_form.name.label(class="label") }}
+                                <div class="control">{{ prize_form.name(class="input", maxlength="255", id="edit-prize-name") }}</div>
+                                {% for error in prize_form.name.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                            <div class="field">
+                                {{ prize_form.value.label(class="label") }}
+                                <div class="control">{{ prize_form.value(class="input", min="0", step="0.01", type="number", id="edit-prize-value") }}</div>
+                                {% for error in prize_form.value.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                            <div class="field">
+                                {{ prize_form.image_url.label(class="label") }}
+                                <div class="control">{{ prize_form.image_url(class="input", maxlength="2048", id="edit-prize-image-url") }}</div>
+                                {% for error in prize_form.image_url.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                            <div class="field">
+                                {{ prize_form.quantity.label(class="label") }}
+                                <div class="control">{{ prize_form.quantity(class="input", min="1", type="number", id="edit-prize-quantity") }}</div>
+                                {% for error in prize_form.quantity.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                            </div>
+                        </section>
+                        <footer class="modal-card-foot">
+                            <button type="submit" class="button is-primary">บันทึกการแก้ไข</button>
+                            <button type="button" class="button" data-prize-modal-close>ยกเลิก</button>
+                        </footer>
+                    </form>
+                </div>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">รายชื่อผู้มีสิทธิ์จับรางวัล</h2>
+                <p class="subtitle is-6">ระบบเพิ่มบุคลากรที่ยังปฏิบัติงานให้อัตโนมัติ สามารถนำเครื่องหมายออกเพื่อยกเว้นรายบุคคลได้</p>
+                <form method="post">
+                    {{ status_form.hidden_tag() }}
+                    <input type="hidden" name="action" value="set_eligibility">
+                    <div class="table-container">
+                        <table class="table is-fullwidth is-hoverable">
+                            <thead><tr><th>มีสิทธิ์</th><th>ชื่อบุคลากร</th><th>ประเภทการจ้าง</th><th>หน่วยงาน</th><th>อีเมล</th><th>ผลการจับรางวัล</th></tr></thead>
+                            <tbody>
+                                {% for account in active_accounts %}
+                                    {% set eligibility = eligibility_by_user[account.id] %}
+                                    {% set has_won = account.id in draw_user_ids %}
+                                    <tr>
+                                        <td><input type="checkbox" name="eligible_user_ids" value="{{ account.id }}" {% if eligibility.is_eligible or has_won %}checked{% endif %} {% if has_won %}disabled{% endif %} aria-label="มีสิทธิ์: {{ account.fullname }}"></td>
+                                        <td>{{ account.fullname }}</td>
+                                        <td>{{ account.personal_info.employment.title if account.personal_info.employment else 'ไม่ระบุ' }}</td>
+                                        <td>{{ account.personal_info.org.name if account.personal_info.org else 'ไม่ระบุ' }}</td>
+                                        <td>{{ account.email or account.external_email or '—' }}</td>
+                                        <td>{% if has_won %}<span class="tag is-info is-light">จับรางวัลแล้ว</span>{% else %}—{% endif %}</td>
+                                    </tr>
+                                {% else %}
+                                    <tr><td colspan="6" class="has-text-centered has-text-grey">ไม่พบบุคลากรที่ยังปฏิบัติงาน</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <button type="submit" class="button is-link">บันทึกรายชื่อผู้มีสิทธิ์</button>
+                </form>
+            </div>
+
+            <script>
+                (() => {
+                    const modal = document.querySelector('[data-edit-prize-modal]');
+                    if (!modal) return;
+                    const fields = {
+                        id: modal.querySelector('[data-prize-id-input]'),
+                        name: modal.querySelector('#edit-prize-name'),
+                        value: modal.querySelector('#edit-prize-value'),
+                        imageUrl: modal.querySelector('#edit-prize-image-url'),
+                        quantity: modal.querySelector('#edit-prize-quantity'),
+                    };
+                    document.querySelectorAll('[data-prize-edit]').forEach((button) => {
+                        button.addEventListener('click', () => {
+                            fields.id.value = button.dataset.prizeId;
+                            fields.name.value = button.dataset.prizeName;
+                            fields.value.value = button.dataset.prizeValue;
+                            fields.imageUrl.value = button.dataset.prizeImageUrl;
+                            fields.quantity.value = button.dataset.prizeQuantity;
+                            modal.classList.add('is-active');
+                            modal.setAttribute('aria-hidden', 'false');
+                            fields.name.focus();
+                        });
+                    });
+                    modal.querySelectorAll('[data-prize-modal-close]').forEach((button) => {
+                        button.addEventListener('click', () => {
+                            modal.classList.remove('is-active');
+                            modal.setAttribute('aria-hidden', 'true');
+                        });
+                    });
+                    document.addEventListener('keydown', (event) => {
+                        if (event.key === 'Escape' && modal.classList.contains('is-active')) {
+                            modal.classList.remove('is-active');
+                            modal.setAttribute('aria-hidden', 'true');
+                        }
+                    });
+                })();
+            </script>
+
         </div>
     </section>
 {% endblock %}

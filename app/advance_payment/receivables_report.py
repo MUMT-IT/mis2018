@@ -592,7 +592,7 @@ def generate_borrowing_register_xls(rows, *, report_date: date) -> bytes:
     return output.getvalue()
 
 
-FUND_CATEGORY_COLUMNS = {1: "g", 2: "h", 3: "i", 4: "j", 7: "k", 8: "o"}
+FUND_CATEGORY_COLUMNS = {1: "g", 2: "h", 3: "i", 4: "j", 5: "other", 7: "k", 8: "o"}
 
 
 def _fund_category_amounts(items, total, *, source):
@@ -601,8 +601,7 @@ def _fund_category_amounts(items, total, *, source):
         amount = Decimal(str(item.amount or 0)).quantize(CENT)
         column = FUND_CATEGORY_COLUMNS.get(item.category_type)
         if column is None:
-            reason = ("หมวดอื่น ๆ ยังไม่มีคอลัมน์ในทะเบียน" if item.category_type == 5
-                      else "กรุณาจัดหมวดรายการก่อนดาวน์โหลด")
+            reason = "กรุณาจัดหมวดรายการก่อนดาวน์โหลด"
             raise ValueError(f"{source}, รายการ {item.id}: {reason}")
         if not amount.is_finite() or amount <= 0:
             raise ValueError(f"{source}, รายการ {item.id}: จำนวนเงินไม่ถูกต้อง")
@@ -786,6 +785,12 @@ def _fund_register_rows(target_date):
 def generate_fund_register_xls(rows, *, report_date: date) -> bytes:
     """Write the source A–P layout; opening balances are entered after download."""
     rows = list(rows)
+    has_other = any(row.get("other") for row in rows)
+    other_col = 10  # Insert category 5 immediately before the source's K column.
+    balance_col = 16 if has_other else 15
+    column_count = balance_col + 1
+    entry_keys = ("e", "f", "g", "h", "i", "j") + (("other",) if has_other else ()) + (
+        "k", "l", "m", "n", "o")
     page_size = 21
     pages = max(1, (len(rows) + page_size - 1) // page_size)
     if 3 + pages * (page_size + 2) + 7 > 65536:
@@ -796,8 +801,11 @@ def generate_fund_register_xls(rows, *, report_date: date) -> bytes:
     sheet.show_grid = False
     sheet.portrait = False
     sheet.fit_width_to_pages = 1
-    for col, width in enumerate((1755, 1206, 8338, 2706, 3693, 3547, 2925, 3254,
-                                 3035, 3584, 2779, 3510, 3547, 3218, 3181, 3803)):
+    widths = (1755, 1206, 8338, 2706, 3693, 3547, 2925, 3254,
+              3035, 3584, 2779, 3510, 3547, 3218, 3181, 3803)
+    if has_other:
+        widths = widths[:other_col] + (3584,) + widths[other_col:]
+    for col, width in enumerate(widths):
         sheet.col(col).width = width
     title = _style(size=16, horizontal=xlwt.Alignment.HORZ_CENTER)
     header = _style(size=16, bold=True, bordered=True, wrap=True,
@@ -812,32 +820,45 @@ def generate_fund_register_xls(rows, *, report_date: date) -> bytes:
     prompt = _style(size=16, bold=True, bordered=True, wrap=True)
     prompt.font.colour_index = xlwt.Style.colour_map["red"]
     signature = _style(size=16)
+    if has_other:
+        review_header = _style(size=16, bold=True, bordered=True, wrap=True,
+                               horizontal=xlwt.Alignment.HORZ_CENTER)
+        review_number = _style(size=16, bordered=True, horizontal=xlwt.Alignment.HORZ_RIGHT,
+                               num_format="#,##0.00;(#,##0.00)")
+        review_carry = _style(size=16, bold=True, bordered=True,
+                              horizontal=xlwt.Alignment.HORZ_RIGHT,
+                              num_format="#,##0.00;(#,##0.00)")
+        for review_style in (review_header, review_number, review_carry):
+            review_style.pattern.pattern = xlwt.Pattern.SOLID_PATTERN
+            review_style.pattern.pattern_fore_colour = xlwt.Style.colour_map["yellow"]
     for row, height in enumerate((465, 600, 420)):
         sheet.row(row).height = height
-    sheet.write_merge(0, 0, 0, 15, "ทะเบียนคุมเงินทดรองจ่าย", title)
+    sheet.write_merge(0, 0, 0, balance_col, "ทะเบียนคุมเงินทดรองจ่าย", title)
     for col, label in enumerate(("เดือน/ปี", "วันที่", "รายการ", "เอกสาร")):
         sheet.write_merge(1, 2, col, col, label, header)
     for col, top, bottom in ((4, "ได้รับจัดสรร", "(1)"), (5, "จ่าย(รับ)", "(2)"),
-                             (15, "คงเหลือ(รับ-จ่าย)", "(1)-(2)=(4)")):
+                             (balance_col, "คงเหลือ(รับ-จ่าย)", "(1)-(2)=(4)")):
         for row, label, top_border, bottom_border in ((1, top, True, False), (2, bottom, False, True)):
             sheet.write(row, col, label, _style(size=16, bold=True, bordered=True, wrap=True,
                         horizontal=xlwt.Alignment.HORZ_CENTER,
                         top_border=top_border, bottom_border=bottom_border))
-    sheet.write_merge(1, 1, 6, 14, "รายการเบิกจ่าย (3)=(2)", header)
-    for col, label in enumerate((CATEGORY_LABELS[1], CATEGORY_LABELS[2], CATEGORY_LABELS[3],
-                                CATEGORY_LABELS[4], CATEGORY_LABELS[7], "เงินยืม", "เงินสดย่อย",
-                                "เงินทดรองจ่าย", CATEGORY_LABELS[8]), start=6):
-        sheet.write(2, col, label, header)
+    sheet.write_merge(1, 1, 6, balance_col - 1, "รายการเบิกจ่าย (3)=(2)", header)
+    labels = (CATEGORY_LABELS[1], CATEGORY_LABELS[2], CATEGORY_LABELS[3], CATEGORY_LABELS[4])
+    if has_other:
+        labels += (f"{CATEGORY_LABELS[5]}\n(จัดหมวดแล้วลบคอลัมน์นี้)",)
+    labels += (CATEGORY_LABELS[7], "เงินยืม", "เงินสดย่อย", "เงินทดรองจ่าย", CATEGORY_LABELS[8])
+    for col, label in enumerate(labels, start=6):
+        sheet.write(2, col, label, review_header if has_other and col == other_col else header)
 
     def write_carry(row, label, *, opening=None, first=None):
         sheet.row(row).height = 1110
-        for col in range(16):
+        for col in range(column_count):
             value = ""
             if col == 2:
                 value = label
             elif col >= 4 and opening is not None:
                 letter = chr(ord("A") + col)
-                if col == 15 and first is not None:
+                if col == balance_col and first is not None:
                     formula = f'IF(AND(ISNUMBER(E{row + 1}),ISNUMBER(F{row + 1})),E{row + 1}-F{row + 1},"")'
                 elif first is None:
                     formula = f'IF(ISNUMBER({letter}{opening}),{letter}{opening},"")'
@@ -846,7 +867,8 @@ def generate_fund_register_xls(rows, *, report_date: date) -> bytes:
                 value = xlwt.Formula(formula)
             style = (prompt if opening is None else carry_text) if col == 2 else (
                 carry_number if col >= 4 else center)
-            sheet.write(row, col, value, style)
+            sheet.write(row, col, value,
+                        review_carry if has_other and col == other_col else style)
 
     row = 3
     write_carry(row, "กรุณากรอกยอดยกมา")
@@ -863,12 +885,13 @@ def generate_fund_register_xls(rows, *, report_date: date) -> bytes:
             sheet.write(row, 1, day.day if day else "", center)
             sheet.write(row, 2, entry.get("description", ""), text)
             sheet.write(row, 3, "", center)
-            for col, key in enumerate("efghijklmno", start=4):
+            for col, key in enumerate(entry_keys, start=4):
                 value = entry.get(key)
-                sheet.write(row, col, float(value) if value is not None else "", number)
+                sheet.write(row, col, float(value) if value is not None else "",
+                            review_number if has_other and col == other_col else number)
             formula = (f'IF(AND(ISNUMBER(E{opening}),ISNUMBER(F{opening})),'
                        f'E{opening}-F{opening}+SUM(E{first}:E{row + 1})-SUM(F{first}:F{row + 1}),"")')
-            sheet.write(row, 15, xlwt.Formula(formula) if entry else "", number)
+            sheet.write(row, balance_col, xlwt.Formula(formula) if entry else "", number)
             row += 1
         write_carry(row, "ยอดยกไป", opening=opening, first=first)
         previous = row + 1

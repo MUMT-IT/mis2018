@@ -109,6 +109,18 @@
       if (!ticketId) return;
       const panel = document.getElementById(`returnTicketPanel_${ticketId}`);
       if (panel) panel.classList.remove('d-none');
+      const totalDisplay = document.getElementById(`sumAmountDisplay_${ticketId}`);
+      if (totalDisplay) {
+        const ticketOption = Array.from(document.querySelectorAll('#multiReturnSelectionPanel .return-ticket-selector'))
+          .find(input => input.value === String(ticketId));
+        if (ticketOption) {
+          totalDisplay.dataset.existingTotal = ticketOption.dataset.existingTotal || '0';
+          totalDisplay.dataset.baseBudget = ticketOption.dataset.budget || '0';
+        }
+        const submittedDisplay = document.getElementById(`submittedReturnDisplay_${ticketId}`);
+        if (submittedDisplay) submittedDisplay.innerText = Number(totalDisplay.dataset.existingTotal).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        if (typeof calculateTotalSpent === 'function') calculateTotalSpent(ticketId);
+      }
     }
 
     function toggleMultiReturnSelection() {
@@ -197,7 +209,10 @@
       });
       const existingTotal = selected.reduce((sum, box) => sum + (parseFloat(box.dataset.existingTotal || '0') || 0), 0);
       const totalDisplay = form.querySelector(`#sumAmountDisplay_${primaryId}`);
-      if (totalDisplay) totalDisplay.dataset.existingTotal = existingTotal;
+      if (totalDisplay) {
+        totalDisplay.dataset.existingTotal = existingTotal;
+        totalDisplay.dataset.baseBudget = selected[0].dataset.budget || '0';
+      }
       const submittedDisplay = form.querySelector(`#submittedReturnDisplay_${primaryId}`);
       if (submittedDisplay) submittedDisplay.innerText = existingTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       if (hint) hint.textContent = `เลือกแล้ว ${selected.length} สัญญา ระบบจะเรียงจัดสรรยอดตามวันที่อนุมัติ`;
@@ -356,11 +371,11 @@
               </option>
             {% endfor %}
           </select>
-          <div class="mt-2">
-            <button type="button" class="btn btn-outline-primary btn-sm fw-bold" onclick="toggleMultiReturnSelection()">
-              <i class="bi bi-check2-square me-1"></i> ส่งใช้เงินยืมหลาย บย.
-            </button>
-          </div>
+<!--          <div class="mt-2">-->
+<!--            <button type="button" class="btn btn-outline-primary btn-sm fw-bold" onclick="toggleMultiReturnSelection()">-->
+<!--              <i class="bi bi-check2-square me-1"></i> ส่งใช้เงินยืมหลาย บย.-->
+<!--            </button>-->
+<!--          </div>-->
           <div id="multiReturnSelectionPanel" class="border rounded-3 p-3 mt-3 d-none">
             <div class="fw-bold text-dark mb-2">เลือกสัญญาที่ต้องการส่งใช้พร้อมกัน</div>
             <small class="text-muted d-block mb-2">เลือกได้ไม่เกิน 2 บย. ต่อรายการ</small>
@@ -369,7 +384,7 @@
                 <label class="list-group-item list-group-item-action d-flex align-items-start gap-2">
                   <input class="form-check-input mt-1 return-ticket-selector flex-shrink-0" type="checkbox"
                          value="{{ ticket.id }}"
-                         data-budget="{{ ticket.required_budget or 0 }}"
+                         data-budget="{{ return_form_totals_by_ticket.get(ticket.id, {}).get('budget', ticket.required_budget or 0) }}"
                          data-existing-total="{{ return_form_totals_by_ticket.get(ticket.id, {}).get('submitted_total', ticket.submitted_return_total or 0) }}"
                          data-purpose="{{ ticket.borrowing_ticket_purpose }}"
                          data-approved="{{ ticket.approved_at.isoformat() if ticket.approved_at else '' }}"
@@ -395,6 +410,7 @@
           {% set return_panel_id = 'returnTicketPanel_' ~ borrowing_ticket.id %}
           {% set return_panel_class = 'return-ticket-panel' %}
           {% set return_show_ticket_purpose = true %}
+          {% set return_allow_fully_spent_primary = dashboard_scope == 'department' %}
           {% include 'advance_payment/partials/return_ticket_form.html' %}
         {% endfor %}
 

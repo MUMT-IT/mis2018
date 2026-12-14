@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}รายการรางวัล · {{ draw_round.name }}{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Lucky Draw</p>
+                    <h1 class="title is-3">{{ draw_round.name }}</h1>
+                    <p class="subtitle is-6">รายการรางวัลทั้งหมดในรอบนี้</p>
+                </div>
+                <a class="button is-light" href="{{ url_for('staff.lucky_draw') }}">กลับหน้า Lucky Draw</a>
+            </div>
+
+            <div class="box">
+                <div class="table-container">
+                    <table class="table is-fullwidth is-hoverable">
+                        <thead>
+                            <tr><th>รูปภาพ</th><th>รางวัล</th><th class="has-text-right">มูลค่า (บาท)</th><th class="has-text-right">จำนวนทั้งหมด</th><th class="has-text-right">คงเหลือ</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for prize in draw_round.prizes %}
+                                {% set drawn = prize_drawn_counts.get(prize.id, 0) %}
+                                <tr>
+                                    <td>{% if prize.image_url %}<img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy" style="max-width: 100px; max-height: 72px; object-fit: contain;">{% else %}—{% endif %}</td>
+                                    <td>{{ prize.name }}</td>
+                                    <td class="has-text-right">{{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }}</td>
+                                    <td class="has-text-right">{{ prize.quantity }}</td>
+                                    <td class="has-text-right">{{ [prize.quantity - drawn, 0]|max }}</td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="5" class="has-text-centered has-text-grey">ยังไม่มีรางวัลในรอบนี้</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+{% endblock %}

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="th">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0;padding:24px;background:#f3f5f8;font-family:Arial,'Noto Sans Thai',sans-serif;color:#243247;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:760px;margin:0 auto;background:#ffffff;border-collapse:collapse;">
+    <tr><td style="padding:24px 28px;background:#183b68;color:#ffffff;">
+        <div style="font-size:21px;font-weight:bold;">สรุปการลงเวลาบุคลากร</div>
+        <div style="font-size:15px;margin-top:6px;">{{ organization.display_name }} · {{ start_date.strftime('%d/%m/%Y') }} – {{ end_date.strftime('%d/%m/%Y') }}</div>
+    </td></tr>
+    <tr><td style="padding:20px 28px;">
+        <div style="padding:12px 14px;background:#fff5e5;color:#794900;border-left:4px solid #e6a23c;margin-bottom:20px;">
+            สรุปนี้นับเฉพาะบุคลากรสายสนับสนุน ไม่รวมบุคลากรสายวิชาการ
+        </div>
+        <h2 style="font-size:18px;margin:0 0 12px;color:#183b68;">ภาพรวมการลงเวลา</h2>
+        <p style="margin:0 0 12px;">บุคลากรในหน่วยงานและหน่วยงานย่อย {{ '{:,}'.format(staff_count) }} คน</p>
+        {% for label, value in attendance_metrics %}
+        {% set bar_width = (100 * value / attendance_max) if attendance_max else 0 %}
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 11px;border-collapse:collapse;">
+            <tr>
+                <td width="185" style="font-size:13px;padding:2px 8px 2px 0;">{{ label }}</td>
+                <td width="56" align="right" style="font-size:13px;font-weight:bold;padding:2px 10px;">{{ '{:,}'.format(value) }}</td>
+                <td style="padding:2px 0;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="height:12px;background:#e8edf3;"><div style="height:12px;width:{{ bar_width }}%;background:#3273dc;"></div></td></tr></table></td>
+            </tr>
+        </table>
+        {% endfor %}
+
+        <h2 style="font-size:18px;margin:24px 0 6px;color:#183b68;">การใช้โควตาสะสมตลอดรอบ</h2>
+        <p style="font-size:12px;color:#667085;margin:0 0 12px;">คำนวณตลอดรอบสิทธิ์ของบุคลากรแต่ละคน ไม่จำกัดเฉพาะเดือนที่สรุปการลงเวลา</p>
+        {% set quota_total = quota_groups.low + quota_groups.medium + quota_groups.high %}
+        {% for key, label, color in [('low', 'ไม่เกิน 50%', '#48c78e'), ('medium', 'มากกว่า 50% ถึง 80%', '#f5a623'), ('high', 'มากกว่า 80%', '#f14668')] %}
+        {% set count = quota_groups[key] %}
+        {% set bar_width = (100 * count / quota_total) if quota_total else 0 %}
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 9px;border-collapse:collapse;">
+            <tr>
+                <td width="185" style="font-size:13px;padding:2px 8px 2px 0;">{{ label }}</td>
+                <td width="56" align="right" style="font-size:13px;font-weight:bold;padding:2px 10px;">{{ count }} คน</td>
+                <td style="padding:2px 0;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="height:12px;background:#e8edf3;"><div style="height:12px;width:{{ bar_width }}%;background:{{ color }};"></div></td></tr></table></td>
+            </tr>
+        </table>
+        {% endfor %}
+
+        <h2 style="font-size:18px;margin:24px 0 10px;color:#183b68;">บุคลากรที่ใช้โควตามากกว่า 50%</h2>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="8" style="border-collapse:collapse;font-size:13px;">
+            <thead><tr style="background:#eef2f7;text-align:left;"><th>บุคลากร</th><th align="right">ใช้โควตา</th><th align="right">โควตา</th><th align="right">สัดส่วน</th></tr></thead>
+            <tbody>
+            {% set high_quota_employees = quota_employees|selectattr('quota_percent', 'gt', 50)|sort(attribute='quota_percent', reverse=True) %}
+            {% for employee in high_quota_employees %}
+                {% if loop.index <= 10 %}
+                <tr style="border-bottom:1px solid #e8edf3;"><td>{{ employee.name }}</td><td align="right">{{ employee.quota_used }}</td><td align="right">{{ employee.quota_limit }}</td><td align="right">{{ '%.0f'|format(employee.quota_percent) }}%</td></tr>
+                {% endif %}
+            {% else %}
+                <tr><td colspan="4">ไม่มีบุคลากรที่ใช้โควตามากกว่า 50%</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        <p style="margin:22px 0 8px;">
+            <a href="{{ login_summary_url }}" style="display:inline-block;background:#183b68;color:#fff;text-decoration:none;padding:10px 14px;border-radius:5px;">เปิดสรุปการลงเวลา</a>
+            &nbsp; <a href="{{ report_url }}" style="color:#183b68;">รายงานการลงเวลารายเดือน</a>
+        </p>
+        <p style="font-size:11px;color:#7b8492;margin:18px 0 0;">ส่งถึงหัวหน้าหน่วยงาน · รายงานประจำเดือนก่อนหน้า</p>
+    </td></tr>
+</table>
+</body>
+</html>
