@@ -261,11 +261,11 @@
             font-variant-numeric: tabular-nums;
         }
         .complaint-summary .summary-backlog-stat--total {
-            color: #1d4ed8;
-            background: #eff6ff;
-            border-color: #bfdbfe;
+            color: #b91c1c;
+            background: #fef2f2;
+            border-color: #fecaca;
         }
-        .complaint-summary .summary-backlog-stat--total strong { color: #1d4ed8; }
+        .complaint-summary .summary-backlog-stat--total strong { color: #b91c1c; }
         .complaint-summary .summary-backlog-stat--fiscal {
             color: #0369a1;
             background: #f0f9ff;
@@ -566,11 +566,12 @@
                             <thead>
                                 <tr>
                                     <th>รายการ</th>
+                                    <th>วันที่แจ้ง</th>
                                     <th>สถานะ</th>
                                     <th>ระยะเวลาที่ค้าง</th>
-                                    <th>กำหนดส่ง</th>
+                                    <th>กำหนดเสร็จ</th>
                                     <th>ผู้รับผิดชอบ</th>
-                                </tr>
+</tr>
                             </thead>
                             <tbody>
                                 {% for item in backlog_items %}
@@ -584,6 +585,13 @@
                                                 {{ item.description }}
                                             </a>
                                             <span class="summary-backlog-detail">ID {{ record.id }} · {{ record.topic.topic if record.topic else 'ไม่ระบุหัวข้อ' }}</span>
+                                        </td>
+                                        <td>
+                                            {% if item.created_at_label %}
+                                                {{ item.created_at_label }}
+                                            {% else %}
+                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                            {% endif %}
                                         </td>
                                         <td>
                                             {% if record.status %}
@@ -669,8 +677,8 @@
         <script>
         $(document).ready(function () {
             $('#records').DataTable({
-                order: [[2, 'desc']],
-                columnDefs: [{ targets: 2, type: 'num' }],
+                order: [[3, 'desc']],
+                columnDefs: [{ targets: 3, type: 'num' }],
                 pageLength: 10,
                 lengthMenu: [[10, 25, 50, -1], [10, 25, 50, 'ทั้งหมด']],
                 language: {
