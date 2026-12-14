@@ -654,6 +654,10 @@
                             <div id="calendar_progress" class="summary-calendar"></div>
                             <div id="calendar_success" class="summary-calendar"></div>
                         </div>
+                        <div class="summary-chart-card">
+                            <h2 class="subtitle">จำนวนเรื่องรับใหม่เทียบกับเรื่องที่ปิดแล้วรายเดือน</h2>
+                            <div id="intake_closed_chart" class="summary-chart"></div>
+                        </div>
                     </div>
                 {% endif %}
             </div>
@@ -926,6 +930,39 @@
                 };
 
                 chart.draw(data, options);
+            }
+        </script>
+        <script type="text/javascript">
+            {% if menu == 'all' %}
+                var intakeClosedCode = null;
+            {% else %}
+                var intakeClosedCode = '{{ code }}';
+            {% endif %}
+
+            google.charts.load('current', {'packages':['corechart']});
+            google.charts.setOnLoadCallback(drawIntakeClosedChart);
+
+            function drawIntakeClosedChart() {
+                var jsonData = $.ajax({
+                    url: "{{ url_for('comp_tracker.get_intake_closed_chart_for_record_complaint') }}?code=" +
+                        encodeURIComponent(intakeClosedCode) + "&fiscal_year={{ selected_fiscal_year }}",
+                    dataType: 'json',
+                    async: false
+                }).responseText;
+                var data = new google.visualization.DataTable(jsonData);
+                var chart = new google.visualization.ColumnChart(
+                    document.getElementById('intake_closed_chart')
+                );
+
+                chart.draw(data, {
+                    height: 360,
+                    legend: { position: 'top' },
+                    colors: ['#2563eb', '#059669'],
+                    chartArea: { left: 60, top: 45, width: '85%', height: '70%' },
+                    hAxis: { title: 'เดือน' },
+                    vAxis: { title: 'จำนวนเรื่อง', minValue: 0, format: '0' },
+                    bar: { groupWidth: '65%' }
+                });
             }
         </script>
     {% endif %}
