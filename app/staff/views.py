@@ -70,6 +70,8 @@ from app.google_credential_utils import load_google_credentials_json
 from app.comhealth.views import allowed_file
 from app.procurement.models import ProcurementPlan, ProcurementPlanCommitteeMember
 
+lucky_draw_admin_permission = admin_permission.union(hr_permission)
+
 ALLOWED_EXTENSIONS = {'txt', 'pdf', 'png', 'jpg', 'jpeg', 'docx', 'doc'}
 
 EXTERNAL_STAFF_ALLOWED_ENDPOINTS = {
@@ -1318,48 +1320,11 @@ def lucky_draw():
     }
     return render_template(
         'staff/lucky_draw.html',
-        can_manage_lucky_draw=admin_permission.can(),
+        can_manage_lucky_draw=lucky_draw_admin_permission.can(),
         eligible_rounds=eligible_rounds,
         user_draws=user_draws,
         user_draw_counts=user_draw_counts,
         rounds_with_available_prizes=rounds_with_available_prizes,
-    )
-
-
-@staff.route('/lucky-draw/<int:round_id>/prizes')
-@login_required
-def lucky_draw_prizes(round_id):
-    draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
-    is_admin = admin_permission.can()
-    eligibility = StaffLuckyDrawEligibility.query.filter_by(
-        round_id=draw_round.id,
-        user_id=current_user.id,
-        is_eligible=True,
-    ).first()
-    is_active_staff = StaffAccount.query.filter(
-        StaffAccount.id == current_user.id,
-        StaffAccount.personal_info.has(and_(*_active_staff_filters())),
-    ).first() is not None
-    now_local = datetime.now(tz).replace(tzinfo=None)
-    round_is_active = (
-        draw_round.status == 'open'
-        and draw_round.start_at is not None
-        and draw_round.end_at is not None
-        and draw_round.start_at <= now_local <= draw_round.end_at
-    )
-    if not is_admin and (eligibility is None or not is_active_staff or not round_is_active):
-        abort(403)
-
-    drawn_counts = dict(
-        db.session.query(StaffLuckyDrawEntry.prize_id, func.count(StaffLuckyDrawEntry.id))
-        .filter_by(round_id=draw_round.id)
-        .group_by(StaffLuckyDrawEntry.prize_id)
-        .all()
-    )
-    return render_template(
-        'staff/lucky_draw_prizes.html',
-        draw_round=draw_round,
-        prize_drawn_counts=drawn_counts,
     )
 
 
@@ -1399,7 +1364,7 @@ def _lucky_draw_staff_remaining_quota_query(draw_round):
 
 @staff.route('/lucky-draw/admin/<int:round_id>/winners')
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin_winners(round_id):
     draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
     eligible_people_count = StaffLuckyDrawEligibility.query.filter_by(
@@ -1453,7 +1418,7 @@ def lucky_draw_admin_winners(round_id):
 
 @staff.route('/lucky-draw/admin/<int:round_id>/winners/<int:entry_id>/delete', methods=['POST'])
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin_winner_delete(round_id, entry_id):
     draw_entry = StaffLuckyDrawEntry.query.filter_by(
         id=entry_id,
@@ -1467,7 +1432,7 @@ def lucky_draw_admin_winner_delete(round_id, entry_id):
 
 @staff.route('/lucky-draw/admin/<int:round_id>/winners/draw-next', methods=['POST'])
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin_draw_next(round_id):
     draw_round = StaffLuckyDrawRound.query.filter_by(id=round_id).with_for_update().first_or_404()
 
@@ -1543,7 +1508,7 @@ def lucky_draw_admin_draw_next(round_id):
 
 @staff.route('/lucky-draw/admin/<int:round_id>/preview')
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin_preview(round_id):
     draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
     drawn_counts = dict(
@@ -1893,7 +1858,7 @@ def _choose_lucky_draw_prize(draw_round, available_prizes, staff_account, draw_d
 
 @staff.route('/lucky-draw/admin', methods=['GET', 'POST'])
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin():
     form = StaffLuckyDrawRoundForm()
     editing_round = None
@@ -1961,7 +1926,7 @@ def _parse_lucky_draw_window(start_value, end_value):
 
 @staff.route('/lucky-draw/admin/<int:round_id>', methods=['GET', 'POST'])
 @login_required
-@admin_permission.require()
+@lucky_draw_admin_permission.require()
 def lucky_draw_admin_round(round_id):
     draw_round = StaffLuckyDrawRound.query.get_or_404(round_id)
     edit_prize_id = request.args.get('edit_prize', type=int)

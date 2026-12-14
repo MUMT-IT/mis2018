@@ -13,6 +13,9 @@
                     <p class="subtitle is-6">หน้ากิจกรรม Lucky Draw</p>
                 </div>
                 <div class="buttons">
+                    {% if can_manage_lucky_draw %}
+                        <a class="button is-link" href="{{ url_for('staff.lucky_draw_admin') }}">จัดการรอบ Lucky Draw</a>
+                    {% endif %}
                     <a class="button is-light" href="{{ url_for('staff.index') }}">กลับหน้าบุคลากร</a>
                 </div>
             </div>
@@ -37,7 +40,6 @@
                             {% endfor %}
                         </div>
                         <div class="media-right">
-                            <a class="button is-light mb-2" href="{{ url_for('staff.lucky_draw_prizes', round_id=draw_round.id) }}">ดูรายการรางวัล</a>
                             {% if (user_draw_counts|default({})).get(draw_round.id, 0) >= draw_round.max_prizes_per_person %}
                                 <button type="button" class="button is-primary" disabled aria-disabled="true">จับรางวัล</button>
                             {% elif (rounds_with_available_prizes|default({})).get(draw_round.id, true) %}
