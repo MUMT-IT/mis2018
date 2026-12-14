@@ -2262,6 +2262,7 @@ def admin_record_complaint_summary():
         backlog_items.append({
             'record': record,
             'description': ' '.join(str(record.desc or '').split()),
+            'created_at_label': created_at.strftime('%d/%m/%Y') if created_at else None,
             'age_days': max((today - created_at.date()).days, 0) if created_at else 0,
             'overdue_days': overdue_days,
             'deadline_label': deadline.strftime('%d/%m/%Y') if deadline else None,
