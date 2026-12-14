@@ -4046,6 +4046,80 @@ def get_bar_chart_for_record_complaint():
     return data_table.ToJSon(columns_order=['month'] + statuses)
 
 
+@complaint_tracker.route('/api/admin/intake-closed-chart')
+@login_required
+def get_intake_closed_chart_for_record_complaint():
+    code = request.args.get('code')
+    selected_fiscal_year = _selected_complaint_fiscal_year()
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
+    received_month_expr = func.date_trunc(
+        'month',
+        func.timezone('Asia/Bangkok', ComplaintRecord.created_at)
+    )
+    closed_month_expr = func.date_trunc(
+        'month',
+        func.timezone('Asia/Bangkok', ComplaintRecordStatusAssociation.updated_at)
+    )
+
+    received_query = db.session.query(
+        received_month_expr.label('month_start'),
+        func.count(ComplaintRecord.id).label('heads')
+    ).filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
+    )
+    received_query = _apply_topic_code_filter(received_query, code)
+    received_rows = received_query.group_by('month_start').all()
+
+    closed_query = db.session.query(
+        closed_month_expr.label('month_start'),
+        func.count(func.distinct(ComplaintRecordStatusAssociation.record_id)).label('heads')
+    ).join(
+        ComplaintRecord,
+        ComplaintRecord.id == ComplaintRecordStatusAssociation.record_id
+    ).join(
+        ComplaintStatus,
+        ComplaintStatus.id == ComplaintRecordStatusAssociation.status_id
+    ).filter(
+        ComplaintStatus.code == 'completed',
+        ComplaintRecordStatusAssociation.updated_at.between(start_fiscal_date, end_fiscal_date)
+    )
+    closed_query = _apply_topic_code_filter(closed_query, code)
+    closed_rows = closed_query.group_by('month_start').all()
+
+    received_counts = {
+        (row.month_start.year, row.month_start.month): row.heads
+        for row in received_rows
+    }
+    closed_counts = {
+        (row.month_start.year, row.month_start.month): row.heads
+        for row in closed_rows
+    }
+    month_names = {
+        1: 'ม.ค.', 2: 'ก.พ.', 3: 'มี.ค.', 4: 'เม.ย.', 5: 'พ.ค.', 6: 'มิ.ย.',
+        7: 'ก.ค.', 8: 'ส.ค.', 9: 'ก.ย.', 10: 'ต.ค.', 11: 'พ.ย.', 12: 'ธ.ค.'
+    }
+    fiscal_months = (
+        [date(selected_fiscal_year - 1, month, 1) for month in (10, 11, 12)]
+        + [date(selected_fiscal_year, month, 1) for month in range(1, 10)]
+    )
+    count_data = [
+        {
+            'month': f"{month_names[month.month]} {month.year + 543}",
+            'received': received_counts.get((month.year, month.month), 0),
+            'closed': closed_counts.get((month.year, month.month), 0)
+        }
+        for month in fiscal_months
+    ]
+
+    data_table = gviz_api.DataTable({
+        'month': ('string', 'เดือน'),
+        'received': ('number', 'รับเรื่องใหม่'),
+        'closed': ('number', 'ปิดเรื่องแล้ว')
+    })
+    data_table.LoadData(count_data)
+    return data_table.ToJSon(columns_order=('month', 'received', 'closed'))
+
+
 @complaint_tracker.route('/api/admin/tag-bar-chart')
 @login_required
 def get_tag_bar_chart_for_record_complaint():
