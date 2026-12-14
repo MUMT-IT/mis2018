@@ -123,6 +123,43 @@ def get_fiscal_date(date):
     return start_fiscal_date, end_fiscal_date
 
 
+def _fiscal_year_end_for_date(value):
+    return value.year + (1 if value.month >= 10 else 0)
+
+
+def _fiscal_date_range(fiscal_year_end):
+    return (
+        localtz.localize(datetime(fiscal_year_end - 1, 10, 1)),
+        localtz.localize(datetime(fiscal_year_end, 9, 30, 23, 59, 59, 999999))
+    )
+
+
+def _available_complaint_fiscal_years():
+    local_created_at = func.timezone('Asia/Bangkok', ComplaintRecord.created_at)
+    date_parts = db.session.query(
+        func.extract('year', local_created_at).label('year'),
+        func.extract('month', local_created_at).label('month')
+    ).filter(
+        ComplaintRecord.created_at.isnot(None)
+    ).distinct().all()
+    return sorted({
+        int(row.year) + (1 if int(row.month) >= 10 else 0)
+        for row in date_parts
+    }, reverse=True)
+
+
+def _selected_complaint_fiscal_year(available_years=None):
+    if available_years is None:
+        available_years = _available_complaint_fiscal_years()
+    current_fiscal_year = _fiscal_year_end_for_date(datetime.now(localtz))
+    requested_fiscal_year = request.args.get('fiscal_year', type=int)
+    if requested_fiscal_year in available_years:
+        return requested_fiscal_year
+    if current_fiscal_year in available_years:
+        return current_fiscal_year
+    return available_years[0] if available_years else current_fiscal_year
+
+
 def _apply_topic_code_filter(query, code):
     if code and code != 'null':
         return query.join(ComplaintTopic, ComplaintRecord.topic_id == ComplaintTopic.id).filter(ComplaintTopic.code == code)
@@ -131,10 +168,11 @@ def _apply_topic_code_filter(query, code):
 
 def _build_calendar_chart_json(date_column, status_code=None, include_unset_status=False, code=None):
     description = {'date': ('date', 'Day'), 'heads': ('number', 'heads')}
-    start_fiscal_date, end_fiscal_date = get_fiscal_date(datetime.today())
+    selected_fiscal_year = _selected_complaint_fiscal_year()
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
 
     query = db.session.query(
-        func.date(date_column).label('record_date'),
+        func.date(func.timezone('Asia/Bangkok', date_column)).label('record_date'),
         func.count(ComplaintRecord.id).label('heads')
     ).filter(date_column.between(start_fiscal_date, end_fiscal_date))
 
@@ -1143,6 +1181,12 @@ def new_record(topic_id, room=None, procurement=None):
     if form.validate_on_submit():
         record = ComplaintRecord()
         form.populate_obj(record)
+        participants = []
+        for staff_id in request.form.getlist('participants'):
+            staff_account = StaffAccount.query.get(int(staff_id))
+            if staff_account:
+                participants.append(staff_account)
+        record.participants = participants
         issue_id = request.form.get('issue_id', type=int)
         if issue_id:
             record.issue_id = issue_id
@@ -1649,15 +1693,20 @@ def edit_invited(record_id=None, investigator_id=None, coordinator_id=None):
         if form.validate_on_submit():
             invites = []
             coordinators = []
-            for admin_id in form.invites.data:
-                admin = ComplaintAdmin.query.filter_by(staff_account=admin_id.id).first()
+            selected_accounts = []
+            for staff_id in request.form.getlist('invites'):
+                staff_account = StaffAccount.query.get(int(staff_id))
+                if staff_account:
+                    selected_accounts.append(staff_account)
+            for staff_account in selected_accounts:
+                admin = ComplaintAdmin.query.filter_by(staff_account=staff_account.id).first()
                 if admin:
                     investigator = ComplaintInvestigator(inviter_id=current_user.id, admin_id=admin.id,
                                                          record_id=record_id)
                     db.session.add(investigator)
                     invites.append(investigator)
                 else:
-                    coordinator = ComplaintCoordinator(coordinator_id=admin_id.id, record_id=record_id,
+                    coordinator = ComplaintCoordinator(coordinator_id=staff_account.id, record_id=record_id,
                                                        recorder_id=current_user.id)
                     db.session.add(coordinator)
                     coordinators.append(coordinator)
@@ -1677,18 +1726,22 @@ def edit_invited(record_id=None, investigator_id=None, coordinator_id=None):
             message = f'''มีการแจ้งปัญหามาในเรื่องของ{record.topic} โดยมีรายละเอียดปัญหาที่พบ ได้แก่ {record.desc}\n\n'''
             message += f'''กรุณาดำเนินการแก้ไขปัญหาตามที่ได้รับแจ้งจากผู้ใช้งาน\n\n\n'''
             message += f'''ลิงค์สำหรับดำเนินการแก้ไขปัญหา : {complaint_link}'''
-            if invites:
-                invited = [invite.admin.admin.email + '@mahidol.ac.th' for invite in invites]
-                send_mail(invited, title, message)
-            if coordinators:
-                cor = [coordinator.coordinator.email + '@mahidol.ac.th' for coordinator in coordinators]
-                send_mail(cor, title, message)
             if not current_app.debug:
+                if invites:
+                    invited = [invite.admin.admin.email + '@mahidol.ac.th' for invite in invites]
+                    send_mail(invited, title, message)
+                if coordinators:
+                    cor = [coordinator.coordinator.email + '@mahidol.ac.th' for coordinator in coordinators]
+                    send_mail(cor, title, message)
                 for invite in invites:
                     try:
                         line_bot_api.push_message(to=invite.admin.admin.line_id, messages=TextSendMessage(text=msg))
                     except LineBotApiError:
                         pass
+            else:
+                print('msg :', msg, 'line_id : ', [invite.admin.admin.line_id for invite in invites])
+                print('message_cor :', message, 'email : ', [coordinator.coordinator.email for coordinator in coordinators])
+                print('message_invited :', message, 'email : ', [invite.admin.admin.email for invite in invites])
             flash('เพิ่มรายชื่อผู้เกี่ยวข้องสำเร็จ', 'success')
             resp = make_response(render_template('complaint_tracker/invite_template.html',
                                                  invites=invites, coordinators=coordinators))
@@ -2127,6 +2180,8 @@ def view_record_complaint_for_admin(record_id):
 @login_required
 def admin_record_complaint_summary():
     menu = request.args.get('menu')
+    fiscal_year_options = _available_complaint_fiscal_years()
+    selected_fiscal_year = _selected_complaint_fiscal_year(fiscal_year_options)
     topics = ComplaintTopic.query.filter(ComplaintTopic.code != 'misc')
     code = []
     topic = []
@@ -2134,8 +2189,93 @@ def admin_record_complaint_summary():
         if menu == t.code:
             topic.append(t.topic)
             code.append(t.code)
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
+    summary_query = db.session.query(ComplaintRecord.id).outerjoin(
+        ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id
+    ).filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date),
+        or_(ComplaintStatus.code.is_(None), ComplaintStatus.code != 'cancelled')
+    )
+    summary_query = _apply_topic_code_filter(summary_query, code[0] if code else None)
+    total_count = summary_query.count()
+    completed_count = summary_query.filter(ComplaintStatus.code == 'completed').count()
+    summary_stats = {
+        'total': total_count,
+        'open': total_count - completed_count,
+        'completed': completed_count,
+        'completion_rate': round(completed_count / total_count * 100, 1) if total_count else 0,
+        'fiscal_year': selected_fiscal_year + 543
+    }
+    previous_fiscal_year = selected_fiscal_year - 1
+    previous_start_fiscal_date, previous_end_fiscal_date = _fiscal_date_range(previous_fiscal_year)
+    previous_summary_query = db.session.query(ComplaintRecord.id).outerjoin(
+        ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id
+    ).filter(
+        ComplaintRecord.created_at.between(previous_start_fiscal_date, previous_end_fiscal_date),
+        or_(ComplaintStatus.code.is_(None), ComplaintStatus.code != 'cancelled')
+    )
+    previous_summary_query = _apply_topic_code_filter(previous_summary_query, code[0] if code else None)
+    previous_total_count = previous_summary_query.count()
+    previous_completed_count = previous_summary_query.filter(ComplaintStatus.code == 'completed').count()
+    previous_completion_rate = (
+        round(previous_completed_count / previous_total_count * 100, 1)
+        if previous_total_count else 0
+    )
+    comparison_stats = {
+        'previous_fiscal_year': previous_fiscal_year + 543,
+        'previous_total': previous_total_count,
+        'previous_completion_rate': previous_completion_rate,
+        'total_delta': total_count - previous_total_count,
+        'completion_rate_delta': round(summary_stats['completion_rate'] - previous_completion_rate, 1),
+    }
+    now = datetime.now(localtz)
+    open_records_query = db.session.query(ComplaintRecord).outerjoin(
+        ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id
+    ).filter(
+        or_(
+            ComplaintStatus.code.is_(None),
+            and_(ComplaintStatus.code != 'completed', ComplaintStatus.code != 'cancelled')
+        )
+    )
+    open_records_query = _apply_topic_code_filter(open_records_query, code[0] if code else None)
+    backlog_total = open_records_query.count()
+    current_fiscal_backlog_count = summary_stats['open']
+    outside_fiscal_backlog_count = max(backlog_total - current_fiscal_backlog_count, 0)
+    record_load_options = (
+        joinedload(ComplaintRecord.status),
+        joinedload(ComplaintRecord.topic),
+        selectinload(ComplaintRecord.assignees)
+        .joinedload(ComplaintAssignee.assignee)
+        .joinedload(ComplaintAdmin.admin)
+    )
+    backlog_records = open_records_query.options(*record_load_options).order_by(
+        ComplaintRecord.created_at.asc(), ComplaintRecord.id.asc()
+    ).all()
+
+    today = now.date()
+    backlog_items = []
+    for record in backlog_records:
+        created_at = record.created_at.astimezone(localtz) if record.created_at and record.created_at.tzinfo else record.created_at
+        deadline = record.deadline.astimezone(localtz) if record.deadline and record.deadline.tzinfo else record.deadline
+        overdue_days = max((today - deadline.date()).days, 0) if deadline and deadline.date() < today else 0
+        assignee_names = [str(assignee.assignee) for assignee in record.assignees if assignee.assignee]
+        backlog_items.append({
+            'record': record,
+            'description': ' '.join(str(record.desc or '').split()),
+            'age_days': max((today - created_at.date()).days, 0) if created_at else 0,
+            'overdue_days': overdue_days,
+            'deadline_label': deadline.strftime('%d/%m/%Y') if deadline else None,
+            'assignees': ', '.join(assignee_names) if assignee_names else None
+        })
     return render_template('complaint_tracker/admin_record_complaint_summary.html', menu=menu, code=' '.join(code),
                            topic=' '.join(topic), topics=topics,
+                           fiscal_year_options=fiscal_year_options,
+                           selected_fiscal_year=selected_fiscal_year,
+                           summary_stats=summary_stats,
+                           comparison_stats=comparison_stats,
+                           backlog_items=backlog_items, backlog_total=backlog_total,
+                           current_fiscal_backlog_count=current_fiscal_backlog_count,
+                           outside_fiscal_backlog_count=outside_fiscal_backlog_count,
                            can_send_summary=current_user.is_authenticated and admin_permission.can())
 
 
@@ -3822,7 +3962,7 @@ def get_progress_record_complaint():
 def get_success_record_complaint():
     code = request.args.get('code')
     return _build_calendar_chart_json(
-        ComplaintRecord.closed_at,
+        ComplaintRecord.created_at,
         status_code='completed',
         code=code
     )
@@ -3833,15 +3973,13 @@ def get_success_record_complaint():
 def get_pie_chart_for_record_complaint():
     code = request.args.get('code')
     description = {'status': ("string", "Status"), 'heads': ("number", "heads")}
-    start_fiscal_date, end_fiscal_date = get_fiscal_date(datetime.today())
+    selected_fiscal_year = _selected_complaint_fiscal_year()
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
     query = db.session.query(
         ComplaintStatus.status.label('status'),
         func.count(ComplaintRecord.id).label('heads')
     ).outerjoin(ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id).filter(
-        or_(
-            ComplaintRecord.closed_at.between(start_fiscal_date, end_fiscal_date),
-            ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
-        )
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
     )
     query = _apply_topic_code_filter(query, code)
     rows = query.group_by(ComplaintStatus.status).all()
@@ -3861,18 +3999,19 @@ def get_pie_chart_for_record_complaint():
 @login_required
 def get_bar_chart_for_record_complaint():
     code = request.args.get('code')
-    start_fiscal_date, end_fiscal_date = get_fiscal_date(datetime.today())
-    month_expr = func.date_trunc('month', ComplaintRecord.created_at)
+    selected_fiscal_year = _selected_complaint_fiscal_year()
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
+    month_expr = func.date_trunc(
+        'month',
+        func.timezone('Asia/Bangkok', ComplaintRecord.created_at)
+    )
 
     query = db.session.query(
         month_expr.label('month_start'),
         ComplaintStatus.status.label('status'),
         func.count(ComplaintRecord.id).label('heads')
     ).outerjoin(ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id).filter(
-        or_(
-            ComplaintRecord.closed_at.between(start_fiscal_date, end_fiscal_date),
-            ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
-        )
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
     )
     query = _apply_topic_code_filter(query, code)
     rows = query.group_by('month_start', ComplaintStatus.status).order_by('month_start').all()
@@ -3936,7 +4075,8 @@ def get_tag_bar_chart_for_record_complaint():
 def get_unfinished_repair_approval_chart():
     code = request.args.get('code')
     description = {'status': ('string', 'Status'), 'heads': ('number', 'heads')}
-    start_fiscal_date, end_fiscal_date = get_fiscal_date(datetime.today())
+    selected_fiscal_year = _selected_complaint_fiscal_year()
+    start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
 
     query = db.session.query(
         ComplaintStatus.status.label('status'),

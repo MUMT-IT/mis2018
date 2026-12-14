@@ -1,4 +1,9 @@
 <div class="modal is-active animate__animated" id="invite-modal">
+    <style>
+        #invite-modal .invite-select-row { align-items: flex-start; width: 100%; }
+        #invite-modal .invite-select-control { flex: 1 1 auto; min-width: 0; }
+        #invite-modal .invite-select-control .select2-container { width: 100% !important; }
+    </style>
     <div class="modal-background"></div>
         <div class="modal-card">
             <header class="modal-card-head">
@@ -21,12 +26,12 @@
                     </div>
                     <div class="field is-horizontal">
                         <div class="field-body">
-                            <div class="field is-grouped">
-                                <div class="control">
-                                    {{ form.invites(class='js-example-basic-multiple', multiple='multiple') }}
+                            <div class="field is-grouped invite-select-row">
+                                <div class="control invite-select-control">
+                                    <select id="invites" name="invites" class="js-example-basic-multiple" multiple="multiple" style="width: 100%"></select>
                                 </div>
                                 <div class="control">
-                                    <input type="submit" id="submit-form" value="Add" class="button is-success">
+                                    <input type="submit" id="submit-form" value="Add" class="button is-success is-small">
                                 </div>
                             </div>
                         </div>
@@ -36,13 +41,47 @@
         </div>
 </div>
 <script>
-      window.document.getElementById("cancelButton").addEventListener("click", function() {
+    window.document.getElementById("cancelButton").addEventListener("click", function() {
         htmx.addClass(htmx.find('#invite-modal'), 'animate__fadeOut')
         htmx.removeClass(htmx.find('#invite-modal'), "is-active", 500)
-      })
-      $(document).ready(()=> {
-        $('.js-example-basic-multiple').select2({
-            width: '540px'
+    })
+    $(document).ready(()=> {
+        const staffUrl = "{{ url_for('staff.get_staffid', active=1) }}";
+        const staffListPromise = $.getJSON(staffUrl);
+        $('#invites').select2({
+            width: '100%',
+            placeholder: 'กรุณาเลือกผู้เกี่ยวข้อง',
+            ajax: {
+                url: staffUrl,
+                dataType: 'json',
+                transport: function (params, success, failure) {
+                    let aborted = false;
+                    staffListPromise.done(function (staff) {
+                        if (!aborted) success(staff);
+                    }).fail(function (error) {
+                        if (!aborted) failure(error);
+                    });
+                    return {
+                        abort: function () {
+                            aborted = true;
+                        }
+                    };
+                },
+                processResults: function (staff, params) {
+                    const term = (params.term || '').toLocaleLowerCase();
+                    return {
+                        results: staff
+                            .filter(function (person) {
+                                const name = (person.fullname || '').toLocaleLowerCase();
+                                return person.account_id && (name.includes(term));
+                            })
+                            .map(function (person) {
+                                return {id: person.account_id, text: person.fullname};
+                            })
+                    };
+                },
+                cache: true
+            }
         });
     });
 </script>

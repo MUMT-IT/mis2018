@@ -7,6 +7,7 @@ from wtforms.validators import DataRequired, Optional
 from wtforms.widgets import TextInput
 from wtforms_alchemy import model_form_factory, QuerySelectField, QuerySelectMultipleField
 from app.complaint_tracker.models import *
+from app.staff.models import StaffAccount
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -54,6 +55,7 @@ class ComplaintRepairCompanyForm(ModelForm):
 
 
 def create_record_form(record_id, topic_id):
+
     class ComplaintRecordForm(ModelForm):
         class Meta:
             model = ComplaintRecord
@@ -67,8 +69,7 @@ def create_record_form(record_id, topic_id):
         if topic_id:
             subtopic = QuerySelectField('ด้านที่เกี่ยวข้อง', query_factory=lambda: ComplaintSubTopic.query.filter_by(topic_id=topic_id),
                                         allow_blank=True, blank_text='กรุณาเลือกด้านที่เกี่ยวข้อง', get_label='subtopic')
-            participants = QuerySelectMultipleField(query_factory=lambda: StaffAccount.query.filter(StaffAccount.personal_info.has(retired=False)).all(),
-                                                    get_label='fullname')
+
         type = QuerySelectField('ประเภท', query_factory=lambda: ComplaintType.query.all(), allow_blank=True,
                                 blank_text='กรุณาเลือกประเภท', get_label='type')
         tags = QuerySelectMultipleFieldAppendable('แท็กเรื่อง', query_factory=lambda: ComplaintTag.query.all(),
@@ -85,8 +86,6 @@ def create_record_form(record_id, topic_id):
 class ComplaintInvestigatorForm(ModelForm):
     class Meta:
         model = ComplaintInvestigator
-
-    invites = QuerySelectMultipleField(query_factory=lambda: StaffAccount.get_active_accounts(), get_label='fullname')
 
 
 class ComplaintPerformanceReportForm(ModelForm):

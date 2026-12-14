@@ -33,6 +33,8 @@
         .complaint-form .textarea:focus,
         .complaint-form .select select:focus { border-color: #7594c4; box-shadow: 0 0 0 3px rgba(49, 91, 152, .12); }
         .complaint-form .textarea { min-height: 9rem; resize: vertical; }
+        .complaint-form .textarea.is-danger { border-color: #f14668; }
+        .complaint-form .textarea.is-danger:focus { box-shadow: 0 0 0 3px rgba(241, 70, 104, .16); }
         .complaint-form .select, .complaint-form .select select { max-width: 100%; width: 100%; }
         .complaint-form .select2-container { width: 100% !important; }
         .complaint-form .select2-container--default .select2-selection--single,
@@ -45,6 +47,12 @@
         .complaint-form .select2-container--default.select2-container--open .select2-selection--single { border-color: #7594c4; }
         .complaint-form .select2-container--default .select2-selection--multiple .select2-selection__choice {
             background: #eef3ff; border: 1px solid #d4def0; border-radius: 999px; color: #203b67; margin-top: .35rem;
+        }
+        #participants + .select2-container--default .select2-selection--multiple {
+            border-color: rgba(58, 101, 184, .24); border-radius: 10px; box-shadow: none; min-height: 2.5rem;
+        }
+        #participants + .select2-container--default.select2-container--focus .select2-selection--multiple {
+            border-color: #1a3d7c; box-shadow: 0 0 0 3px rgba(26, 61, 124, .1);
         }
         .complaint-form .procurement-table-wrap { border: 1px solid #e1e7f0; border-radius: 14px; margin-top: .5rem; overflow-x: auto; }
         .complaint-form .procurement-table-wrap .table { margin-bottom: 0; min-width: 36rem; }
@@ -283,7 +291,7 @@
                             <div class="field">
                                 <label class="label">ผู้เกี่ยวข้อง</label>
                                 <div class="control">
-                                    {{ form.participants(class='js-example-basic-multiple', multiple='multiple') }}
+                                    <select id="participants" name="participants" class="js-example-basic-multiple" multiple="multiple"></select>
                                 </div>
                             </div>
                         {% endif %}
@@ -374,8 +382,38 @@
         $('.js-example-basic-single').select2({
             width: '100%'
         });
-        $('.js-example-basic-multiple').select2({
+        const staffUrl = "{{ url_for('staff.get_staffid', active=1) }}";
+        const staffListPromise = $.getJSON(staffUrl);
+        $('#participants').select2({
             width: '100%',
+            placeholder: 'กรุณาเลือกผู้เกี่ยวข้อง',
+            ajax: {
+                url: staffUrl,
+                dataType: 'json',
+                transport: function (params, success, failure) {
+                    let aborted = false;
+                    staffListPromise.done(function (staff) {
+                        if (!aborted) success(staff);
+                    }).fail(function (error) {
+                        if (!aborted) failure(error);
+                    });
+                    return { abort: function () { aborted = true; } };
+                },
+                processResults: function (staff, params) {
+                    const term = (params.term || '').toLocaleLowerCase();
+                    return {
+                        results: staff
+                            .filter(function (person) {
+                                const name = (person.fullname || '').toLocaleLowerCase();
+                                return person.account_id && (name.includes(term));
+                            })
+                            .map(function (person) {
+                                return { id: person.account_id, text: person.fullname };
+                            })
+                    };
+                },
+                cache: true
+            }
         });
         document.querySelectorAll('[data-repair-text]').forEach((button) => {
             button.addEventListener('click', () => {

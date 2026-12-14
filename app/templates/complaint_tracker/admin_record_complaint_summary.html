@@ -4,6 +4,8 @@
 {% block head %}
     {{ super() }}
     <style>
+        html, body { scrollbar-width: none; }
+        html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; width: 0; height: 0; }
         .complaint-summary {
             --summary-ink: #1e293b;
             --summary-muted: #64748b;
@@ -18,10 +20,10 @@
             gap: 1.5rem;
             margin-bottom: 1.5rem;
             padding: 1.5rem;
-            background: linear-gradient(120deg, #fff 55%, #eff6ff);
-            border: 1px solid var(--summary-border);
-            border-radius: 16px;
-            box-shadow: 0 8px 24px rgba(15, 23, 42, .05);
+            background: linear-gradient(125deg, #173b76, #245b9e);
+            border-radius: 18px;
+            box-shadow: 0 10px 26px rgba(23, 59, 118, .14);
+            color: #fff;
         }
         .complaint-summary .summary-heading {
             display: flex;
@@ -34,28 +36,166 @@
             width: 3.25rem;
             height: 3.25rem;
             place-items: center;
-            color: #2563eb;
-            background: #dbeafe;
+            color: #fff;
+            background: rgba(255, 255, 255, .14);
             border-radius: 12px;
             font-size: 1.35rem;
         }
         .complaint-summary .summary-eyebrow {
             margin-bottom: .25rem;
-            color: #2563eb;
+            color: #ffe08a;
             font-size: .7rem;
-            font-weight: 700;
+            font-weight: 800;
             letter-spacing: .12em;
         }
-        .complaint-summary .summary-heading .title { margin-bottom: .3rem; color: #172554; }
-        .complaint-summary .summary-description { margin: 0; color: var(--summary-muted); }
-        .complaint-summary .summary-actions {
+        .complaint-summary .summary-heading .title { margin-bottom: .3rem; color: #fff; }
+        .complaint-summary .summary-description { margin: 0; color: rgba(255, 255, 255, .82); }
+        .complaint-summary .summary-fiscal-filter {
             display: flex;
-            flex-wrap: wrap;
-            justify-content: flex-end;
+            align-items: center;
+            justify-content: flex-start;
+            gap: .65rem;
+            margin: -.5rem 0 1rem;
+            color: #475569;
+            font-weight: 600;
+        }
+        .complaint-summary .summary-fiscal-filter select { min-width: 170px; }
+        .complaint-summary .summary-metrics {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .complaint-summary .summary-metric-card {
+            min-width: 0;
+            padding: 1.05rem 1.2rem;
+            background: #fff;
+            border: 1px solid var(--summary-border);
+            border-top: 3px solid #2563eb;
+            border-radius: 14px;
+            box-shadow: 0 5px 18px rgba(15, 23, 42, .04);
+        }
+        .complaint-summary .summary-metric-card--open { border-top-color: #dc2626; }
+        .complaint-summary .summary-metric-card--completed { border-top-color: #059669; }
+        .complaint-summary .summary-metric-card--rate { border-top-color: #7c3aed; }
+        .complaint-summary .summary-metric-label {
+            margin: 0 0 .45rem;
+            color: var(--summary-muted);
+            font-size: .9rem;
+            font-weight: 600;
+        }
+        .complaint-summary .summary-metric-value {
+            color: #172554;
+            font-size: 2rem;
+            font-weight: 700;
+            line-height: 1.1;
+            font-variant-numeric: tabular-nums;
+        }
+        .complaint-summary .summary-metric-note {
+            margin: .4rem 0 0;
+            color: #94a3b8;
+            font-size: .78rem;
+        }
+        .complaint-summary .summary-comparison-card {
+            margin-bottom: 1.5rem;
+            padding: 1.2rem 1.3rem;
+            background: #fff;
+            border: 1px solid #dbe4f0;
+            border-top: 3px solid #2563eb;
+            border-radius: 14px;
+            box-shadow: 0 5px 16px rgba(15, 23, 42, .045);
+        }
+        .complaint-summary .summary-comparison-heading {
+            margin-bottom: 1rem;
+            color: #172554;
+            font-size: 1.05rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+        }
+        .complaint-summary .summary-comparison-item {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: .65rem;
+            min-width: 0;
+            padding: .9rem 1rem;
+            background: #fbfcfe;
+            border: 1px solid #dbe5f1;
+            border-radius: 12px;
+        }
+        .complaint-summary .summary-comparison-label {
+            color: #475569;
+            font-size: .9rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-body {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .8rem;
+        }
+        .complaint-summary .summary-comparison-flow {
+            display: flex;
+            align-items: center;
+            flex: 1;
+            min-width: 0;
             gap: .55rem;
         }
-        .complaint-summary .summary-actions form { display: flex; margin: 0; }
-        .complaint-summary .summary-actions .button { min-height: 2.5rem; border-radius: 9px; }
+        .complaint-summary .summary-comparison-year {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-width: 0;
+            gap: .2rem;
+        }
+        .complaint-summary .summary-comparison-year:last-child {
+            padding-left: .9rem;
+            border-left: 1px solid #dbe4f0;
+        }
+        .complaint-summary .summary-comparison-year small {
+            color: #64748b;
+            font-size: .78rem;
+            font-weight: 500;
+        }
+        .complaint-summary .summary-comparison-year strong {
+            color: #172554;
+            font-size: 1.2rem;
+            line-height: 1.2;
+            white-space: nowrap;
+        }
+        .complaint-summary .summary-comparison-year:first-child strong { color: #475569; }
+        .complaint-summary .summary-comparison-arrow {
+            flex: 0 0 auto;
+            color: #2563eb;
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-comparison-change {
+            padding: .4rem .65rem;
+            color: #475569;
+            background: #f1f5f9;
+            border: 0;
+            border-radius: 999px;
+            font-size: .82rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .complaint-summary .summary-comparison-sign { margin-right: .25em; }
+        .complaint-summary .summary-comparison-change.is-positive { color: #047857; background: #ecfdf5; }
+        .complaint-summary .summary-comparison-change.is-negative { color: #b91c1c; background: #fef2f2; }
+        .complaint-summary .summary-comparison-change.is-neutral { color: #2563eb; background: #eff6ff; }
+        .complaint-summary .summary-actions {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: .55rem;
+        }
+        .complaint-summary .summary-actions form { display: flex; width: 280px; margin: 0; }
+        .complaint-summary .summary-actions .button { width: 100%; min-height: 2.5rem; border-radius: 9px; }
         .complaint-summary .summary-layout { align-items: flex-start; }
         .complaint-summary .summary-sidebar { flex: 0 0 250px; }
         .complaint-summary .summary-sidebar .menu {
@@ -89,6 +229,138 @@
             color: #1e3a8a;
             border-bottom: 1px solid #e8eef7;
         }
+        .complaint-summary .summary-backlog-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        .complaint-summary .summary-backlog-heading .subtitle { margin-bottom: 1rem; }
+        .complaint-summary .summary-backlog-count {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: .5rem;
+        }
+        .complaint-summary .summary-backlog-stat {
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            padding: .4rem .65rem;
+            color: #475569;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            font-size: .82rem;
+            white-space: nowrap;
+        }
+        .complaint-summary .summary-backlog-stat strong {
+            color: #172554;
+            font-size: .98rem;
+            font-variant-numeric: tabular-nums;
+        }
+        .complaint-summary .summary-backlog-stat--total {
+            color: #1d4ed8;
+            background: #eff6ff;
+            border-color: #bfdbfe;
+        }
+        .complaint-summary .summary-backlog-stat--total strong { color: #1d4ed8; }
+        .complaint-summary .summary-backlog-stat--fiscal {
+            color: #0369a1;
+            background: #f0f9ff;
+            border-color: #bae6fd;
+        }
+        .complaint-summary .summary-backlog-stat--fiscal strong { color: #0369a1; }
+        .complaint-summary .summary-backlog-stat--outside {
+            color: #b45309;
+            background: #fff7ed;
+            border-color: #fed7aa;
+        }
+        .complaint-summary .summary-backlog-stat--outside strong { color: #b45309; }
+        .complaint-summary .summary-backlog-table,
+        .complaint-summary .summary-backlog-table.dataTable {
+            width: 100% !important;
+            min-width: 0 !important;
+            table-layout: fixed;
+        }
+        .complaint-summary .summary-backlog-card .dataTables_wrapper {
+            width: 100%;
+            max-width: 100%;
+        }
+        .complaint-summary .summary-backlog-table,
+        .complaint-summary .summary-backlog-table.dataTable.no-footer {
+            border: 0 !important;
+        }
+        .complaint-summary .summary-backlog-table th,
+        .complaint-summary .summary-backlog-table td {
+            border: 0 !important;
+        }
+        .complaint-summary .summary-backlog-table th {
+            color: #64748b;
+            font-size: .82rem;
+            font-weight: 600;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .complaint-summary .summary-backlog-table td {
+            vertical-align: middle;
+            overflow-wrap: anywhere;
+        }
+        .complaint-summary table#records tbody tr,
+        .complaint-summary table#records tbody td {
+            background-color: #fff !important;
+            box-shadow: none !important;
+        }
+        .complaint-summary table#records tbody tr:hover,
+        .complaint-summary table#records tbody tr:hover > td,
+        .complaint-summary table#records tbody tr:active,
+        .complaint-summary table#records tbody tr:active > td,
+        .complaint-summary table#records tbody tr:focus-within,
+        .complaint-summary table#records tbody tr:focus-within > td,
+        .complaint-summary table#records tbody tr.selected,
+        .complaint-summary table#records tbody tr.selected > td,
+        .complaint-summary table#records tbody tr.is-selected,
+        .complaint-summary table#records tbody tr.is-selected > td {
+            background-color: #eff6ff !important;
+        }
+        .complaint-summary .summary-backlog-link {
+            display: -webkit-box;
+            overflow: hidden;
+            color: #1d4ed8;
+            font-weight: 600;
+            overflow-wrap: anywhere;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+        }
+        .complaint-summary .summary-backlog-link:hover { color: #1e40af; text-decoration: underline; }
+        .complaint-summary .summary-backlog-detail {
+            display: block;
+            margin-top: .2rem;
+            color: #94a3b8;
+            font-size: .78rem;
+        }
+        .complaint-summary .summary-backlog-pill {
+            display: inline-block;
+            padding: .2rem .55rem;
+            color: #475569;
+            background: #f1f5f9;
+            border-radius: 999px;
+            font-size: .78rem;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .complaint-summary .summary-backlog-pill--overdue {
+            color: #b91c1c;
+            background: #fee2e2;
+            font-weight: 700;
+        }
+        .complaint-summary .summary-backlog-empty {
+            margin: 0;
+            padding: 1.5rem 1rem;
+            color: var(--summary-muted);
+            text-align: center;
+        }
         .complaint-summary .summary-chart-card hr { margin: 1.5rem 0; background: #e8eef7; }
         .complaint-summary .summary-chart, .complaint-summary #tag_bar_chart {
             max-width: 100%;
@@ -107,21 +379,36 @@
         .complaint-summary .summary-calendar svg { max-width: none; }
         @media (max-width: 1023px) {
             .complaint-summary .summary-header { align-items: flex-start; flex-direction: column; }
-            .complaint-summary .summary-actions { justify-content: flex-start; }
+            .complaint-summary .summary-actions { align-items: flex-start; }
+            .complaint-summary .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .complaint-summary .summary-sidebar { flex: 0 0 100%; }
             .complaint-summary .summary-sidebar .menu { padding: 1rem; }
             .complaint-summary .summary-sidebar .menu-list { display: flex; flex-wrap: wrap; gap: .25rem; }
             .complaint-summary .summary-sidebar .menu-list li { display: contents; }
             .complaint-summary .summary-sidebar .menu-list a { margin: 0; }
         }
+        @media (max-width: 760px) {
+            .complaint-summary .summary-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+            .complaint-summary .summary-comparison-grid { grid-template-columns: 1fr; }
+            .complaint-summary .summary-comparison-body { align-items: flex-start; }
+        }
         @media (max-width: 600px) {
             .complaint-summary.section { padding: 1rem .75rem; }
             .complaint-summary .summary-header, .complaint-summary .summary-chart-card { padding: 1rem; }
+            .complaint-summary .summary-comparison-card { padding: 1rem; }
+            .complaint-summary .summary-comparison-body { align-items: stretch; flex-direction: column; }
+            .complaint-summary .summary-comparison-flow { width: 100%; }
+            .complaint-summary .summary-comparison-change { align-self: flex-start; }
             .complaint-summary .summary-heading { align-items: flex-start; }
             .complaint-summary .summary-heading .title { font-size: 1.35rem; }
-            .complaint-summary .summary-actions { width: 100%; flex-direction: column; }
+            .complaint-summary .summary-actions { width: 100%; align-items: stretch; }
             .complaint-summary .summary-actions form, .complaint-summary .summary-actions .button { width: 100%; }
             .complaint-summary .summary-calendar-card { display: block; }
+            .complaint-summary .summary-backlog-heading { align-items: flex-start; flex-direction: column; gap: 0; }
+            .complaint-summary .summary-backlog-count { justify-content: flex-start; }
+        }
+        @media (max-width: 380px) {
+            .complaint-summary .summary-metrics { grid-template-columns: 1fr; }
         }
     </style>
 {% endblock %}
@@ -141,7 +428,7 @@
                 {% if can_send_summary %}
                     <div class="summary-actions">
                     <a href="{{ url_for('comp_tracker.line_remind_no_status_today', dry_run='true') }}"
-                       class="button is-warning is-light">
+                       class="button is-success">
                         <span class="icon">
                             <i class="fab fa-line"></i>
                         </span>
@@ -170,6 +457,172 @@
                     </div>
                 {% endif %}
             </header>
+            <form class="summary-fiscal-filter" method="get"
+                  action="{{ url_for('comp_tracker.admin_record_complaint_summary') }}">
+                {% if menu %}<input type="hidden" name="menu" value="{{ menu }}">{% endif %}
+                <label for="fiscal_year">ปีงบประมาณ</label>
+                <div class="select">
+                    <select id="fiscal_year" name="fiscal_year" onchange="this.form.submit()">
+                        {% for fiscal_year in fiscal_year_options %}
+                            <option value="{{ fiscal_year }}" {% if fiscal_year == selected_fiscal_year %}selected{% endif %}>
+                                {{ fiscal_year + 543 }}
+                            </option>
+                        {% else %}
+                            <option value="{{ selected_fiscal_year }}" selected>ไม่พบปีงบประมาณในข้อมูล</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </form>
+            <section class="summary-metrics" aria-label="สรุปตัวเลขการแจ้งปัญหา">
+                <article class="summary-metric-card">
+                    <p class="summary-metric-label">รายการทั้งหมด</p>
+                    <div class="summary-metric-value">{{ summary_stats.total }}</div>
+                    <p class="summary-metric-note">ปีงบประมาณ {{ summary_stats.fiscal_year }}</p>
+                </article>
+                <article class="summary-metric-card summary-metric-card--open">
+                    <p class="summary-metric-label">ยังไม่ปิด</p>
+                    <div class="summary-metric-value">{{ summary_stats.open }}</div>
+                    <p class="summary-metric-note">รวมรายการที่ยังไม่ดำเนินการ</p>
+                </article>
+                <article class="summary-metric-card summary-metric-card--completed">
+                    <p class="summary-metric-label">ดำเนินการแล้ว</p>
+                    <div class="summary-metric-value">{{ summary_stats.completed }}</div>
+                    <p class="summary-metric-note">รวมรายการที่ปิดแล้ว</p>
+                </article>
+                <article class="summary-metric-card summary-metric-card--rate">
+                    <p class="summary-metric-label">อัตราดำเนินการเสร็จ</p>
+                    <div class="summary-metric-value">{{ '%.1f'|format(summary_stats.completion_rate) }}%</div>
+                    <p class="summary-metric-note">เทียบกับรายการทั้งหมด</p>
+                </article>
+            </section>
+            <section class="summary-comparison-card" aria-label="เปรียบเทียบกับปีงบประมาณก่อนหน้า">
+                <div class="summary-comparison-heading">
+                    เปรียบเทียบผลการดำเนินงาน · ปีงบประมาณ {{ comparison_stats.previous_fiscal_year }} → {{ summary_stats.fiscal_year }}
+                </div>
+                <div class="summary-comparison-grid">
+                    <div class="summary-comparison-item">
+                        <span class="summary-comparison-label">จำนวนเรื่องแจ้ง</span>
+                        <div class="summary-comparison-body">
+                            <div class="summary-comparison-flow">
+                                <span class="summary-comparison-year">
+                                    <small>ปีก่อน · {{ comparison_stats.previous_fiscal_year }}</small>
+                                    <strong>{{ comparison_stats.previous_total }} เรื่อง</strong>
+                                </span>
+                                <span class="summary-comparison-arrow" aria-hidden="true">→</span>
+                                <span class="summary-comparison-year">
+                                    <small>ปีล่าสุด · {{ summary_stats.fiscal_year }}</small>
+                                    <strong>{{ summary_stats.total }} เรื่อง</strong>
+                                </span>
+                            </div>
+                            <span class="summary-comparison-change {% if comparison_stats.total_delta > 0 %}is-positive{% elif comparison_stats.total_delta < 0 %}is-negative{% else %}is-neutral{% endif %}">{% if comparison_stats.total_delta != 0 %}<span class="summary-comparison-sign">{% if comparison_stats.total_delta < 0 %}−{% else %}+{% endif %}</span>{% endif %}{{ comparison_stats.total_delta|abs }} เรื่อง</span>
+                        </div>
+                    </div>
+                    <div class="summary-comparison-item">
+                        <span class="summary-comparison-label">อัตราปิดเรื่อง</span>
+                        <div class="summary-comparison-body">
+                            <div class="summary-comparison-flow">
+                                <span class="summary-comparison-year">
+                                    <small>ปีก่อน · {{ comparison_stats.previous_fiscal_year }}</small>
+                                    <strong>{{ '%.1f'|format(comparison_stats.previous_completion_rate) }}%</strong>
+                                </span>
+                                <span class="summary-comparison-arrow" aria-hidden="true">→</span>
+                                <span class="summary-comparison-year">
+                                    <small>ปีล่าสุด · {{ summary_stats.fiscal_year }}</small>
+                                    <strong>{{ '%.1f'|format(summary_stats.completion_rate) }}%</strong>
+                                </span>
+                            </div>
+                            <span class="summary-comparison-change {% if comparison_stats.completion_rate_delta > 0 %}is-positive{% elif comparison_stats.completion_rate_delta < 0 %}is-negative{% else %}is-neutral{% endif %}">
+                                {% if summary_stats.completion_rate == 0 and comparison_stats.previous_completion_rate == 0 %}
+                                    0.0%
+                                {% else %}
+                                    {% if comparison_stats.completion_rate_delta != 0 %}<span class="summary-comparison-sign">{% if comparison_stats.completion_rate_delta < 0 %}−{% else %}+{% endif %}</span>{% endif %}{{ '%.1f'|format(comparison_stats.completion_rate_delta|abs) }} เปอร์เซ็นต์
+                                {% endif %}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section class="summary-chart-card summary-backlog-card" aria-labelledby="summary-backlog-title">
+                <div class="summary-backlog-heading">
+                    <h2 class="subtitle" id="summary-backlog-title">รายการค้างที่ควรเร่งดู</h2>
+                    <div class="summary-backlog-count" aria-label="สรุปจำนวนรายการค้าง">
+                        <span class="summary-backlog-stat summary-backlog-stat--total">
+                            <span>ค้างทั้งหมด</span><strong>{{ backlog_total }}</strong><span>รายการ</span>
+                        </span>
+                        <span class="summary-backlog-stat summary-backlog-stat--fiscal">
+                            <span>ปีงบประมาณ {{ summary_stats.fiscal_year }}</span>
+                            <strong>{{ current_fiscal_backlog_count }}</strong>
+                            <span>รายการ</span>
+                        </span>
+                        <span class="summary-backlog-stat summary-backlog-stat--outside">
+                            <span>ปีงบประมาณอื่น</span>
+                            <strong>{{ outside_fiscal_backlog_count }}</strong>
+                            <span>รายการ</span>
+                        </span>
+                    </div>
+                </div>
+                {% if backlog_items %}
+                    <table id='records' class="table is-fullwidth is-hoverable summary-backlog-table">
+                            <thead>
+                                <tr>
+                                    <th>รายการ</th>
+                                    <th>สถานะ</th>
+                                    <th>ระยะเวลาที่ค้าง</th>
+                                    <th>กำหนดส่ง</th>
+                                    <th>ผู้รับผิดชอบ</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in backlog_items %}
+                                    {% set record = item.record %}
+                                    <tr onmouseenter="this.style.setProperty('background-color', '#eff6ff', 'important'); this.querySelectorAll('td').forEach(function (cell) { cell.style.setProperty('background-color', '#eff6ff', 'important'); });"
+                                        onmouseleave="this.style.removeProperty('background-color'); this.querySelectorAll('td').forEach(function (cell) { cell.style.removeProperty('background-color'); });">
+                                        <td>
+                                            <a class="summary-backlog-link" title="{{ item.description }}"
+                                               href="{{ url_for('comp_tracker.edit_record_admin', record_id=record.id,
+                                               menu=menu if menu and menu != 'tag' else 'all') }}">
+                                                {{ item.description }}
+                                            </a>
+                                            <span class="summary-backlog-detail">ID {{ record.id }} · {{ record.topic.topic if record.topic else 'ไม่ระบุหัวข้อ' }}</span>
+                                        </td>
+                                        <td>
+                                            {% if record.status %}
+                                                <span class="tag {{ record.status.color }} summary-backlog-status">
+                                                    <span class="icon">{{ record.status.icon|safe }}</span>
+                                                    <span>{{ record.status.status }}</span>
+                                                </span>
+                                            {% else %}
+                                                <span class="tag is-danger summary-backlog-status">
+                                                    <span class="icon"><i class="fas fa-times"></i></span>
+                                                    <span>ยังไม่ดำเนินการ</span>
+                                                </span>
+                                            {% endif %}
+                                        </td>
+                                        <td data-order="{{ item.age_days }}"><strong>{{ item.age_days }}</strong> วัน</td>
+                                        <td>
+                                            {% if item.overdue_days %}
+                                                <span class="summary-backlog-pill summary-backlog-pill--overdue">เกินกำหนด {{ item.overdue_days }} วัน</span>
+                                            {% elif item.deadline_label %}
+                                                {{ item.deadline_label }}
+                                            {% else %}
+                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if item.assignees %}
+                                                {{ item.assignees }}
+                                            {% else %}
+                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                    </table>
+                {% else %}
+                    <p class="summary-backlog-empty">ไม่มีรายการค้างในหัวข้อที่เลือก</p>
+                {% endif %}
+            </section>
             <div class="columns is-variable is-5 summary-layout">
                 {% set topics = topics %}
                 {% include 'complaint_tracker/conclusion_menu.html' %}
@@ -209,6 +662,26 @@
 {% endblock %}
 {% block scripts %}
 {{ super() }}
+        <script>
+        $(document).ready(function () {
+            $('#records').DataTable({
+                order: [[2, 'desc']],
+                columnDefs: [{ targets: 2, type: 'num' }],
+                pageLength: 10,
+                lengthMenu: [[10, 25, 50, -1], [10, 25, 50, 'ทั้งหมด']],
+                language: {
+                    search: 'ค้นหา:',
+                    lengthMenu: 'แสดง _MENU_ รายการ',
+                    info: 'แสดง _START_ ถึง _END_ จาก _TOTAL_ รายการ',
+                    infoEmpty: 'ไม่มีรายการ',
+                    zeroRecords: 'ไม่พบรายการที่ตรงกัน',
+                    emptyTable: 'ไม่มีรายการ',
+                    paginate: { previous: 'ก่อนหน้า', next: 'ถัดไป' }
+                }
+            });
+
+        });
+    </script>
     <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
     {% if menu == 'tag' %}
         <script type="text/javascript">
@@ -217,7 +690,7 @@
 
             function drawChart() {
                 var jsonData = $.ajax({
-                    url: "{{ url_for('comp_tracker.get_tag_bar_chart_for_record_complaint') }}",
+                    url: "{{ url_for('comp_tracker.get_tag_bar_chart_for_record_complaint') }}?fiscal_year={{ selected_fiscal_year }}",
                     dataType: "json",
                     async: false,
                 }).responseText;
@@ -259,7 +732,7 @@
 
                 calendars.forEach(function (item) {
                     var jsonData = $.ajax({
-                        url: item.url + '?code=' + calendarCode,
+                        url: item.url + '?code=' + calendarCode + '&fiscal_year={{ selected_fiscal_year }}',
                         dataType: 'json',
                         async: false
                     }).responseText;
@@ -300,7 +773,7 @@
 
             function drawChart() {
                 var jsonData = $.ajax({
-                    url: "{{ url_for('comp_tracker.get_pie_chart_for_record_complaint') }}?code=" + code,
+                    url: "{{ url_for('comp_tracker.get_pie_chart_for_record_complaint') }}?code=" + code + "&fiscal_year={{ selected_fiscal_year }}",
                     dataType: "json",
                     async: false,
                 }).responseText;
@@ -348,7 +821,7 @@
 
             function drawChart() {
                 var jsonData = $.ajax({
-                    url: "{{ url_for('comp_tracker.get_bar_chart_for_record_complaint') }}?code=" + code,
+                    url: "{{ url_for('comp_tracker.get_bar_chart_for_record_complaint') }}?code=" + code + "&fiscal_year={{ selected_fiscal_year }}",
                     dataType: "json",
                     async: false,
                 }).responseText;
@@ -410,7 +883,7 @@
 
             function drawChart() {
                 var jsonData = $.ajax({
-                    url: "{{ url_for('comp_tracker.get_unfinished_repair_approval_chart') }}?code=" + code,
+                    url: "{{ url_for('comp_tracker.get_unfinished_repair_approval_chart') }}?code=" + code + "&fiscal_year={{ selected_fiscal_year }}",
                     dataType: "json",
                     async: false,
                 }).responseText;
