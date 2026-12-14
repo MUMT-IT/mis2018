@@ -2206,6 +2206,28 @@ def admin_record_complaint_summary():
         'completion_rate': round(completed_count / total_count * 100, 1) if total_count else 0,
         'fiscal_year': selected_fiscal_year + 543
     }
+    previous_fiscal_year = selected_fiscal_year - 1
+    previous_start_fiscal_date, previous_end_fiscal_date = _fiscal_date_range(previous_fiscal_year)
+    previous_summary_query = db.session.query(ComplaintRecord.id).outerjoin(
+        ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id
+    ).filter(
+        ComplaintRecord.created_at.between(previous_start_fiscal_date, previous_end_fiscal_date),
+        or_(ComplaintStatus.code.is_(None), ComplaintStatus.code != 'cancelled')
+    )
+    previous_summary_query = _apply_topic_code_filter(previous_summary_query, code[0] if code else None)
+    previous_total_count = previous_summary_query.count()
+    previous_completed_count = previous_summary_query.filter(ComplaintStatus.code == 'completed').count()
+    previous_completion_rate = (
+        round(previous_completed_count / previous_total_count * 100, 1)
+        if previous_total_count else 0
+    )
+    comparison_stats = {
+        'previous_fiscal_year': previous_fiscal_year + 543,
+        'previous_total': previous_total_count,
+        'previous_completion_rate': previous_completion_rate,
+        'total_delta': total_count - previous_total_count,
+        'completion_rate_delta': round(summary_stats['completion_rate'] - previous_completion_rate, 1),
+    }
     now = datetime.now(localtz)
     open_records_query = db.session.query(ComplaintRecord).outerjoin(
         ComplaintStatus, ComplaintRecord.status_id == ComplaintStatus.id
@@ -2250,6 +2272,7 @@ def admin_record_complaint_summary():
                            fiscal_year_options=fiscal_year_options,
                            selected_fiscal_year=selected_fiscal_year,
                            summary_stats=summary_stats,
+                           comparison_stats=comparison_stats,
                            backlog_items=backlog_items, backlog_total=backlog_total,
                            current_fiscal_backlog_count=current_fiscal_backlog_count,
                            outside_fiscal_backlog_count=outside_fiscal_backlog_count,
