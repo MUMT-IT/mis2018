@@ -570,8 +570,9 @@
                                     <th>สถานะ</th>
                                     <th>ระยะเวลาที่ค้าง</th>
                                     <th>กำหนดเสร็จ</th>
+                                    <th>หน่วยงานที่รับผิดชอบ</th>
                                     <th>ผู้รับผิดชอบ</th>
-</tr>
+                                </tr>
                             </thead>
                             <tbody>
                                 {% for item in backlog_items %}
@@ -608,19 +609,24 @@
                                         </td>
                                         <td data-order="{{ item.age_days }}"><strong>{{ item.age_days }}</strong> วัน</td>
                                         <td>
-                                            {% if item.overdue_days %}
-                                                <span class="summary-backlog-pill summary-backlog-pill--overdue">เกินกำหนด {{ item.overdue_days }} วัน</span>
-                                            {% elif item.deadline_label %}
+                                            {% if item.deadline_label %}
                                                 {{ item.deadline_label }}
                                             {% else %}
-                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                                <span class="has-text-grey">-</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if record.organization %}
+                                                {{ record.organization }}
+                                            {% else %}
+                                                <span class="has-text-grey">-</span>
                                             {% endif %}
                                         </td>
                                         <td>
                                             {% if item.assignees %}
                                                 {{ item.assignees }}
                                             {% else %}
-                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                                <span class="has-text-grey">-</span>
                                             {% endif %}
                                         </td>
                                     </tr>
