@@ -1017,8 +1017,6 @@ def get_rooms():
 @room.route('/api/events')
 @login_required
 def get_events():
-    note = ''
-    refreshment = ''
     cal_query = request.args.get('query', 'all')
     cal_start = request.args.get('start')
     cal_end = request.args.get('end')
@@ -1030,6 +1028,8 @@ def get_events():
     query = RoomEvent.query.filter(RoomEvent.datetime.op('&&')(DateTimeRange(lower=cal_start, upper=cal_end, bounds='[)')))
     text_color = '#000000'
     for event in query.filter_by(cancelled_at=None):
+        note = ''
+        refreshment = ''
         if cal_query == 'some' and not any(room in current_user.rooms for room in _event_rooms(event)):
             # only return event with the room coordinated by the user.
             continue
@@ -1040,23 +1040,26 @@ def get_events():
         event_rooms = _event_rooms(event)
         room_label = _room_names(event_rooms)
         if event.is_refreshment:
-            if event.refreshment:
-                refreshment = f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด ข้อมูลเพิ่มเติมคือ {event.refreshment_detail}'
-            else:
-                refreshment = f'ขอรับ{_refreshment_types(event)} จำนวน {event.refreshment} ชุด'
+            refreshment = f'{_refreshment_types(event)} {event.refreshment or 0} ชุด'
+            if event.refreshment_detail:
+                refreshment += f' : {event.refreshment_detail}'
         if event.note:
-            note = f'มีความต้องการเพิ่มเติมคือ {event.note}'
+            note = f'หมายเหตุ : {event.note}'
         for booked_room in event_rooms:
+            title = u'({} {})({}) {} ({} คน)'.format(
+                room_label,
+                booked_room.location,
+                event.creator.fullname[:14] + '..' if len(event.creator.fullname) >= 14 else event.creator.fullname,
+                event.title,
+                event.occupancy if event.occupancy else '0'
+            )
+            if refreshment:
+                title += f' | {refreshment}'
+            if note:
+                title += f' | {note}'
             evt = {
                 'location': booked_room.location,
-                'title': u'({} {})({}) {} ({} คน) {} {}'.format(
-                    room_label,
-                    booked_room.location,
-                    event.creator.fullname[:14] + '..' if len(event.creator.fullname) >= 14 else event.creator.fullname,
-                    event.title,
-                    event.occupancy if event.occupancy else '0',
-                    refreshment,
-                    note),
+                'title': title,
                 'description': event.note,
                 'start': start.isoformat(),
                 'end': end.isoformat(),
