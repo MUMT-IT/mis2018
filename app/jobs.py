@@ -562,7 +562,19 @@ def send_personalized_checkin_reminders():
     _run_job(job_name, _job)
 
 
+def send_procurement_inspection_reminders():
+    job_name = 'send_procurement_inspection_reminders'
+
+    def _job():
+        _run_flask_cli(job_name, ['send-procurement-inspection-reminders'], 600)
+
+    _run_job(job_name, _job)
+
+
 scheduler = BlockingScheduler()
+scheduler.add_job(send_procurement_inspection_reminders,
+                  'cron', hour='9', minute='00',
+                  timezone='Asia/Bangkok')
 scheduler.add_job(send_event_notification,
                   'cron', day_of_week='mon-fri',
                   hour='8',
