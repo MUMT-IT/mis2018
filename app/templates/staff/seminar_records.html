@@ -46,12 +46,76 @@
                         <th>วันที่เริ่มต้น</th>
                         <th>วันที่สิ้นสุด</th>
                         <th>หน่วยงานที่จัด</th>
-                        <th>วันที่ยกเลิก</th>
                         <th>แก้ไข</th>
                         <th>ลบ</th>
                     </thead>
                     <tbody>
                     {% for record in seminar_list %}
+                        {% if not record["cancelled_at"] %}
+                    <tr>
+                        <td>
+                            {{ record["topic_type"] }}
+                        </td>
+                        <td>{% if record["missions"] %}
+                                {{ record["missions"] | join(' ') }}
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('staff.seminar_attend_info_for_hr', seminar_id=record['id']) }}">
+                            {{ record["name"] }}
+                                <span class="icon">
+                                    <i class="fas fa-user-plus"></i>
+                                </span>
+                            </a>
+                        </td>
+                        <td>
+                            {{ record["start"]|localdatetime }}
+                        </td>
+                        <td>
+                            {{ record["end"]|localdatetime }}
+                        </td>
+                        <td>
+                            {% if record["organize_by"] %}{{ record["organize_by"] }}{% endif %}
+                        </td>
+                        <td>
+                            <span>
+                                <a href="{{ url_for('staff.edit_seminar_info', seminar_id=record['id']) }}">
+                                    <i class="fas fa-pencil-alt"></i>
+                                </a>
+                            </span>
+                        </td>
+                        <td>
+                            <span>
+                                <a href="{{ url_for('staff.cancel_seminar', seminar_id=record['id']) }}">
+                                    <i class="fas fa-trash"></i>
+                                </a>
+                            </span>
+                        </td>
+                    </tr>
+                        {% endif %}
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% if is_admin %}
+        <h1 class="title">รายการยกเลิก</h1>
+        <div class="columns">
+            <div class="column">
+                <table class="table is-striped" id="cancelseminarTable">
+                    <thead>
+                        <th>ประเภทกิจกรรม</th>
+                        <th>ด้าน</th>
+                        <th>ชื่อกิจกรรม</th>
+                        <th>วันที่เริ่มต้น</th>
+                        <th>วันที่สิ้นสุด</th>
+                        <th>หน่วยงานที่จัด</th>
+                        <th>วันที่ยกเลิก</th>
+                        <th>แก้ไข</th>
+                    </thead>
+                    <tbody>
+                    {% for record in seminar_list %}
+                        {% if record["cancelled_at"] %}
                     <tr>
                         <td>
                             {{ record["topic_type"] }}
@@ -93,20 +157,14 @@
                                 </a>
                             </span>
                         </td>
-                        <td>{% if not record["cancelled_at"] %}
-                            <span>
-                                <a href="{{ url_for('staff.cancel_seminar', seminar_id=record['id']) }}">
-                                    <i class="fas fa-trash"></i>
-                                </a>
-                            </span>
-                            {% endif %}
-                        </td>
                     </tr>
+                        {% endif %}
                     {% endfor %}
                     </tbody>
                 </table>
             </div>
         </div>
+        {% endif %}
         <div class="columns">
             <div class="column has-text-right">
                 <p>หมายเหตุ:สามารถเพิ่มผู้เข้าร่วมกิจกรรมโดย คลิกที่ชื่อกิจกรรมนั้นๆ</p>
@@ -161,6 +219,7 @@
 <script>
     $(document).ready(function(){
         $('#seminarTable').DataTable();
+        $('#cancelseminarTable').DataTable();
     });
 </script>
 <script>

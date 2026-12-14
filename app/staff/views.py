@@ -8458,8 +8458,9 @@ def seminar_records():
             record["missions"] = missions
             record["cancelled_at"] = seminar.cancelled_at
             seminar_list.append(record)
+        is_admin = False if not admin_permission.can() else True
         return render_template('staff/seminar_records.html', seminar_list=seminar_list,
-                               start_date=start_date.isoformat(), end_date=end_date.isoformat())
+                               start_date=start_date.isoformat(), end_date=end_date.isoformat(), is_admin=is_admin)
 
 
 def _get_seminar_idp(staff_account_id, seminar):
