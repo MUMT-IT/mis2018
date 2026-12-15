@@ -2240,7 +2240,6 @@ def admin_record_complaint_summary():
     open_records_query = _apply_topic_code_filter(open_records_query, code[0] if code else None)
     backlog_total = open_records_query.count()
     current_fiscal_backlog_count = summary_stats['open']
-    outside_fiscal_backlog_count = max(backlog_total - current_fiscal_backlog_count, 0)
     record_load_options = (
         joinedload(ComplaintRecord.status),
         joinedload(ComplaintRecord.topic),
@@ -2248,7 +2247,10 @@ def admin_record_complaint_summary():
         .joinedload(ComplaintAssignee.assignee)
         .joinedload(ComplaintAdmin.admin)
     )
-    backlog_records = open_records_query.options(*record_load_options).order_by(
+    backlog_records_query = open_records_query.filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
+    )
+    backlog_records = backlog_records_query.options(*record_load_options).order_by(
         ComplaintRecord.created_at.asc(), ComplaintRecord.id.asc()
     ).all()
 
@@ -2274,7 +2276,6 @@ def admin_record_complaint_summary():
                            comparison_stats=comparison_stats,
                            backlog_items=backlog_items, backlog_total=backlog_total,
                            current_fiscal_backlog_count=current_fiscal_backlog_count,
-                           outside_fiscal_backlog_count=outside_fiscal_backlog_count,
                            can_send_summary=current_user.is_authenticated and admin_permission.can())
 
 
