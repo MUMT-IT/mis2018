@@ -105,6 +105,16 @@
                 </a>
             </div>
 
+            {% if comhealth_admin_menu_visible and config.DEBUG and request.remote_addr in ('127.0.0.1', '::1') %}
+            {# Temporary local API performance diagnostic. #}
+            <div id="api-test-panel" class="box mb-5 is-hidden">
+                <h2 class="title is-5">ทดสอบ API ผล online <span id="api-test-service"></span></h2>
+                <p class="help mb-3">ทดสอบทีละ API เวลารวมการขอ token หากจำเป็น และอาจต่างจากหน้า Result ที่ใช้ cache</p>
+                <p id="api-test-message" role="status"></p>
+                <div class="table-container"><table class="table is-fullwidth is-striped"><thead><tr><th>รายการทดสอบ</th><th>สถานะ</th><th>เวลา</th></tr></thead><tbody id="api-test-results"></tbody></table></div>
+            </div>
+            {% endif %}
+
             <div class="approved-lab-panel">
                 <div class="approved-lab-summary">
                     <span><strong>หน่วยงาน:</strong> {{ customer_name or '-' }}</span>
@@ -206,6 +216,61 @@
             let activeStatus = 'pending';
             let currentPage = 1;
 
+            {% if comhealth_admin_menu_visible and config.DEBUG and request.remote_addr in ('127.0.0.1', '::1') %}
+            const diagnosticUrl = {{ url_for('comhealth.temporary_result_api_test') | tojson }};
+            const diagnosticCsrf = {{ csrf_token() | tojson }};
+            const diagnosticTests = [
+                ['employee', 'ข้อมูลผู้รับบริการ'],
+                ['health_report', 'รายงานผลตรวจสุขภาพ'],
+                ['conditions', 'เกณฑ์แปลผล'],
+                ['interpretations', 'คำแปลผลและคำแนะนำ']
+            ];
+            let apiTestRunning = false;
+            async function runApiTest(item) {
+                if (apiTestRunning) return;
+                const serviceNo = String(item.serviceNo || item.serviceno || item.service_no || '').trim();
+                const email = String(item.email || item.customerEmail || (item.customer && item.customer.email) || '').trim();
+                const panel = document.getElementById('api-test-panel');
+                const message = document.getElementById('api-test-message');
+                const results = document.getElementById('api-test-results');
+                panel.classList.remove('is-hidden');
+                document.getElementById('api-test-service').textContent = serviceNo;
+                results.replaceChildren();
+                panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (!/^\d{1,32}$/.test(serviceNo) || !/^[^\s/@]+@[^\s/@]+$/.test(email)) {
+                    message.textContent = 'Service No หรือ Email ในรายการไม่ถูกต้อง จึงไม่สามารถทดสอบได้';
+                    return;
+                }
+                apiTestRunning = true;
+                const started = performance.now();
+                for (const [key, label] of diagnosticTests) {
+                    message.textContent = `กำลังทดสอบ ${label}`;
+                    const row = results.insertRow();
+                    row.insertCell().textContent = label;
+                    const status = row.insertCell();
+                    const elapsed = row.insertCell();
+                    status.textContent = 'กำลังทดสอบ...';
+                    try {
+                        const response = await fetch(diagnosticUrl, {
+                            method: 'POST', credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': diagnosticCsrf },
+                            body: JSON.stringify({ test: key, serviceNo: serviceNo, email: email })
+                        });
+                        const result = await response.json();
+                        status.textContent = response.ok ? (result.status ? `HTTP ${result.status}` : result.error || 'ไม่สำเร็จ') : `MIS HTTP ${response.status}`;
+                        status.className = response.ok && result.ok ? 'has-text-success' : 'has-text-danger';
+                        elapsed.textContent = Number.isFinite(result.elapsedMs) ? `${result.elapsedMs.toLocaleString()} ms` : '-';
+                    } catch (error) {
+                        status.textContent = 'ไม่สามารถเชื่อมต่อ MIS ได้';
+                        status.className = 'has-text-danger';
+                        elapsed.textContent = '-';
+                    }
+                }
+                message.textContent = `ทดสอบเสร็จแล้ว ใช้เวลารวม ${((performance.now() - started) / 1000).toFixed(2)} วินาที`;
+                apiTestRunning = false;
+            }
+            {% endif %}
+
             function showState(name) {
                 Object.keys(states).forEach(function (state) {
                     states[state].classList.toggle('is-hidden', state !== name);
@@ -266,6 +331,21 @@
 
             function appendCell(row, tagName, value, column, item) {
                 const cell = document.createElement(tagName);
+                {% if comhealth_admin_menu_visible and config.DEBUG and request.remote_addr in ('127.0.0.1', '::1') %}
+                if (tagName === 'td' && column === 'testApi') {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'button is-small is-warning is-light';
+                    button.textContent = 'Test API';
+                    button.addEventListener('click', function (event) {
+                        event.stopPropagation();
+                        runApiTest(item);
+                    });
+                    cell.appendChild(button);
+                    row.appendChild(cell);
+                    return;
+                }
+                {% endif %}
                 if (tagName === 'td' && column === 'resultLink') {
                     const url = resultUrl(item);
                     if (url) {
@@ -327,9 +407,13 @@
                     if (existingIndex !== -1) columns.splice(existingIndex, 1);
                 });
                 columns.push('resultLink');
+                {% if comhealth_admin_menu_visible and config.DEBUG and request.remote_addr in ('127.0.0.1', '::1') %}
+                columns.push('testApi');
+                {% endif %}
                 columns.push(...statusColumns);
                 const headerLabels = {
                     resultLink: 'ผล online',
+                    testApi: 'ทดสอบ API',
                     lastEmailStatus: 'สถานะส่ง Email ล่าสุด',
                     lastEmailSentBy: 'ชื่อคนส่ง Email',
                     lastEmailSentAt: 'วันเวลาส่ง Email ล่าสุด'
@@ -370,6 +454,7 @@
 
             tableBody.addEventListener('keydown', function (event) {
                 const row = event.target.closest('tr[data-detail-url]');
+                if (event.target.closest('a, button')) return;
                 if (row && (event.key === 'Enter' || event.key === ' ')) {
                     event.preventDefault();
                     window.location.href = row.dataset.detailUrl;

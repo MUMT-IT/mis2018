@@ -9,6 +9,7 @@ import re
 import secrets
 import tempfile
 import time
+import threading
 import unicodedata
 import zipfile
 import xlsxwriter
@@ -19,7 +20,7 @@ from collections import OrderedDict, defaultdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
-from urllib.parse import urljoin
+from urllib.parse import urljoin, quote
 
 import pandas as pd
 import requests
@@ -990,6 +991,44 @@ def approved_labno():
         customer_age=customer_age,
         service_date_display=service_date_display,
     )
+
+
+@comhealth.route('/api/temporary-result-api-test', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def temporary_result_api_test():
+    # Temporary local-only diagnostic; remove after testing.
+    if not current_app.debug or request.remote_addr not in ('127.0.0.1', '::1'):
+        return {'error': 'Not found'}, 404
+    payload = request.get_json(silent=True) or {}
+    service_no = str(payload.get('serviceNo') or '').strip()
+    email = str(payload.get('email') or '').strip()
+    key = payload.get('test')
+    if not re.fullmatch(r'\d{1,32}', service_no) or not re.fullmatch(r'[^\s/@]+@[^\s/@]+', email) or len(email) > 255:
+        return {'error': 'Invalid service number or email'}, 400
+    paths = {
+        'employee': f'/Employees/email/{quote(email, safe="")}',
+        'health_report': f'/HealthReports/approved/{service_no}',
+        'conditions': '/Conditions',
+        'interpretations': '/ConditionInterprets',
+    }
+    if not isinstance(key, str) or key not in paths:
+        return {'error': 'Invalid test'}, 400
+    started = time.perf_counter()
+    try:
+        response = _online_results_api_request('GET', paths[key])
+        result = {'status': response.status_code, 'ok': response.ok,
+                  'elapsedMs': round((time.perf_counter() - started) * 1000)}
+        return result
+    except requests.exceptions.SSLError:
+        error = 'ตรวจสอบ SSL certificate ไม่สำเร็จ'
+    except requests.exceptions.Timeout:
+        error = 'หมดเวลารอ API'
+    except Exception:
+        current_app.logger.exception('Temporary result API test failed')
+        error = 'เรียก API ไม่สำเร็จ ตรวจสอบ server log'
+    return {'status': None, 'ok': False, 'error': error,
+            'elapsedMs': round((time.perf_counter() - started) * 1000)}
 
 
 @comhealth.route('/api/services-by-service-prefix-customer')
@@ -5991,26 +6030,24 @@ def cmslis_email(email):
         if email.strip().lower() != session_email:
             return '<tr><td colspan="2" class="has-text-centered">Unauthorized</td></tr>', 403
 
-    response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
+    try:
+        response = _online_results_api_request(
+            'GET', f'/Employees/email/{quote(email, safe="")}/services'
+        )
+        if response.status_code == 404:
+            return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get('services'), list):
+            raise ValueError('Unexpected employee services response')
+    except (requests.RequestException, ValueError):
+        current_app.logger.exception('Unable to load online result service history')
+        return '<tr><td colspan="2" class="has-text-centered has-text-danger">ไม่สามารถโหลดประวัติการตรวจได้ กรุณาลองใหม่อีกครั้ง</td></tr>'
 
-    if response_employee.status_code != 200:
-        return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
-
-    employee = response_employee.json()
-
-    employee_dob = employee.get("birthDate")
-
-    cmscode = employee.get("cmsCode")
-    if not cmscode:
-        return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
-
-
-    # service วันที่ตรวจ
-    response_services = _online_results_api_request('GET', f'/Employees/{cmscode}/services')
-    services = response_services.json()
+    employee_dob = payload.get('birthDate')
 
     html = ""
-    data = services.get("data", [])
+    data = payload['services']
 
     if not data:
         return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
@@ -6026,7 +6063,7 @@ def cmslis_email(email):
         #อายุตามวันที่ตรวจ
         birth_date = parse_cmslis_birth_date(employee_dob)
         if birth_date:
-            service_date = datetime.strptime(servicedate, "%Y-%m-%dT%H:%M:%S").date()
+            service_date = dt.date()
             age = service_date.year - birth_date.year - (
                     (service_date.month, service_date.day) < (birth_date.month, birth_date.day)
             )
@@ -6142,10 +6179,14 @@ def customer_result(serviceNo, email, servicedate, age=None):
     age_for_api = age if age and str(age).isdigit() else 0
     age_display = age if age and str(age).isdigit() else '-'
     ui = get_health_risk_copy(current_lang)
+    employee_context = TimedJSONWebSignatureSerializer(
+        current_app.config['SECRET_KEY'], salt='comhealth-result-employee-context'
+    ).dumps({'serviceNo': str(serviceNo), 'email': email.lower(), 'sex': employee.get('sex')})
 
     return render_template(
         'comhealth/result.html',
         employee=employee,
+        employee_context=employee_context,
         employee_email=email,
         servicedate_thai=servicedate_thai,
         servicedate_iso=servicedate,
@@ -6266,41 +6307,79 @@ def health_risk_result(serviceNo, email, servicedate, age=None):
     )
 
 
-@lru_cache(maxsize=128)
+_health_report_lock = threading.Lock()
+_health_report_cache = {}
+
+
+def _approved_health_report(service_no):
+    """Share a short-lived approved report across simultaneous page requests."""
+    cache_key = str(service_no)
+    with _health_report_lock:
+        now = time.monotonic()
+        cached = _health_report_cache.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1]
+        response = _online_results_api_request('GET', f'/HealthReports/approved/{cache_key}')
+        response.raise_for_status()
+        report = response.json()
+        if not isinstance(report, dict) or not isinstance(report.get('labs'), list):
+            raise ValueError('Unexpected approved health report format')
+        if str(report.get('serviceNo', '')) != cache_key:
+            raise ValueError('Approved health report service number mismatch')
+        labs = []
+        for item in report['labs']:
+            if not isinstance(item, dict):
+                raise ValueError('Unexpected approved lab result format')
+            row = dict(item)
+            if row.get('isApproved') is False:
+                row['testResult'] = 'Pending approval'
+                row['previousResult1'] = None
+                row['previousResult2'] = None
+            labs.append(row)
+        physical = dict(report.get('physicalExam') or {})
+        systolic, diastolic = physical.get('systolic'), physical.get('diastolic')
+        if systolic is not None and diastolic is not None and '/' not in str(systolic):
+            physical['systolic'] = f'{systolic}/{diastolic}'
+        xray = dict(report.get('xray') or {})
+        if xray.get('isApproved') is False:
+            xray.update(status='Pending approval', chest='Pending approval')
+        elif not xray:
+            xray['status'] = 404
+        elif not xray.get('status'):
+            xray['status'] = xray.get('chest') or '-'
+        normalized = {'labs': labs, 'physical': physical, 'xray': xray}
+        _health_report_cache.clear()
+        _health_report_cache[cache_key] = (time.monotonic() + 2, normalized)
+        return normalized
+
+
 def _load_health_risk_bundle(serviceNo, email, servicedate, age, current_lang):
-    response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
-    employee = response_employee.json()
+    employee = None
+    employee_context = request.args.get('employee_context')
+    if employee_context:
+        try:
+            context = TimedJSONWebSignatureSerializer(
+                current_app.config['SECRET_KEY'], salt='comhealth-result-employee-context'
+            ).loads(employee_context, max_age=1800)
+            if context.get('serviceNo') == str(serviceNo) and context.get('email') == email.lower():
+                employee = {'sex': context.get('sex')}
+        except Exception:
+            current_app.logger.warning('Invalid online result employee context')
+    if employee is None:
+        response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
+        employee = response_employee.json()
 
     age_for_api = age if age and str(age).isdigit() else 0
 
-    try:
-        response_lab = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab_payload = response_lab.json()
-    except Exception:
-        lab_payload = {"data": []}
-
-    try:
-        response_physical = _online_results_api_request('GET', f'/physical-approved/{serviceNo}')
-        physical = response_physical.json()
-    except Exception:
+    health_report = _approved_health_report(serviceNo)
+    physical = health_report['physical']
+    if physical.get('isApproved') is False:
         physical = {}
-
-    try:
-        response_waist = _online_results_api_request('GET', f'/Questionares/waistline/{serviceNo}')
-        waistline_payload = response_waist.json()
-    except Exception:
-        waistline_payload = {}
-
-    physical = {
-        **physical,
-        "waistline": waistline_payload.get("waistline", ""),
-    }
-
-    lab_rows = lab_payload if isinstance(lab_payload, list) else lab_payload.get("data", [])
+    lab_rows = health_report['labs']
     report = build_health_risk_report(
         rows=lab_rows,
         physical=physical,
-        question=waistline_payload,
+        question={'waistline': physical.get('waistline')},
         age=age_for_api,
         gender=employee.get("sex"),
         lang=current_lang,
@@ -6391,8 +6470,7 @@ def employee_physical(serviceNo):
         return access_response
     'phyical น้ำหนัก ส่วนสูง'
     try:
-        reponse_physical = _online_results_api_request('GET', f'/physical-approved/{serviceNo}')
-        physical = reponse_physical.json()
+        physical = _approved_health_report(serviceNo)['physical']
     except:
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
@@ -6427,18 +6505,12 @@ def employee_physical(serviceNo):
             f'<span id="bp_inp" hx-swap-oob="true">{pending_html}</span>'
         )
 
-    try:
-        reponse_waist = _online_results_api_request('GET', f'/Questionares/waistline/{serviceNo}')
-        question = reponse_waist.json()
-    except:
-        return '<tr><td colspan="4">Error loading data</td></tr>'
-
     weight = physical.get("weight","")
     height = physical.get("height","")
     heartrate = physical.get("heartRate","")
     systolic = physical.get("systolic","")
     comment = physical.get("comment","")
-    waistline = physical.get("waistline") or question.get("waistline", "")
+    waistline = physical.get("waistline", "")
     if not waistline:
         waistline = '-'
 
@@ -6515,9 +6587,10 @@ def employee_lab(serviceNo, age, gender):
         return access_response
 
     try:
-        response = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab = response.json()
-    except:
+        health_report = _approved_health_report(serviceNo)
+        lab = health_report['labs']
+    except Exception:
+        current_app.logger.exception('Unable to load approved lab results for serviceNo=%s', serviceNo)
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
     html = ""
@@ -6581,7 +6654,7 @@ def employee_lab(serviceNo, age, gender):
                 previous_date2=format_service_no_date(row.get("previousServiceNo2")),
                 current_lang=current_lang,
             )
-    html += xray_result(serviceNo, current_lang)
+    html += _render_xray_result(health_report['xray'], current_lang)
     html += f'<div id="loader-overlay" class="hidden" hx-swap-oob="true"></div>'
 
     return html
@@ -6594,11 +6667,7 @@ def employee_lab_interpretation(serviceNo, age, gender):
         return access_response
     current_lang = (request.args.get('lang', 'th') or 'th').lower()
     try:
-        response = _online_results_api_request(
-            'GET',
-            f'/Labs/service/test-details-approved/{serviceNo}',
-        )
-        lab = response.json()
+        lab = _approved_health_report(serviceNo)['labs']
     except Exception:
         current_app.logger.exception(
             'Unable to load lab interpretation for serviceNo=%s', serviceNo
@@ -6953,8 +7022,7 @@ def testspecial(serviceNo, gender, age):
     if access_response:
         return access_response
     try:
-        response = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab = response.json()
+        lab = _approved_health_report(serviceNo)['labs']
     except:
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
@@ -7027,14 +7095,17 @@ def xray_result(serviceNo, current_lang=None):
     access_response = _require_online_results_access()
     if access_response:
         return access_response
-    reponse_xray = _online_results_api_request('GET', f'/xray-approved/{serviceNo}')
-    xray =  reponse_xray.json()
+    xray = _approved_health_report(serviceNo)['xray']
+    if current_lang is None:
+        current_lang = (request.args.get('lang', 'th') or 'th').lower()
+    return _render_xray_result(xray, current_lang)
+
+
+def _render_xray_result(xray, current_lang):
     status = xray.get("status")
     chest = xray.get("chest")
     isnormal = xray.get("normal")
 
-    if current_lang is None:
-        current_lang = (request.args.get('lang', 'th') or 'th').lower()
     status_is_pending = str(status or '').strip().lower() == 'pending approval'
     chest_is_pending = str(chest or '').strip().lower() == 'pending approval'
     if status == 404:
