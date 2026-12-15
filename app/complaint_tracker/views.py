@@ -2206,6 +2206,43 @@ def admin_record_complaint_summary():
         'completion_rate': round(completed_count / total_count * 100, 1) if total_count else 0,
         'fiscal_year': selected_fiscal_year + 543
     }
+    close_duration_query = db.session.query(
+        ComplaintRecord.created_at,
+        ComplaintRecord.closed_at
+    ).filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date),
+        ComplaintRecord.closed_at.isnot(None)
+    )
+    close_duration_query = _apply_topic_code_filter(close_duration_query, code[0] if code else None)
+    close_durations = []
+    for created_at, closed_at in close_duration_query.all():
+        if not created_at or not closed_at:
+            continue
+        created_at = created_at.astimezone(localtz) if created_at.tzinfo else localtz.localize(created_at)
+        closed_at = closed_at.astimezone(localtz) if closed_at.tzinfo else localtz.localize(closed_at)
+        duration_days = (closed_at - created_at).total_seconds() / 86400
+        if duration_days >= 0:
+            close_durations.append(duration_days)
+    close_durations.sort()
+    close_duration_count = len(close_durations)
+    if close_duration_count:
+        middle = close_duration_count // 2
+        median_close_days = (
+            close_durations[middle]
+            if close_duration_count % 2
+            else (close_durations[middle - 1] + close_durations[middle]) / 2
+        )
+        summary_stats.update({
+            'average_close_days': round(sum(close_durations) / close_duration_count),
+            'median_close_days': round(median_close_days, 1),
+            'close_duration_count': close_duration_count
+        })
+    else:
+        summary_stats.update({
+            'average_close_days': None,
+            'median_close_days': None,
+            'close_duration_count': 0
+        })
     previous_fiscal_year = selected_fiscal_year - 1
     previous_start_fiscal_date, previous_end_fiscal_date = _fiscal_date_range(previous_fiscal_year)
     previous_summary_query = db.session.query(ComplaintRecord.id).outerjoin(
