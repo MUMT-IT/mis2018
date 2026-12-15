@@ -2,6 +2,36 @@
 
 {% block title %}Lucky Draw{% endblock %}
 
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-draw-won-prizes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .65rem;
+            margin-top: .75rem;
+        }
+        .lucky-draw-won-prize {
+            background: #eff8ff;
+            border: 1px solid #b8dcf5;
+            border-radius: 12px;
+            box-shadow: 0 2px 6px rgba(35, 85, 130, .08);
+            color: #175985;
+            font-size: 1.25rem;
+            font-weight: 700;
+            line-height: 1.4;
+            padding: .8rem 1.1rem;
+        }
+        .lucky-draw-won-prize-value {
+            color: #5f7181;
+            display: block;
+            font-size: .85rem;
+            font-weight: 400;
+            margin-top: .2rem;
+        }
+    </style>
+{% endblock %}
+
 {% block page_content %}
     {% include "staff/nav.html" %}
     <section class="section">
@@ -13,9 +43,6 @@
                     <p class="subtitle is-6">หน้ากิจกรรม Lucky Draw</p>
                 </div>
                 <div class="buttons">
-                    {% if can_manage_lucky_draw %}
-                        <a class="button is-link" href="{{ url_for('staff.lucky_draw_admin') }}">จัดการรอบ Lucky Draw</a>
-                    {% endif %}
                     <a class="button is-light" href="{{ url_for('staff.index') }}">กลับหน้าบุคลากร</a>
                 </div>
             </div>
@@ -33,11 +60,20 @@
                             {% else %}
                                 <p class="has-text-grey">ไม่กำหนดวันและเวลา</p>
                             {% endif %}
-                            {% if draw_round.prizes %}<p class="mt-2">รางวัล: {{ draw_round.prizes|map(attribute='name')|join(' · ') }}</p>{% endif %}
                             <p class="has-text-grey mt-2">จับได้แล้ว {{ (user_draw_counts|default({})).get(draw_round.id, 0) }} จาก {{ draw_round.max_prizes_per_person }} รางวัล</p>
-                            {% for entry in (user_draws|default({})).get(draw_round.id, []) %}
-                                <span class="tag is-info is-light mt-1">{{ entry.prize.name }}</span>
-                            {% endfor %}
+                            {% set round_draws = (user_draws|default({})).get(draw_round.id, []) %}
+                            {% if round_draws %}
+                                <div class="lucky-draw-won-prizes" aria-label="รางวัลที่จับได้แล้ว">
+                                    {% for entry in round_draws %}
+                                        <div class="lucky-draw-won-prize">
+                                            {{ entry.prize.name }}
+                                            {% if entry.prize.value is not none %}
+                                                <span class="lucky-draw-won-prize-value">มูลค่า {{ "{:,.2f}".format(entry.prize.value) }}</span>
+                                            {% endif %}
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                         </div>
                         <div class="media-right">
                             {% if (user_draw_counts|default({})).get(draw_round.id, 0) >= draw_round.max_prizes_per_person %}

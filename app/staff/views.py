@@ -1718,6 +1718,7 @@ def lucky_draw_draw(round_id):
             success=True,
             prize_id=prize.id,
             prize_name=prize.name,
+            prize_value=(f'{prize.value:,.2f}' if prize.value is not None else None),
             user_draw_count=user_draw_count + 1,
             can_draw_again=(
                 user_draw_count + 1 < draw_round.max_prizes_per_person

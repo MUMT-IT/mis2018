@@ -63,6 +63,11 @@
             overflow-wrap: anywhere;
             padding: 1rem 1.25rem;
         }
+        .lucky-result-prize-value {
+            color: #68798a;
+            font-size: .95rem;
+            margin: -.45rem auto 1rem;
+        }
         .lucky-result-revealed {
             animation: lucky-prize-reveal 850ms cubic-bezier(.2, .85, .25, 1.2) both;
         }
@@ -143,6 +148,9 @@
                 <p class="has-text-grey">ใช้โควตาจับรางวัล {{ user_draw_count }} / {{ draw_round.max_prizes_per_person }} ครั้ง</p>
                 <p class="lucky-result-ticker" data-prize-ticker aria-live="polite">กำลังจับรางวัล…</p>
                 <p class="lucky-result-prize" data-prize-result hidden>{{ draw_entry.prize.name }}</p>
+                {% if draw_entry.prize.value is not none %}
+                    <p class="lucky-result-prize-value" data-prize-value hidden>มูลค่า {{ "{:,.2f}".format(draw_entry.prize.value) }}</p>
+                {% endif %}
                 <p class="has-text-grey mt-3">ยินดีด้วย!</p>
                 {% if draw_round.participant_instruction %}
                     <p class="mt-3" style="white-space: pre-line;">{{ draw_round.participant_instruction }}</p>
@@ -162,6 +170,7 @@
             if (!card) return;
             const ticker = card.querySelector('[data-prize-ticker]');
             const result = card.querySelector('[data-prize-result]');
+            const prizeValue = card.querySelector('[data-prize-value]');
             const finalPrize = card.dataset.finalPrize;
             let prizeNames = [];
             try {
@@ -174,12 +183,14 @@
                 card.classList.add('is-revealed');
                 ticker.textContent = 'คุณได้รับรางวัล';
                 result.hidden = false;
+                if (prizeValue) prizeValue.hidden = false;
                 result.classList.add('lucky-result-revealed');
             };
             if (card.dataset.replayAnimation !== 'true') {
                 ticker.textContent = 'คุณได้รับรางวัล';
                 result.textContent = finalPrize;
                 result.hidden = false;
+                if (prizeValue) prizeValue.hidden = false;
                 return;
             }
             if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || prizeNames.length < 2) {
