@@ -1,0 +1,28 @@
+<tr id="session-row-{{ s.id }}">
+    <td>{{ s.start|localdatetime }} - {{ s.end|localdatetime }}</td>
+    <td>{{ s.total_hours }}</td>
+    <td class="content"><ul>{% for e in s.events %}<li>{{ e.room }}</li>{% endfor %}</ul></td>
+    <td class="content"><ul>{% for topic in s.topics %}<li>{{ topic.topic }}</li>{% endfor %}</ul></td>
+    <td><div class="tags">{% for clo in s.clos %}<span class="tag is-rounded is-link is-light">{{ clo.number if clo.number is defined else clo|string|replace('CLO', '') }}</span>{% endfor %}</div></td>
+    <td>{{ s.type_ }}{% if s.desc %}<em>*หมายเหตุ {{ s.desc }}</em>{% endif %}</td>
+    <td><div class="tags session-instructor-tags">
+        {% for i in s.instructors %}
+            <a href="{{ url_for('eduqa.view_session_detail', session_id=s.id, course_id=course.id, instructor_id=i.id) }}"><span class="tag is-rounded is-info is-light is-small">{{ i.fullname }}</span></a>
+        {% endfor %}
+    </div></td>
+    <td><div class="course-table-actions">
+        <a class="course-table-action" hx-get="{{ url_for('eduqa.edit_session', session_id=s.id, course_id=course.id) }}" hx-target="#add-session-modal" hx-swap="innerHTML"><span class="icon"><i class="fas fa-pencil-alt"></i></span></a>
+        <a class="course-table-action" href="{{ url_for('eduqa.delete_session', session_id=s.id) }}"
+           hx-delete="{{ url_for('eduqa.delete_session', session_id=s.id) }}"
+           hx-target="closest tr" hx-swap="outerHTML"
+           hx-confirm="ยืนยันการลบกิจกรรมนี้หรือไม่?">
+            <span class="icon"><i class="far fa-trash-alt has-text-danger"></i></span>
+        </a>
+        <a class="course-table-action" href="{{ url_for('eduqa.add_session_detail', course_id=course.id, session_id=s.id) }}"><span class="icon"><i class="far fa-star has-text-warning"></i></span></a>
+        <a class="course-table-action" href="{{ url_for('eduqa.duplicate_session', course_id=course.id, session_id=s.id) }}"
+           hx-post="{{ url_for('eduqa.duplicate_session', course_id=course.id, session_id=s.id) }}"
+           hx-target="closest tr" hx-swap="afterend">
+            <span class="icon"><i class="far fa-copy has-text-info"></i></span>
+        </a>
+    </div></td>
+</tr>

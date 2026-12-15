@@ -2,6 +2,7 @@
 {% block title %}MUMT MIS: Quality Assurance for Education {% endblock %}
 {% block head %}
 {{ super() }}
+    <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/daterangepicker/daterangepicker.css" />
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
     <style>
         #app.course-detail-page {
@@ -788,7 +789,7 @@
                     </div>
                     <div class="card-content">
                         <div id="eval-result"></div>
-                        <table class="table is-striped is-bordered">
+                        <table id="instructor-hours-table" class="table is-striped is-bordered">
                             <thead>
                             <th>ชื่อ</th>
                             <th>สังกัด</th>
@@ -797,7 +798,7 @@
                             <th>ผลประเมินการสอน</th>
                             <th>ลบ</th>
                             </thead>
-                            <tbody>
+                            <tbody id="instructor-hours-body">
                             {% for asc in course.course_instructor_associations %}
                                 <tr>
                                     <td>
@@ -812,7 +813,7 @@
                                         {{ asc.role.role }}
                                     </td>
                                     <td>
-                                        {{ asc.instructor|total_hours(course.id)}}
+                                        <span id="instructor-hours-{{ asc.instructor.id }}">{{ asc.instructor|total_hours(course.id) }}</span>
                                     </td>
                                     <td>
                                         {% if current_user == asc.instructor.account or course.has_admin(current_user.instructor) %}
@@ -881,12 +882,12 @@
                 <div class="card mb-4">
                     <div class="card-header">
                         <div class="card-header-title">
-                            <h1 class="title is-size-5">การเรียนการสอนในห้องเรียน</h1>
+                            <h1 id="classroom-teaching" class="title is-size-5">การเรียนการสอนในห้องเรียน</h1>
                         </div>
                     </div>
                     <div class="card-content">
                         <div class="course-sessions-table-wrap">
-                        <table class="table is-striped is-bordered is-fullwidth course-sessions-table">
+                        <table id="classroom-session-table" class="table is-striped is-bordered is-fullwidth course-sessions-table">
                             <thead>
                             <th>วันที่</th>
                             <th>เวลา</th>
@@ -897,87 +898,16 @@
                             <th>ผู้สอน<br><span class="has-text-weight-normal">คลิกชื่อเพื่อดูบทบาทหน้าที่</span></th>
                             <th></th>
                             </thead>
-                            <tbody>
-                            {% for s in course.sessions|sort(attribute='start') %}
-                                <tr>
-                                    <td>{{s.start|localdatetime}} - {{ s.end|localdatetime }}</td>
-                                    <td>
-                                        {{ s.total_hours }}
-                                    </td>
-                                    <td class="content">
-                                        <ul>
-                                            {% for e in s.events %}
-                                                <li>{{ e.room }}</li>
-                                            {% endfor %}
-                                        </ul>
-                                    </td>
-                                    <td class="content">
-                                        <ul>
-                                            {% for topic in s.topics %}
-                                                <li>
-                                                    {{ topic.topic }}
-                                                </li>
-                                            {% endfor %}
-                                        </ul>
-                                    </td>
-                                    <td>
-                                        <div class="tags">
-                                            {% for clo in s.clos %}
-                                                <span class="tag is-rounded is-link is-light">{{ clo.number if clo.number is defined else clo|string|replace('CLO', '') }}</span>
-                                            {% endfor %}
-                                        </div>
-                                    </td>
-                                    <td>
-                                        {{s.type_}}
-                                        {% if s.desc %}
-                                        <em>
-                                            *หมายเหตุ {{ s.desc }}
-                                        </em>
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        <div class="tags session-instructor-tags">
-                                            {% for i in s.instructors %}
-                                                <a href="{{ url_for('eduqa.view_session_detail', session_id=s.id, course_id=course.id, instructor_id=i.id) }}">
-                                                    <span class="tag is-rounded is-info is-light is-small">{{ i.fullname }}</span>
-                                                </a>
-                                            {% endfor %}
-                                        </div>
-                                    </td>
-                                    <td>
-                                        <div class="course-table-actions">
-                                            <a class="course-table-action"
-                                               href="{{ url_for('eduqa.edit_session', session_id=s.id, course_id=course.id) }}">
-                                                <span class="icon">
-                                                    <i class="fas fa-pencil-alt"></i>
-                                                </span>
-                                            </a>
-                                            <a class="course-table-action"
-                                               href="{{ url_for('eduqa.delete_session', session_id=s.id) }}">
-                                                <span class="icon">
-                                                    <i class="far fa-trash-alt has-text-danger"></i>
-                                                </span>
-                                            </a>
-                                            <a class="course-table-action"
-                                               href="{{ url_for('eduqa.add_session_detail', course_id=course.id, session_id=s.id) }}">
-                                                <span class="icon">
-                                                    <i class="far fa-star has-text-warning"></i>
-                                                </span>
-                                            </a>
-                                            <a href="{{ url_for('eduqa.duplicate_session', course_id=course.id, session_id=s.id) }}"
-                                               class="course-table-action">
-                                                <span class="icon">
-                                                  <i class="far fa-copy has-text-info"></i>
-                                                </span>
-                                            </a>
-                                        </div>
-                                    </td>
-                                </tr>
+                            <tbody id="classroom-session-rows">
+                            {% for s in course.sessions|sort(attribute='start_sort_key') %}
+                                {% include 'eduqa/partials/session_table_row.html' %}
                             {% endfor %}
-                            <tr>
+                            <tr id="classroom-session-add-row">
                                 <td colspan="8">
                                     <div class="buttons is-centered">
-                                        <a href="{{ url_for('eduqa.add_session', course_id=course.id) }}"
+                                        <div id="add-session-modal"></div>
+                                        <a hx-get="{{ url_for('eduqa.add_session', course_id=course.id) }}"
+                                           hx-target="#add-session-modal" hx-swap="innerHTML"
                                            class="button is-primary is-rounded">
                                                 <span class="icon">
                                                     <i class="fas fa-plus"></i>
@@ -1300,6 +1230,14 @@
         }
     })
     $(document).ready(function () {
+        document.body.addEventListener('updateInstructorHours', function(event) {
+            const updates = event.detail?.updateInstructorHours || event.detail?.value || event.detail || {}
+            Object.entries(updates).forEach(([instructorId, hours]) => {
+                if (typeof hours !== 'string') return
+                const target = document.getElementById('instructor-hours-' + instructorId)
+                if (target) target.textContent = hours
+            })
+        })
         document.body.addEventListener('htmx:configRequest', function(evt) {
             evt.detail.headers['X-CSRF-Token'] = {{ csrf_token()|tojson|safe }}; // add a new parameter into the mix
         });

@@ -138,6 +138,12 @@
                                     </div>
                                 </div>
                                 <div class="field">
+                                    <label class="label">{{ form.duration.label }}</label>
+                                    <div class="control">
+                                        {{ form.duration(class="input", type="number", min="0", step="1") }}
+                                    </div>
+                                </div>
+                                <div class="field">
                                     <label class="label">{{ form.type_.label }}</label>
                                     <div class="control">
                                         <div class="select">
@@ -204,6 +210,7 @@
                 timePickerIncrement: 15,
                 timePicker24Hour: true,
                 showDropdowns: true,
+                autoUpdateInput: false,
                 {% if form.start.data %}
                     startDate: moment({{ form.start.data.isoformat()|tojson|safe }}),
                 {% else %}
@@ -213,12 +220,16 @@
                     format: DATETIME_FORMAT
                 }
             });
+            $('input[name="start"]').on('apply.daterangepicker', function (_event, picker) {
+                $(this).val(picker.startDate.format(DATETIME_FORMAT))
+            })
             $('input[name="end"]').daterangepicker({
                 singleDatePicker: true,
                 timePicker: true,
                 timePickerIncrement: 15,
                 timePicker24Hour: true,
                 showDropdowns: true,
+                autoUpdateInput: false,
                 {% if form.end.data %}
                     startDate: moment({{ form.end.data.isoformat()|tojson|safe }}),
                 {% else %}
@@ -228,6 +239,19 @@
                     format: DATETIME_FORMAT
                 }
             });
+            $('input[name="end"]').on('apply.daterangepicker', function (_event, picker) {
+                $(this).val(picker.startDate.format(DATETIME_FORMAT))
+            })
+            const updateDuration = function () {
+                let startDateTime = moment($('input[name="start"]').val(), DATETIME_FORMAT, true)
+                let endDateTime = moment($('input[name="end"]').val(), DATETIME_FORMAT, true)
+                $('input[name="duration"]').val(
+                    startDateTime.isValid() && endDateTime.isValid() && endDateTime.isAfter(startDateTime)
+                        ? Math.floor(endDateTime.diff(startDateTime, 'minutes', true))
+                        : ''
+                )
+            }
+            $('input[name="start"], input[name="end"]').on('input change apply.daterangepicker', updateDuration)
             $('input[name="start"]').change(function () {
                 $('input[name="end"]').data('daterangepicker')
                     .setStartDate(moment($(this).val(), DATETIME_FORMAT).add(2, 'hours'))

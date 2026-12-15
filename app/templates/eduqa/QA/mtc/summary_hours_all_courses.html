@@ -13,13 +13,13 @@
 <section class="section" id="app">
     <div class="container">
         <h1 class="title has-text-centered">จำนวนชั่วโมงสอนตามตารางสอนรายวิชา</h1>
-        <h1 class="subtitle has-text-centered">ปี {{ year + 543 }}</h1>
+        <h1 class="subtitle has-text-centered">ปีการศึกษา {{ year }}</h1>
         <div class="tabs is-boxed">
           <ul>
               {% for y in years %}
                 <li {% if y == year %} class="is-active" {% endif %}>
                     <a href="{{ url_for('eduqa.show_hours_summary_by_year', revision_id=revision_id, year=y) }}">
-                        {{ y + 543 }}
+                        {{ y }}
                     </a>
                 </li>
               {% endfor %}
@@ -29,10 +29,18 @@
         <div class="column container">
             <table class="table is-striped" id="myTable">
                 <thead>
+                <tr>
                 <th>ผู้สอน</th>
                 {% for col in sum_hours.columns %}
-                    <th>{{ col }}</th>
+                    <th>
+                        {{ col }}
+                        {% if col != 'All' and course_credits.get(col) %}
+                            <br><small>{{ course_credits[col][0] + course_credits[col][1] }} (บรรยาย {{ course_credits[col][0] }}, ปฏิบัติ {{ course_credits[col][1] }})</small>
+                        {% endif %}
+                    </th>
                 {% endfor %}
+                <th>Hour-per-week</th>
+                </tr>
                 </thead>
                 <tbody>
                 {% for idx, row in sum_hours.iterrows() %}
@@ -42,6 +50,7 @@
                             {% for c in row %}
                                 <td>{{ c }}</td>
                             {% endfor %}
+                            <td>{{ "%.2f"|format(row['All'] / 40.0) if row['All'] is number else '' }}</td>
                         </tr>
                     {% endif %}
                 {% endfor %}
@@ -67,16 +76,13 @@
 {{ super() }}
 <script>
     $(document).ready(function() {
-    let table = $('#myTable').DataTable( {
-        scrollX:        true,
-        scrollCollapse: true,
-        paging:         true,
-        pageLength: 10,
-        ordering: true,
-        fixedColumns: {
-            leftColumns: 1
-        }
-        } );
+        let table = $('#myTable').DataTable({
+            scrollX: true,
+            scrollCollapse: true,
+            paging: true,
+            pageLength: 10,
+            ordering: true
+        });
     });
 </script>
 {% endblock %}

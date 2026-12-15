@@ -1,0 +1,135 @@
+<div class="modal is-active" id="add-session-modal-dialog">
+    <div class="modal-background" data-close-session-modal></div>
+    <div class="modal-card" style="width: min(900px, 95vw); height: 90vh; display: flex; flex-direction: column;">
+        <header class="modal-card-head">
+            <p class="modal-card-title">{% if session_id %}แก้ไขกิจกรรมการเรียนรู้{% else %}เพิ่มกิจกรรมการเรียนรู้{% endif %}</p>
+            <button type="button" class="delete" aria-label="close" data-close-session-modal></button>
+        </header>
+        <form method="post"
+              {% if session_id %}
+                  hx-post="{{ url_for('eduqa.edit_session', course_id=course.id, session_id=session_id) }}"
+              {% else %}
+                  hx-post="{{ url_for('eduqa.add_session', course_id=course.id) }}"
+              {% endif %}
+              hx-target="#add-session-modal" hx-swap="innerHTML"
+              hx-select-oob="#instructor-hours-body:innerHTML,#classroom-session-rows:innerHTML"
+              style="display: flex; flex-direction: column; min-height: 0; flex: 1;">
+            {{ form.hidden_tag() }}
+            <section class="modal-card-body" style="overflow-y: auto; min-height: 0; flex: 1;">
+                <div class="field">
+                    <label class="label">ห้องสำหรับกิจกรรม</label>
+                    <div id="room_events">
+                        {% for event_form in form.events %}
+                            <div class="field">
+                                {{ event_form.room(class="js-example-basic-single") }}
+                                <span id="availability-{{ event_form.room.name }}"></span>
+                                {{ event_form.request(class="input", placeholder=event_form.request.label.text) }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">หัวข้อที่สอน</label>
+                    <div id="topics">
+                        {% for topic_form in form.topics %}
+                            {{ topic_form.topic(class="input", placeholder=topic_form.topic.label.text) }}
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.clos.label }}</label>
+                    {{ form.clos() }}
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.start.label }}</label>
+                    <div class="field has-addons">
+                        <div class="control is-expanded">
+                            {{ form.start(class="input js-session-datetime", type="text", autocomplete="off", placeholder="เว้นว่างได้") }}
+                        </div>
+                        <div class="control">
+                            <button type="button" class="button" data-clear-date="start">ล้าง</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.end.label }}</label>
+                    <div class="field has-addons">
+                        <div class="control is-expanded">
+                            {{ form.end(class="input js-session-datetime", type="text", autocomplete="off", placeholder="เว้นว่างได้") }}
+                        </div>
+                        <div class="control">
+                            <button type="button" class="button" data-clear-date="end">ล้าง</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.duration.label }}</label>
+                    {{ form.duration(class="input", type="number", min="0", step="1") }}
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.type_.label }}</label>
+                    <div class="select">{{ form.type_ }}</div>
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.format.label }}</label>
+                    <div class="select">{{ form.format() }}</div>
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.desc.label }}</label>
+                    {{ form.desc(class="input") }}
+                </div>
+                <div class="field">
+                    <label class="label">{{ form.instructors.label }}</label>
+                    {{ form.instructors() }}
+                </div>
+            </section>
+            <footer class="modal-card-foot">
+                <button type="button" class="button" data-close-session-modal>ยกเลิก</button>
+                <button type="submit" class="button is-success">บันทึก</button>
+            </footer>
+        </form>
+    </div>
+</div>
+<script>
+    (() => {
+        const modal = document.getElementById('add-session-modal-dialog')
+        modal.querySelectorAll('[data-close-session-modal]').forEach(button => {
+            button.addEventListener('click', () => modal.remove())
+        })
+        document.body.addEventListener('closeSessionModal', () => modal.remove(), { once: true })
+        const format = 'DD-MM-YYYY HH:mm:ss'
+        const updateDuration = () => {
+            const start = moment(modal.querySelector('input[name="start"]').value, format, true)
+            const end = moment(modal.querySelector('input[name="end"]').value, format, true)
+            const duration = modal.querySelector('input[name="duration"]')
+            duration.value = start.isValid() && end.isValid() && end.isAfter(start)
+                ? Math.floor(end.diff(start, 'minutes', true))
+                : ''
+        }
+        modal.querySelectorAll('.js-session-datetime').forEach(input => $(input).daterangepicker({
+            singleDatePicker: true,
+            timePicker: true,
+            timePickerIncrement: 15,
+            timePicker24Hour: true,
+            showDropdowns: true,
+            autoUpdateInput: false,
+            locale: { format }
+        }).on('apply.daterangepicker', function (_event, picker) {
+            $(this).val(picker.startDate.format(format))
+            updateDuration()
+        }))
+        modal.querySelectorAll('.js-session-datetime').forEach(input => {
+            input.addEventListener('input', updateDuration)
+            input.addEventListener('change', updateDuration)
+        })
+        modal.querySelectorAll('[data-clear-date]').forEach(button => {
+            button.addEventListener('click', () => {
+                const input = modal.querySelector(`input[name="${button.dataset.clearDate}"]`)
+                input.value = ''
+                input.dispatchEvent(new Event('change', { bubbles: true }))
+                updateDuration()
+            })
+        })
+        modal.querySelectorAll('.js-example-basic-single').forEach(select => $(select).select2({ dropdownParent: $('#add-session-modal-dialog') }))
+    })()
+</script>

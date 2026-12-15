@@ -450,13 +450,13 @@
                             <th>รายงานผล</th>
                             </thead>
                             <tbody>
-                            {% for s in course.sessions|sort(attribute='start') %}
+                            {% for s in course.sessions|sort(attribute='start_sort_key') %}
                                 <tr>
                                     <td>{{s.start|localdatetime}} - {{ s.end|localdatetime }}</td>
                                     <td>
                                         {{ s.total_hours }}
                                         <span class="tag is-info">
-                                        {{s.duration or s.total_minutes }}/{{ s.total_minutes }}
+                                        {{s.total_minutes }}/{{ s.scheduled_minutes }}
                                         </span>
                                     </td>
                                     <td class="content">
@@ -531,10 +531,10 @@
                                         <th>ร้อยละของหัวข้อที่สอนจริง</th>
                                         </thead>
                                         <tbody>
-                                        <td>{{ course.total_minutes }}</td>
+                                        <td>{{ course.scheduled_total_minutes }}</td>
                                         <td>{{ course.total_duration }}</td>
-                                        {% if course.total_minutes %}
-                                            <td>{{ "%.1f"|format(course.total_duration/course.total_minutes*100) }}</td>
+                                        {% if course.scheduled_total_minutes %}
+                                            <td>{{ "%.1f"|format(course.total_duration/course.scheduled_total_minutes*100) }}</td>
                                         {% else %}
                                             <td>0%</td>
                                         {% endif %}

@@ -26,7 +26,7 @@ from sqlalchemy import extract, or_, func
 from . import eduqa_bp as edu
 from app.eduqa.forms import *
 from app.room_scheduler.models import EventCategory
-from app.staff.models import StaffAccount, StaffPersonalInfo
+from app.staff.models import StaffAccount, StaffPersonalInfo, StaffAcademicPositionRecord
 from app.roles import education_permission
 from app.dynamic_forms.forms import create_assignment_form
 from app.dynamic_forms.models import (DynamicForm, DynamicFormAssignment,
@@ -41,6 +41,8 @@ localtz = timezone('Asia/Bangkok')
 
 
 def is_datetime_valid(start, end):
+    if start is None or end is None:
+        return True
     if start > end:
         flash(u'วันเริ่มกิจกรรมมาหลังวันสิ้นสุดกิจกรรมโปรดแก้ไขข้อมูล', 'warning')
         return False
@@ -49,6 +51,17 @@ def is_datetime_valid(start, end):
         return False
     else:
         return True
+
+
+def instructor_total_hours(instructor, course_id):
+    total_seconds = 0
+    for teaching_session in instructor.sessions.filter_by(course_id=course_id):
+        detail = EduQACourseSessionDetail.query.filter_by(
+            session_id=teaching_session.id, staff_id=instructor.account.id
+        ).first()
+        factor = detail.factor if detail and detail.factor else 1
+        total_seconds += teaching_session.total_seconds * factor
+    return u'{} ชม. {} นาที'.format(total_seconds // 3600, (total_seconds // 60) % 60)
 
 
 @edu.route('/qa/')
@@ -1749,24 +1762,29 @@ def add_session(course_id):
     InstructorForm = create_instructors_form(course)
     event_category = EventCategory.query.filter_by(category='การเรียนการสอน').first()
     form = InstructorForm()
+    if request.method == 'GET' and request.headers.get('HX-Request'):
+        return render_template('eduqa/partials/session_add_modal.html', form=form, course=course)
     if request.method == 'POST':
         for event_form in form.events:
-            event_form.start.data = arrow.get(form.start.data, 'Asia/Bangkok').datetime
-            event_form.end.data = arrow.get(form.end.data, 'Asia/Bangkok').datetime
-            event_form.category.data = event_category
-            event_form.title.data = f'{course.en_code}'
-            event_form.datetime.data = DateTimeRange(lower=event_form.start.data,
-                                                     upper=event_form.end.data,
-                                                     bounds='[]')
+            if form.start.data and form.end.data:
+                event_form.start.data = arrow.get(form.start.data, 'Asia/Bangkok').datetime
+                event_form.end.data = arrow.get(form.end.data, 'Asia/Bangkok').datetime
+                event_form.category.data = event_category
+                event_form.title.data = f'{course.en_code}'
+                event_form.datetime.data = DateTimeRange(lower=event_form.start.data,
+                                                         upper=event_form.end.data,
+                                                         bounds='[]')
         if form.validate_on_submit():
             new_session = EduQACourseSession()
             form.populate_obj(new_session)
             new_session.course = course
-            new_session.start = arrow.get(form.start.data, 'Asia/Bangkok').datetime
-            new_session.end = arrow.get(form.end.data, 'Asia/Bangkok').datetime
+            new_session.start = arrow.get(form.start.data, 'Asia/Bangkok').datetime if form.start.data else None
+            new_session.end = arrow.get(form.end.data, 'Asia/Bangkok').datetime if form.end.data else None
             if not is_datetime_valid(new_session.start, new_session.end):
                 form.start.data = new_session.start
                 form.end.data = new_session.end
+                if request.headers.get('HX-Request'):
+                    return render_template('eduqa/partials/session_add_modal.html', form=form, course=course)
                 return render_template('eduqa/QA/session_edit.html',
                                        form=form, course=course, localtz=localtz)
             course.updated_at = arrow.now('Asia/Bangkok').datetime
@@ -1774,9 +1792,15 @@ def add_session(course_id):
             db.session.add(new_session)
             db.session.commit()
             flash(u'เพิ่มรายการสอนเรียบร้อยแล้ว', 'success')
-            return redirect(url_for('eduqa.show_course_detail', course_id=course.id))
+            if request.headers.get('HX-Request'):
+                response = make_response(show_course_detail(course.id))
+                response.headers['HX-Reswap'] = 'none'
+                return response
+            return redirect(url_for('eduqa.show_course_detail', course_id=course.id) + '#classroom-teaching')
         else:
             flash(u'เกิดปัญหาในการบันทึกข้อมูล', 'warning')
+            if request.headers.get('HX-Request'):
+                return render_template('eduqa/partials/session_add_modal.html', form=form, course=course)
     return render_template('eduqa/QA/session_edit.html', form=form, course=course, localtz=localtz)
 
 
@@ -1788,35 +1812,49 @@ def edit_session(course_id, session_id):
     a_session = EduQACourseSession.query.get(session_id)
     InstructorForm = create_instructors_form(course)
     form = InstructorForm(obj=a_session)
+    if request.method == 'GET' and request.headers.get('HX-Request'):
+        return render_template('eduqa/partials/session_add_modal.html', form=form, course=course,
+                               session_id=session_id)
     if request.method == 'POST':
         for event_form in form.events:
             if event_form.room.data:
                 event_form.category.data = event_category
-                event_form.start.data = arrow.get(form.start.data, 'Asia/Bangkok').datetime
-                event_form.end.data = arrow.get(form.end.data, 'Asia/Bangkok').datetime
-                event_form.title.data = f'{course.en_code}'
-                event_form.datetime.data = DateTimeRange(lower=event_form.start.data,
-                                                         upper=event_form.end.data,
-                                                         bounds='[]')
+                if form.start.data and form.end.data:
+                    event_form.start.data = arrow.get(form.start.data, 'Asia/Bangkok').datetime
+                    event_form.end.data = arrow.get(form.end.data, 'Asia/Bangkok').datetime
+                    event_form.title.data = f'{course.en_code}'
+                    event_form.datetime.data = DateTimeRange(lower=event_form.start.data,
+                                                             upper=event_form.end.data,
+                                                             bounds='[]')
         if form.validate_on_submit():
             form.populate_obj(a_session)
             a_session.course = course
             course.updater = current_user
-            a_session.start = arrow.get(form.start.data, 'Asia/Bangkok').datetime
-            a_session.end = arrow.get(form.end.data, 'Asia/Bangkok').datetime
+            a_session.start = arrow.get(form.start.data, 'Asia/Bangkok').datetime if form.start.data else None
+            a_session.end = arrow.get(form.end.data, 'Asia/Bangkok').datetime if form.end.data else None
             if not is_datetime_valid(a_session.start, a_session.end):
                 form.start.data = a_session.start
                 form.end.data = a_session.end
+                if request.headers.get('HX-Request'):
+                    return render_template('eduqa/partials/session_add_modal.html', form=form, course=course,
+                                           session_id=session_id)
                 return render_template('eduqa/QA/session_edit.html',
                                        form=form, course=course, localtz=localtz)
             course.updated_at = arrow.now('Asia/Bangkok').datetime
             db.session.add(a_session)
             db.session.commit()
             flash(u'แก้ไขรายการสอนเรียบร้อยแล้ว', 'success')
-            return redirect(url_for('eduqa.show_course_detail', course_id=course.id))
+            if request.headers.get('HX-Request'):
+                response = make_response(show_course_detail(course.id))
+                response.headers['HX-Reswap'] = 'none'
+                return response
+            return redirect(url_for('eduqa.show_course_detail', course_id=course.id) + '#classroom-teaching')
         else:
             for field, error in form.errors.items():
                 flash('{}: {}'.format(field, error), 'danger')
+            if request.headers.get('HX-Request'):
+                return render_template('eduqa/partials/session_add_modal.html', form=form, course=course,
+                                       session_id=session_id)
     return render_template('eduqa/QA/session_edit.html', form=form, course=course, session_id=session_id,
                            localtz=localtz)
 
@@ -1852,6 +1890,8 @@ def duplicate_session(course_id, session_id):
         desc=a_session.desc,
         instructors=a_session.instructors,
         format=a_session.format,
+        duration=a_session.duration,
+        clos=a_session.clos,
     )
     for topic in a_session.topics:
         new_topic = EduQACourseSessionTopic(
@@ -1864,20 +1904,46 @@ def duplicate_session(course_id, session_id):
     db.session.add(new_session)
     db.session.commit()
     flash(u'เพิ่มรายการสอนเรียบร้อยแล้ว', 'success')
+    if request.method == 'POST' and request.headers.get('HX-Request'):
+        instructor_hours = {
+            str(association.instructor.id): instructor_total_hours(association.instructor, course.id)
+            for association in course.course_instructor_associations
+        }
+        response = make_response(render_template('eduqa/partials/session_table_row.html',
+                                                 s=new_session, course=course))
+        response.headers['HX-Trigger-After-Swap'] = json.dumps({
+            'updateInstructorHours': instructor_hours,
+        })
+        return response
     return redirect(url_for('eduqa.show_course_detail', course_id=course.id))
 
 
-@edu.route('/qa/sessions/<int:session_id>')
+@edu.route('/qa/sessions/<int:session_id>', methods=['GET', 'DELETE'])
 @login_required
 def delete_session(session_id):
     a_session = EduQACourseSession.query.get(session_id)
-    course_id = a_session.course.id
-    if a_session:
-        db.session.delete(a_session)
-        db.session.commit()
-        flash(u'ลบรายการเรียบร้อยแล้ว', 'success')
-    else:
-        flash(u'ไม่พบรายการ', 'warning')
+    if not a_session:
+        if request.method == 'DELETE' and request.headers.get('HX-Request'):
+            return make_response('', 404)
+        abort(404)
+    course = a_session.course
+    course_id = course.id
+    instructors_to_refresh = list(a_session.instructors)
+    db.session.delete(a_session)
+    db.session.commit()
+    flash(u'ลบรายการเรียบร้อยแล้ว', 'success')
+    if request.method == 'DELETE' and request.headers.get('HX-Request'):
+        instructor_hours = {
+            str(association.instructor.id): instructor_total_hours(association.instructor, course_id)
+            for association in course.course_instructor_associations
+            if association.instructor in instructors_to_refresh
+        }
+        response = make_response('')
+        response.headers['HX-Reswap'] = 'delete'
+        response.headers['HX-Trigger-After-Swap'] = json.dumps({
+            'updateInstructorHours': instructor_hours,
+        })
+        return response
     return redirect(url_for('eduqa.show_course_detail', course_id=course_id))
 
 
@@ -2859,76 +2925,116 @@ def edit_clo_plo(clo_id):
     return render_template('eduqa/partials/clo_plo_form_modal.html', form=form, clo_id=clo_id)
 
 
+def _get_teaching_hours_summary_rows(revision_id, year=None):
+    query = EduQACourseSession.query.join(EduQACourseSession.course).filter(
+        EduQACourse.revision_id == revision_id
+    ).options(
+        joinedload(EduQACourseSession.course),
+        selectinload(EduQACourseSession.instructors)
+        .joinedload(EduQAInstructor.account)
+        .joinedload(StaffAccount.personal_info)
+        .joinedload(StaffPersonalInfo.job_position),
+        selectinload(EduQACourseSession.instructors)
+        .joinedload(EduQAInstructor.account)
+        .joinedload(StaffAccount.personal_info)
+        .selectinload(StaffPersonalInfo.academic_positions)
+        .joinedload(StaffAcademicPositionRecord.position)
+    )
+    if year is not None:
+        query = query.filter(EduQACourse.academic_year == year)
+
+    sessions = query.all()
+    if not sessions:
+        return []
+
+    session_ids = [session.id for session in sessions]
+    factors = {}
+    for detail in EduQACourseSessionDetail.query.filter(
+            EduQACourseSessionDetail.session_id.in_(session_ids)
+    ).order_by(EduQACourseSessionDetail.id).all():
+        factors.setdefault((detail.session_id, detail.staff_id), detail.factor or 1)
+
+    rows = []
+    for course_session in sessions:
+        for instructor in course_session.instructors:
+            rows.append({
+                'course': course_session.course.en_code,
+                'instructor': instructor.account.personal_info.fullname,
+                'seconds': course_session.total_seconds * factors.get(
+                    (course_session.id, instructor.account_id), 1
+                )
+            })
+    return rows
+
+
+def _build_teaching_hours_summary(rows, per_40_hours=False):
+    if not rows:
+        return pd.DataFrame()
+    summary = pd.DataFrame(rows).pivot_table(
+        index='instructor',
+        columns='course',
+        values='seconds',
+        aggfunc='sum',
+        margins=True
+    )
+    if per_40_hours:
+        return summary.apply(lambda column: (column // 3600) / 40.0).fillna('')
+    return summary.apply(lambda column: column // 3600).fillna('')
+
+
+def _get_course_credits(revision_id, year=None):
+    courses = EduQACourse.query.filter_by(revision_id=revision_id)
+    if year is not None:
+        courses = courses.filter_by(academic_year=year)
+    return {
+        course.en_code: (course.lecture_credit or 0, course.lab_credit or 0)
+        for course in courses.with_entities(
+            EduQACourse.en_code,
+            EduQACourse.lecture_credit,
+            EduQACourse.lab_credit
+        ).all()
+    }
+
+
 @edu.route('/qa/revisions/<int:revision_id>/summary/hours')
 @login_required
 def show_hours_summary_all(revision_id):
     revision = EduQACurriculumnRevision.query.get(revision_id)
-    data = []
-    for session in EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)).all():
-        for instructor in session.instructors:
-            session_detail = session.details.filter_by(staff_id=instructor.account_id).first()
-            if session_detail:
-                factor = session_detail.factor if session_detail.factor else 1
-            else:
-                factor = 1
-            d = {'course': session.course.en_code,
-                 'instructor': instructor.account.personal_info.fullname,
-                 'seconds': session.total_seconds * factor
-                 }
-            data.append(d)
-    df = pd.DataFrame(data)
-    sum_hours = df.pivot_table(index='instructor',
-                               columns='course',
-                               values='seconds',
-                               aggfunc='sum',
-                               margins=True).apply(lambda x: (x // 3600) / 40.0).fillna('')
+    rows = _get_teaching_hours_summary_rows(revision_id)
+    sum_hours = _build_teaching_hours_summary(rows, per_40_hours=True)
     return render_template('eduqa/QA/mtc/summary_hours_all_courses.html',
                            sum_hours=sum_hours,
+                           course_credits=_get_course_credits(revision_id),
                            revision_id=revision_id)
 
 
 @edu.route('/qa/teaching-hours-summary')
 @login_required
 def teaching_hours_index():
-    records = []
-    for rev in EduQACurriculumnRevision.query.all():
-        records.append(rev)
+    records = EduQACurriculumnRevision.query.all()
     return render_template('eduqa/QA/teaching_hours_index.html', records=records)
 
 
 @edu.route('/qa/revisions/<int:revision_id>/summary/yearly')
 @login_required
 def show_hours_summary_by_year(revision_id):
-    year = request.args.get('year', type=int)
+    year = request.args.get('year')
     revision = EduQACurriculumnRevision.query.get(revision_id)
-    data = []
-    all_years = EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)) \
-        .with_entities(extract('year', EduQACourseSession.start)).distinct()
-    all_years = sorted([int(y[0]) for y in all_years])
+    all_years = EduQACourse.query.filter_by(revision_id=revision_id) \
+        .filter(EduQACourse.academic_year.isnot(None), EduQACourse.academic_year != '') \
+        .with_entities(EduQACourse.academic_year).distinct()
+    all_years = sorted(str(y[0]) for y in all_years)
     if all_years:
-        if not year:
+        if year not in all_years:
             year = all_years[0]
-        for session in EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)) \
-                .filter(extract('year', EduQACourseSession.start) == year):
-            for instructor in session.instructors:
-                session_detail = session.details.filter_by(staff_id=instructor.account_id).first()
-                if session_detail:
-                    factor = session_detail.factor if session_detail.factor else 1
-                else:
-                    factor = 1
-                d = {'course': session.course.en_code,
-                     'instructor': instructor.account.personal_info.fullname,
-                     'seconds': session.total_seconds * factor
-                     }
-                data.append(d)
-        df = pd.DataFrame(data)
-        sum_hours = df.pivot_table(index='instructor',
-                                   columns='course',
-                                   values='seconds',
-                                   aggfunc='sum',
-                                   margins=True).apply(lambda x: (x // 3600)).fillna('')
+        data = _get_teaching_hours_summary_rows(revision_id, year=year)
+        if data:
+            sum_hours = _build_teaching_hours_summary(data)
+        else:
+            sum_hours = pd.DataFrame()
         return render_template('eduqa/QA/mtc/summary_hours_all_courses.html',
                                sum_hours=sum_hours,
+                               course_credits=_get_course_credits(revision_id, year=year),
                                year=year,
                                years=all_years,
                                revision=revision,
