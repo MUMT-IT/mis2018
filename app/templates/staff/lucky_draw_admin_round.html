@@ -130,7 +130,7 @@
                         <tbody>
                             {% for prize in draw_round.prizes %}
                                 <tr>
-                                    <td>{% if prize.image_url %}<a href="{{ prize.image_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy" style="max-width: 88px; max-height: 64px; object-fit: contain;"></a>{% else %}—{% endif %}</td>
+                                    <td>{% if prize.image_url %}<a href="{{ prize.image_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ prize.image_url|drive_image_url }}" alt="{{ prize.name }}" loading="lazy" style="max-width: 88px; max-height: 64px; object-fit: contain;"></a>{% else %}—{% endif %}</td>
                                     <td>{{ prize.name }}</td>
                                     <td class="has-text-right">{{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }}</td>
                                     <td class="has-text-right">{{ prize.quantity }}</td>

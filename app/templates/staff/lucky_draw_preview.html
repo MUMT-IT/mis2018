@@ -183,7 +183,7 @@
                             <article class="card lucky-preview-prize-card" data-prize-name="{{ prize.name }}">
                                 <div class="lucky-preview-prize-image">
                                     {% if prize.image_url %}
-                                        <img src="{{ prize.image_url }}" alt="{{ prize.name }}" loading="lazy">
+                                        <img src="{{ prize.image_url|drive_image_url }}" alt="{{ prize.name }}" loading="lazy">
                                     {% else %}
                                         <span class="icon lucky-preview-prize-placeholder" aria-hidden="true"><i class="fas fa-gift"></i></span>
                                     {% endif %}

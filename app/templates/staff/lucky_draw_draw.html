@@ -63,6 +63,16 @@
             overflow-wrap: anywhere;
             padding: 1rem 1.25rem;
         }
+        .draw-reveal-prize-value {
+            color: #68798a;
+            font-size: .95rem;
+            font-weight: 400;
+            margin: -.45rem auto 1rem;
+        }
+        [data-draw-again][hidden],
+        [data-result-links][hidden] {
+            display: none !important;
+        }
         .draw-reveal-confetti { z-index: 0; }
         .draw-reveal-ticket, .draw-reveal-ticker, .draw-reveal-result { position: relative; z-index: 1; }
         .draw-reveal-result.is-prize-revealed { animation: draw-prize-reveal 850ms cubic-bezier(.2, .85, .25, 1.2) both; }
@@ -125,6 +135,7 @@
                 <p class="draw-reveal-ticker" data-reveal-ticker aria-live="polite">กำลังเตรียมสุ่มรางวัล…</p>
                 <div class="draw-reveal-result" data-draw-result hidden>
                     <p class="draw-reveal-prize" data-winning-prize></p>
+                    <p class="draw-reveal-prize-value" data-winning-prize-value hidden></p>
                     <p class="has-text-grey mt-3">ยินดีด้วย!</p>
                     {% if draw_round.participant_instruction %}
                         <p class="mt-3" style="white-space: pre-line;">{{ draw_round.participant_instruction }}</p>
@@ -181,6 +192,11 @@
                     }
                     document.querySelector('[data-draw-quota]').textContent = `ใช้โควตาจับรางวัล ${payload.user_draw_count} / {{ draw_round.max_prizes_per_person }} ครั้ง`;
                     document.querySelector('[data-winning-prize]').textContent = payload.prize_name;
+                    const prizeValue = document.querySelector('[data-winning-prize-value]');
+                    if (payload.prize_value !== null && payload.prize_value !== undefined) {
+                        prizeValue.textContent = `มูลค่า ${payload.prize_value}`;
+                        prizeValue.hidden = false;
+                    }
                     ticker.textContent = 'คุณได้รับรางวัล';
                     if (payload.notification_warning) {
                         const warning = document.querySelector('[data-notification-warning]');
@@ -191,7 +207,9 @@
                     result.classList.add('is-prize-revealed');
                     revealStage.classList.add('has-winner');
                     status.hidden = true;
-                    document.querySelector('[data-draw-again]').hidden = !payload.can_draw_again;
+                    const drawAgainAllowed = payload.can_draw_again
+                        && payload.user_draw_count < {{ draw_round.max_prizes_per_person|tojson }};
+                    document.querySelector('[data-draw-again]').hidden = !drawAgainAllowed;
                     document.querySelector('[data-result-links]').hidden = false;
                     if (payload.result_url) window.history.replaceState({}, '', payload.result_url);
                 } catch (_error) {
