@@ -415,6 +415,10 @@ class EduQACourse(db.Model):
         return sum([s.total_minutes for s in self.sessions])
 
     @property
+    def scheduled_total_minutes(self):
+        return sum([s.scheduled_minutes for s in self.sessions])
+
+    @property
     def total_duration(self):
         return sum([s.duration for s in self.sessions if s.duration])
 
@@ -606,8 +610,8 @@ class EduQACourseSession(db.Model):
     __tablename__ = 'eduqa_course_sessions'
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     course_id = db.Column(db.ForeignKey('eduqa_courses.id'))
-    start = db.Column(db.DateTime(timezone=True), nullable=False, info={'label': u'เริ่ม'})
-    end = db.Column(db.DateTime(timezone=True), nullable=False, info={'label': u'สิ้นสุด'})
+    start = db.Column(db.DateTime(timezone=True), nullable=True, info={'label': u'เริ่ม'})
+    end = db.Column(db.DateTime(timezone=True), nullable=True, info={'label': u'สิ้นสุด'})
     type_ = db.Column(db.String(255), info={'label': u'รูปแบบการสอน',
                                             'choices': [(c, c) for c in
                                                         (u'บรรยาย', u'ปฏิบัติการ', u'กิจกรรม', u'สอบ')]})
@@ -619,23 +623,41 @@ class EduQACourseSession(db.Model):
     format = db.Column('format', db.String(),
                        info={'label': u'รูปแบบ', 'choices': [(c, c) for c in [u'ออนไซต์', u'ออนไลน์']]})
     clos = db.relationship(EduQACourseLearningOutcome, backref=db.backref('sessions'), secondary=clo_sessions)
-    duration = db.Column('duration', db.Integer(), info={'label': 'จำนวนชั่วโมงที่สอนได้จริง'})
+    duration = db.Column('duration', db.Integer(), info={'label': 'จำนวนนาทีที่สอนจริง'})
     note = db.Column('note', db.Text(), info={'label': 'ปัญหาหรือคำแนะนำเพิ่มเติม'})
 
     @property
     def total_hours(self):
-        delta = self.end - self.start
-        return u'{} ชม. {} นาที'.format(delta.seconds // 3600, (delta.seconds // 60) % 60)
+        minutes = self.total_minutes
+        if minutes == 0 and (self.start is None or self.end is None):
+            return u'-'
+        return u'{} ชม. {} นาที'.format(minutes // 60, minutes % 60)
 
     @property
     def total_seconds(self):
+        if self.duration is not None:
+            return self.duration * 60
+        if self.start is None or self.end is None:
+            return 0
         delta = self.end - self.start
-        return delta.seconds
+        return int(delta.total_seconds())
 
     @property
     def total_minutes(self):
+        if self.duration is not None:
+            return self.duration
+        return self.scheduled_minutes
+
+    @property
+    def scheduled_minutes(self):
+        if self.start is None or self.end is None:
+            return 0
         delta = self.end - self.start
-        return delta.seconds // 60
+        return int(delta.total_seconds() // 60)
+
+    @property
+    def start_sort_key(self):
+        return self.start.timestamp() if self.start else float('-inf')
 
     @property
     def covered_topics(self):
