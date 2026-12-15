@@ -26,7 +26,7 @@ from sqlalchemy import extract, or_, func
 from . import eduqa_bp as edu
 from app.eduqa.forms import *
 from app.room_scheduler.models import EventCategory
-from app.staff.models import StaffAccount, StaffPersonalInfo
+from app.staff.models import StaffAccount, StaffPersonalInfo, StaffAcademicPositionRecord
 from app.roles import education_permission
 from app.dynamic_forms.forms import create_assignment_form
 from app.dynamic_forms.models import (DynamicForm, DynamicFormAssignment,
@@ -2925,76 +2925,116 @@ def edit_clo_plo(clo_id):
     return render_template('eduqa/partials/clo_plo_form_modal.html', form=form, clo_id=clo_id)
 
 
+def _get_teaching_hours_summary_rows(revision_id, year=None):
+    query = EduQACourseSession.query.join(EduQACourseSession.course).filter(
+        EduQACourse.revision_id == revision_id
+    ).options(
+        joinedload(EduQACourseSession.course),
+        selectinload(EduQACourseSession.instructors)
+        .joinedload(EduQAInstructor.account)
+        .joinedload(StaffAccount.personal_info)
+        .joinedload(StaffPersonalInfo.job_position),
+        selectinload(EduQACourseSession.instructors)
+        .joinedload(EduQAInstructor.account)
+        .joinedload(StaffAccount.personal_info)
+        .selectinload(StaffPersonalInfo.academic_positions)
+        .joinedload(StaffAcademicPositionRecord.position)
+    )
+    if year is not None:
+        query = query.filter(EduQACourse.academic_year == year)
+
+    sessions = query.all()
+    if not sessions:
+        return []
+
+    session_ids = [session.id for session in sessions]
+    factors = {}
+    for detail in EduQACourseSessionDetail.query.filter(
+            EduQACourseSessionDetail.session_id.in_(session_ids)
+    ).order_by(EduQACourseSessionDetail.id).all():
+        factors.setdefault((detail.session_id, detail.staff_id), detail.factor or 1)
+
+    rows = []
+    for course_session in sessions:
+        for instructor in course_session.instructors:
+            rows.append({
+                'course': course_session.course.en_code,
+                'instructor': instructor.account.personal_info.fullname,
+                'seconds': course_session.total_seconds * factors.get(
+                    (course_session.id, instructor.account_id), 1
+                )
+            })
+    return rows
+
+
+def _build_teaching_hours_summary(rows, per_40_hours=False):
+    if not rows:
+        return pd.DataFrame()
+    summary = pd.DataFrame(rows).pivot_table(
+        index='instructor',
+        columns='course',
+        values='seconds',
+        aggfunc='sum',
+        margins=True
+    )
+    if per_40_hours:
+        return summary.apply(lambda column: (column // 3600) / 40.0).fillna('')
+    return summary.apply(lambda column: column // 3600).fillna('')
+
+
+def _get_course_credits(revision_id, year=None):
+    courses = EduQACourse.query.filter_by(revision_id=revision_id)
+    if year is not None:
+        courses = courses.filter_by(academic_year=year)
+    return {
+        course.en_code: (course.lecture_credit or 0, course.lab_credit or 0)
+        for course in courses.with_entities(
+            EduQACourse.en_code,
+            EduQACourse.lecture_credit,
+            EduQACourse.lab_credit
+        ).all()
+    }
+
+
 @edu.route('/qa/revisions/<int:revision_id>/summary/hours')
 @login_required
 def show_hours_summary_all(revision_id):
     revision = EduQACurriculumnRevision.query.get(revision_id)
-    data = []
-    for session in EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)).all():
-        for instructor in session.instructors:
-            session_detail = session.details.filter_by(staff_id=instructor.account_id).first()
-            if session_detail:
-                factor = session_detail.factor if session_detail.factor else 1
-            else:
-                factor = 1
-            d = {'course': session.course.en_code,
-                 'instructor': instructor.account.personal_info.fullname,
-                 'seconds': session.total_seconds * factor
-                 }
-            data.append(d)
-    df = pd.DataFrame(data)
-    sum_hours = df.pivot_table(index='instructor',
-                               columns='course',
-                               values='seconds',
-                               aggfunc='sum',
-                               margins=True).apply(lambda x: (x // 3600) / 40.0).fillna('')
+    rows = _get_teaching_hours_summary_rows(revision_id)
+    sum_hours = _build_teaching_hours_summary(rows, per_40_hours=True)
     return render_template('eduqa/QA/mtc/summary_hours_all_courses.html',
                            sum_hours=sum_hours,
+                           course_credits=_get_course_credits(revision_id),
                            revision_id=revision_id)
 
 
 @edu.route('/qa/teaching-hours-summary')
 @login_required
 def teaching_hours_index():
-    records = []
-    for rev in EduQACurriculumnRevision.query.all():
-        records.append(rev)
+    records = EduQACurriculumnRevision.query.all()
     return render_template('eduqa/QA/teaching_hours_index.html', records=records)
 
 
 @edu.route('/qa/revisions/<int:revision_id>/summary/yearly')
 @login_required
 def show_hours_summary_by_year(revision_id):
-    year = request.args.get('year', type=int)
+    year = request.args.get('year')
     revision = EduQACurriculumnRevision.query.get(revision_id)
-    data = []
-    all_years = EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)) \
-        .with_entities(extract('year', EduQACourseSession.start)).distinct()
-    all_years = sorted([int(y[0]) for y in all_years])
+    all_years = EduQACourse.query.filter_by(revision_id=revision_id) \
+        .filter(EduQACourse.academic_year.isnot(None), EduQACourse.academic_year != '') \
+        .with_entities(EduQACourse.academic_year).distinct()
+    all_years = sorted(str(y[0]) for y in all_years)
     if all_years:
-        if not year:
+        if year not in all_years:
             year = all_years[0]
-        for session in EduQACourseSession.query.filter(EduQACourseSession.course.has(revision_id=revision_id)) \
-                .filter(extract('year', EduQACourseSession.start) == year):
-            for instructor in session.instructors:
-                session_detail = session.details.filter_by(staff_id=instructor.account_id).first()
-                if session_detail:
-                    factor = session_detail.factor if session_detail.factor else 1
-                else:
-                    factor = 1
-                d = {'course': session.course.en_code,
-                     'instructor': instructor.account.personal_info.fullname,
-                     'seconds': session.total_seconds * factor
-                     }
-                data.append(d)
-        df = pd.DataFrame(data)
-        sum_hours = df.pivot_table(index='instructor',
-                                   columns='course',
-                                   values='seconds',
-                                   aggfunc='sum',
-                                   margins=True).apply(lambda x: (x // 3600)).fillna('')
+        data = _get_teaching_hours_summary_rows(revision_id, year=year)
+        if data:
+            sum_hours = _build_teaching_hours_summary(data)
+        else:
+            sum_hours = pd.DataFrame()
         return render_template('eduqa/QA/mtc/summary_hours_all_courses.html',
                                sum_hours=sum_hours,
+                               course_credits=_get_course_credits(revision_id, year=year),
                                year=year,
                                years=all_years,
                                revision=revision,
