@@ -7344,26 +7344,72 @@ def test_item_index():
             ServiceTestItem.request.has(ServiceRequest.sub_lab_id.in_(sub_lab_ids))
         )
     )
-    invoice_issued = ServiceTestItem.request.has(
-        ServiceRequest.quotations.any(
-            ServiceQuotation.invoices.any()
+    not_started_query = query.filter(
+        ~ServiceTestItem.request.has(ServiceRequest.results.any())
+    )
+    testing_query = query.filter(
+        ServiceTestItem.request.has(ServiceRequest.results.any(ServiceResult.sent_at == None))
+    )
+    edit_report_query = query.filter(
+        ServiceTestItem.request.has(
+            ServiceRequest.results.any(
+                and_(ServiceResult.req_edit_at != None,
+                     ServiceResult.is_edited == False)
+            )
         )
     )
-    report_issued = ServiceTestItem.request.has(ServiceRequest.results.any())
-    pending_both_query = query.filter(~invoice_issued, ~report_issued)
-    pending_invoice_query = query.filter(report_issued, ~invoice_issued)
-    pending_report_query = query.filter(invoice_issued, ~report_issued)
-    issued_both_query = query.filter(invoice_issued, report_issued)
+    waiting_confirm_query = query.filter(
+        ServiceTestItem.request.has(
+            ServiceRequest.results.any(
+                and_(ServiceResult.sent_at != None,
+                     ServiceResult.approved_at == None,
+                     or_(ServiceResult.req_edit_at == None,
+                         ServiceResult.is_edited == True))
+            )
+        )
+    )
+    confirm_query = query.filter(
+        ServiceTestItem.request.has(
+            ServiceRequest.results.any(ServiceResult.approved_at != None)
+        )
+    )
+    # pending_invoice_query = (
+    #     query
+    #     .join(
+    #         ServiceQuotation,
+    #         ServiceQuotation.request_id == ServiceRequest.id
+    #     )
+    #     .outerjoin(
+    #         ServiceInvoice,
+    #         ServiceInvoice.quotation_id == ServiceQuotation.id
+    #     )
+    #     .filter(ServiceInvoice.id == None)
+    # )
+    # invoice_query = (query.join(
+    #         ServiceQuotation,
+    #         ServiceQuotation.request_id == ServiceRequest.id
+    #     ).outerjoin(
+    #         ServiceInvoice,
+    #         ServiceInvoice.quotation_id == ServiceQuotation.id
+    #     )
+    #     .filter(ServiceInvoice.id != None)
+    # )
 
     if api == 'true':
-        if tab == 'pending_both':
-            query = pending_both_query
-        elif tab == 'pending_invoice':
-            query = pending_invoice_query
-        elif tab == 'pending_report':
-            query = pending_report_query
-        elif tab == 'issued_both':
-            query = issued_both_query
+        if tab == 'not_started':
+            query = not_started_query
+        elif tab == 'testing':
+            query = testing_query
+        elif tab == 'edit_report':
+            query = edit_report_query
+        elif tab == 'waiting_confirm':
+            query = waiting_confirm_query
+        elif tab == 'confirm':
+            query = confirm_query
+        # elif tab == 'pending_invoice':
+        #     query = pending_invoice_query
+        # elif tab == 'invoice':
+        #     query = invoice_query
 
         records_total = query.count()
         search = request.args.get('search[value]')
@@ -7434,9 +7480,10 @@ def test_item_index():
                         'draw': request.args.get('draw', type=int)
                         })
     return render_template('service_admin/test_item_index.html', menu=menu, tab=tab,
-                           pending_both_count=pending_both_query.count(),
-                           pending_invoice_count=pending_invoice_query.count(),
-                           pending_report_count=pending_report_query.count())
+                           not_started_count=not_started_query.count(),
+                           testing_count=testing_query.count(), edit_report_count=edit_report_query.count(),
+                           waiting_confirm_query=waiting_confirm_query.count()
+                           )
 
 
 @service_admin.route('/request/view/<int:request_id>')
@@ -10937,20 +10984,6 @@ def create_draft_result(result_id=None):
                 db.session.add(item)
                 db.session.commit()
         upload_all = all(item.draft_file for item in result.result_items)
-        request_has_issued_invoice = any(
-            invoice
-            for quotation in result.request.quotations
-            for invoice in quotation.invoices
-        )
-        request_has_issued_report = result.request.get_result() is not None
-        if request_has_issued_invoice and request_has_issued_report:
-            pending_tab = 'issued_both'
-        elif request_has_issued_report:
-            pending_tab = 'pending_invoice'
-        elif request_has_issued_invoice:
-            pending_tab = 'pending_report'
-        else:
-            pending_tab = 'pending_both'
         if action == 'send':
             if upload_all:
                 result.is_edited = False
@@ -10980,14 +11013,14 @@ def create_draft_result(result_id=None):
                 else:
                     print('message', message)
                 flash("ส่งข้อมูลเรียบร้อยแล้ว", "success")
-                return redirect(url_for('service_admin.test_item_index', menu='test_item', tab=pending_tab))
+                return redirect(url_for('service_admin.test_item_index', menu='test_item', tab='waiting_confirm'))
             else:
                 flash("กรุณาแนบไฟล์ให้ครบถ้วน", "danger")
         else:
             db.session.add(result)
             db.session.commit()
             flash("บันทึกไฟล์เรียบร้อยแล้ว", "success")
-            return redirect(url_for('service_admin.test_item_index', menu='test_item', tab=pending_tab))
+            return redirect(url_for('service_admin.test_item_index', menu='test_item', tab='testing'))
     return render_template('service_admin/create_draft_result.html', result_id=result_id, menu=menu,
                            result=result, tab=tab)
 
