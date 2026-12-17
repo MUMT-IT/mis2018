@@ -2206,6 +2206,43 @@ def admin_record_complaint_summary():
         'completion_rate': round(completed_count / total_count * 100, 1) if total_count else 0,
         'fiscal_year': selected_fiscal_year + 543
     }
+    close_duration_query = db.session.query(
+        ComplaintRecord.created_at,
+        ComplaintRecord.closed_at
+    ).filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date),
+        ComplaintRecord.closed_at.isnot(None)
+    )
+    close_duration_query = _apply_topic_code_filter(close_duration_query, code[0] if code else None)
+    close_durations = []
+    for created_at, closed_at in close_duration_query.all():
+        if not created_at or not closed_at:
+            continue
+        created_at = created_at.astimezone(localtz) if created_at.tzinfo else localtz.localize(created_at)
+        closed_at = closed_at.astimezone(localtz) if closed_at.tzinfo else localtz.localize(closed_at)
+        duration_days = (closed_at - created_at).total_seconds() / 86400
+        if duration_days >= 0:
+            close_durations.append(duration_days)
+    close_durations.sort()
+    close_duration_count = len(close_durations)
+    if close_duration_count:
+        middle = close_duration_count // 2
+        median_close_days = (
+            close_durations[middle]
+            if close_duration_count % 2
+            else (close_durations[middle - 1] + close_durations[middle]) / 2
+        )
+        summary_stats.update({
+            'average_close_days': round(sum(close_durations) / close_duration_count),
+            'median_close_days': round(median_close_days, 1),
+            'close_duration_count': close_duration_count
+        })
+    else:
+        summary_stats.update({
+            'average_close_days': None,
+            'median_close_days': None,
+            'close_duration_count': 0
+        })
     previous_fiscal_year = selected_fiscal_year - 1
     previous_start_fiscal_date, previous_end_fiscal_date = _fiscal_date_range(previous_fiscal_year)
     previous_summary_query = db.session.query(ComplaintRecord.id).outerjoin(
@@ -2240,7 +2277,6 @@ def admin_record_complaint_summary():
     open_records_query = _apply_topic_code_filter(open_records_query, code[0] if code else None)
     backlog_total = open_records_query.count()
     current_fiscal_backlog_count = summary_stats['open']
-    outside_fiscal_backlog_count = max(backlog_total - current_fiscal_backlog_count, 0)
     record_load_options = (
         joinedload(ComplaintRecord.status),
         joinedload(ComplaintRecord.topic),
@@ -2248,7 +2284,10 @@ def admin_record_complaint_summary():
         .joinedload(ComplaintAssignee.assignee)
         .joinedload(ComplaintAdmin.admin)
     )
-    backlog_records = open_records_query.options(*record_load_options).order_by(
+    backlog_records_query = open_records_query.filter(
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
+    )
+    backlog_records = backlog_records_query.options(*record_load_options).order_by(
         ComplaintRecord.created_at.asc(), ComplaintRecord.id.asc()
     ).all()
 
@@ -2257,13 +2296,12 @@ def admin_record_complaint_summary():
     for record in backlog_records:
         created_at = record.created_at.astimezone(localtz) if record.created_at and record.created_at.tzinfo else record.created_at
         deadline = record.deadline.astimezone(localtz) if record.deadline and record.deadline.tzinfo else record.deadline
-        overdue_days = max((today - deadline.date()).days, 0) if deadline and deadline.date() < today else 0
         assignee_names = [str(assignee.assignee) for assignee in record.assignees if assignee.assignee]
         backlog_items.append({
             'record': record,
             'description': ' '.join(str(record.desc or '').split()),
+            'created_at_label': created_at.strftime('%d/%m/%Y') if created_at else None,
             'age_days': max((today - created_at.date()).days, 0) if created_at else 0,
-            'overdue_days': overdue_days,
             'deadline_label': deadline.strftime('%d/%m/%Y') if deadline else None,
             'assignees': ', '.join(assignee_names) if assignee_names else None
         })
@@ -2275,7 +2313,6 @@ def admin_record_complaint_summary():
                            comparison_stats=comparison_stats,
                            backlog_items=backlog_items, backlog_total=backlog_total,
                            current_fiscal_backlog_count=current_fiscal_backlog_count,
-                           outside_fiscal_backlog_count=outside_fiscal_backlog_count,
                            can_send_summary=current_user.is_authenticated and admin_permission.can())
 
 

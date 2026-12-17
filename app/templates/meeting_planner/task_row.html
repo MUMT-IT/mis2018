@@ -1,19 +1,17 @@
 <tr>
-    <td style="width: 10%">{{ task.no or '' }}</td>
-    <td>
-        <p class="notification">
-            {{ task.detail or '' }}
-        </p>
+    <td class="meeting-task-number">{{ task.no or '' }}</td>
+    <td class="meeting-task-content">
+        <p class="notification meeting-task-detail">{{ task.detail or '' }}</p>
         <hr>
         <label class="label">วันครบกำหนด</label>
-        <p class="notification">
+        <p class="notification meeting-task-meta-value">
             {{ task.deadline|localdatetime or '' }}
         </p>
         <hr>
         <label class="label">ผู้รับผิดชอบ</label>
-        <p class="notification">
+        <p class="notification meeting-task-meta-value meeting-task-assignees">
             {% for meeting_admin in task.admins %}
-                {{ meeting_admin.admin.fullname }}{% if not loop.last %}, {% endif %}
+                <span class="meeting-task-assignee">{{ meeting_admin.admin.fullname }}</span>
             {% endfor %}
         </p>
     </td>
