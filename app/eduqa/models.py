@@ -436,7 +436,7 @@ class EduQACourse(db.Model):
 
     @property
     def credits(self):
-        return self.lecture_credit + self.lab_credit
+        return (self.lecture_credit or 0) + (self.lab_credit or 0)
 
     def has_admin(self, instructor):
         for asc in self.course_instructor_associations:
