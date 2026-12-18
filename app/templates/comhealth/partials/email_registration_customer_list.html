@@ -13,25 +13,7 @@
                 </thead>
                 <tbody>
                     {% for customer in customers %}
-                        <tr>
-                            <td>{{ customer.firstname }}</td>
-                            <td>{{ customer.lastname }}</td>
-                            <td>{{ customer.org.name if customer.org else '-' }}</td>
-                            <td>{{ customer.email or '-' }}</td>
-                            <td class="has-text-centered">
-                                <div class="buttons is-centered are-small">
-                                    <a class="button is-light is-link"
-                                       href="#"
-                                       hx-get="{{ url_for('comhealth.email_registration_qr_access_modal', customer_id=customer.id, mode=mode) }}"
-                                       hx-target="#staff-email-modal-container"
-                                       hx-swap="innerHTML"
-                                       onclick="return false;">
-                                        <span class="icon"><i class="fas fa-qrcode"></i></span>
-                                        <span>Create QR</span>
-                                    </a>
-                                </div>
-                            </td>
-                        </tr>
+                        {% include 'comhealth/partials/email_registration_customer_row.html' %}
                     {% endfor %}
                 </tbody>
             </table>

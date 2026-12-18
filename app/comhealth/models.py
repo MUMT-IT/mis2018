@@ -144,6 +144,8 @@ class ComHealthCustomer(db.Model):
     __tablename__ = 'comhealth_customers'
     id = db.Column('id', db.Integer, autoincrement=True, primary_key=True)
     hn = db.Column('hn', db.String(13), unique=True)
+    pid = db.Column('pid', db.String(13), unique=True, index=True)
+    verified_at = db.Column('verified_at', db.DateTime(timezone=True), nullable=True)
     title = db.Column('title', db.String(32))
     firstname = db.Column('firstname', db.String(255), index=True)
     lastname = db.Column('lastname', db.String(255), index=True)

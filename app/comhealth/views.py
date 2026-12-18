@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import csv
+import base64
 import datetime as dt_module
 import hashlib
 import io
@@ -19,11 +20,12 @@ from collections import OrderedDict, defaultdict
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
-from urllib.parse import urljoin
+from urllib.parse import urljoin, quote
 
 import pandas as pd
 import requests
 import pytz
+import jwt
 from bahttext import bahttext
 from flask import (render_template, flash, redirect,
                    url_for, session, request, send_file, stream_with_context,
@@ -1569,6 +1571,154 @@ def email_registration_general_public():
     return render_template('comhealth/email_registration_general_public.html')
 
 
+@comhealth.route('/thaid/callback', methods=['GET'])
+def thaid_callback():
+    """Receive the browser redirect from MUIT JWT's ThaiD client flow."""
+    return render_template('comhealth/thaid_callback.html')
+
+
+@comhealth.route('/email-registration/customers/<int:customer_id>/thaid-login')
+@login_required
+def thaid_login_start(customer_id):
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
+    if not gui_auth_key:
+        flash('MUIT ThaiD authentication is not configured on this server.', 'warning')
+        return redirect(url_for('comhealth.email_registration_general_public'))
+
+    correlation_id = secrets.token_urlsafe(24)
+    pending = session.get('comhealth_thaid_pending', {})
+    pending[correlation_id] = customer.id
+    session['comhealth_thaid_pending'] = pending
+    session.modified = True
+
+    auth_url = 'https://jwt.mahidol.ac.th/thaid/v1/authen/{}'.format(quote(gui_auth_key, safe=''))
+    return redirect(auth_url + '?correlationId=' + quote(correlation_id, safe=''))
+
+
+@comhealth.route('/thaid/callback/complete', methods=['POST'])
+@login_required
+def thaid_callback_complete():
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload, dict):
+        return {'ok': False, 'message': 'ThaiD callback is invalid or expired.'}, 400
+    refresh_token = (payload.get('token') or '').strip()
+    correlation_id = (payload.get('correlationId') or '').strip()
+    pending = session.get('comhealth_thaid_pending', {})
+    customer_id = pending.pop(correlation_id, None) if correlation_id else None
+    session['comhealth_thaid_pending'] = pending
+    session.modified = True
+
+    if not customer_id or not refresh_token or len(refresh_token) > 8192:
+        return {'ok': False, 'message': 'ThaiD callback is invalid or expired.'}, 400
+
+    gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
+    if not gui_auth_key:
+        return {
+            'ok': False,
+            'message': 'MUIT JWT authentication key is not configured.',
+        }, 503
+
+    package = base64.b64encode(
+        '{}.{}'.format(refresh_token, gui_auth_key).encode('utf-8')
+    ).decode('ascii')
+    try:
+        access_response = requests.get(
+            'https://jwt.mahidol.ac.th/v2/access',
+            headers={'package': package},
+            timeout=15,
+        )
+        access_response.raise_for_status()
+        access_data = access_response.json()
+        if isinstance(access_data, str):
+            access_token = access_data
+        elif isinstance(access_data, dict):
+            access_token = next(
+                (access_data.get(key) for key in ('tokenAccess', 'access_token', 'accessToken', 'token')
+                 if access_data.get(key)),
+                None,
+            )
+        else:
+            access_token = None
+        if not isinstance(access_token, str) or not access_token:
+            raise ValueError('MUIT JWT did not return an access token')
+
+        header = jwt.get_unverified_header(access_token)
+        algorithm = header.get('alg')
+        if algorithm not in ('ES512', 'RS512'):
+            raise ValueError('Unexpected MUIT JWT signing algorithm')
+        version = 'v2' if algorithm == 'ES512' else 'v1'
+        key_package = base64.b64encode(
+            '{}.{}'.format(access_token, gui_auth_key).encode('utf-8')
+        ).decode('ascii')
+        key_response = requests.get(
+            'https://jwt.mahidol.ac.th/{}/publickeypem'.format(version),
+            params={'package': key_package},
+            timeout=15,
+        )
+        key_response.raise_for_status()
+        claims = jwt.decode(
+            access_token,
+            key_response.text,
+            algorithms=[algorithm],
+            options={'verify_aud': False},
+        )
+        if claims.get('Service') not in ('ThaID', 'ADFS:ThaID'):
+            raise ValueError('MUIT JWT token was not issued for ThaiD authentication')
+    except Exception:
+        current_app.logger.exception('MUIT ThaiD authentication callback failed.')
+        return {'ok': False, 'message': 'ThaiD authentication could not be verified.'}, 502
+
+    pid = str(claims.get('PID') or claims.get('pid') or '').strip()
+    if not re.fullmatch(r'\d{13}', pid):
+        return {
+            'ok': False,
+            'message': 'MUIT JWT verified the login, but did not provide a 13-digit PID claim.',
+        }, 422
+
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    existing = ComHealthCustomer.query.filter(
+        ComHealthCustomer.pid == pid,
+        ComHealthCustomer.id != customer.id,
+    ).first()
+    if existing:
+        return {'ok': False, 'message': 'This PID is already linked to another customer.'}, 409
+    if customer.pid and customer.pid != pid:
+        return {'ok': False, 'message': 'This customer already has a different PID linked.'}, 409
+
+    customer.pid = pid
+    customer.verified_at = datetime.now(dt_module.timezone.utc)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return {'ok': False, 'message': 'Could not save the PID for this customer.'}, 409
+    return {'ok': True, 'message': 'ThaiD identity linked to the customer.'}
+
+
+@comhealth.route('/email-registration/customers/<int:customer_id>/thaid-revoke', methods=['POST'])
+@login_required
+def thaid_revoke_customer(customer_id):
+    """Clear the shared verification status while preserving the customer's PID."""
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    mode = request.args.get('mode', 'public')
+    if not customer.verified_at:
+        return 'This client is not currently verified.', 409
+
+    customer.verified_at = None
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return 'Could not clear verification status.', 409
+
+    return render_template(
+        'comhealth/partials/email_registration_customer_row.html',
+        customer=customer,
+        mode=mode,
+    )
+
+
 @comhealth.route('/online-results/general-public', methods=('GET', 'POST'))
 def online_results_general_public():
     """Request a short-lived email link for public online results access."""
@@ -1999,6 +2149,7 @@ def send_email_registration_verification(customer_id):
         'customer_id': customer.id,
         'email': email,
         'email_hash': email_hash,
+        'verification_source': 'admin_qr_registration',
     })
     verify_url = url_for(
         'comhealth.verify_email_registration_email',
@@ -2085,6 +2236,8 @@ def verify_email_registration_email():
             customer = ComHealthCustomer.query.get(customer_id)
             if customer and email_hash == expected_hash:
                 customer.email = email
+                if token_data.get('verification_source') == 'admin_qr_registration':
+                    customer.verified_at = datetime.now(dt_module.timezone.utc)
                 db.session.add(customer)
                 db.session.commit()
                 status = 'success'
