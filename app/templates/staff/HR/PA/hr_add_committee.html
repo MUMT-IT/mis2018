@@ -35,17 +35,19 @@
                             </div>
                         </div>
                         <div class="field">
-                            <label class="label">{{ form.staff.label }} (เพิ่มได้หลายท่าน)</label>
+                            <label class="label">ชื่อประธาน/กรรมการ</label>
                             {{ form.staff( style="width:100%", multiple='multiple' ) }}
                         </div>
                         <div class="field">
                             <label class="label">{{ form.org.label }}
-                                <p class="help is-success">(หากประเมินรายบุคคล เลือกทีมบริหารและหัวหน้างาน)</p>
+                                <p class="help is-success">(หากประเมินรายบุคคล(ทีมบริหาร) -->> เลือกทีมบริหารและหัวหน้างาน)</p>
                             </label>
                                 {{ form.org( style="width:100%" ) }}
                         </div>
+                        <hr>
                         <div class="field">
-                            <label class="label">{{ form.subordinate.label }} (เพิ่มได้หลายท่าน)</label>
+                            <label class="label is-danger">**กรณีอยู่ในทีมบริหารหรือหัวหน้างาน</label>
+                            <label class="label">ผู้รับการประเมิน</label>
                             {{ form.subordinate(style="width:100%", multiple='multiple') }}
                         </div>
                         <div class="field is-grouped is-grouped-centered">
