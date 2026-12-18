@@ -3870,11 +3870,12 @@ def export_specimens_summary(service_id):
     vertical_heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5',
                                             'rotation': 90, 'align': 'center',
                                             'valign': 'vcenter', 'border': 1})
-    cell_format = workbook.add_format({'border': 1, 'align': 'center', 'valign': 'vcenter'})
-    received_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'border': 1})
-    pending_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'border': 1})
-    pending_code_format = workbook.add_format({'font_color': '#000000', 'align': 'center', 'text_wrap': True, 'border': 1})
-    received_code_format = workbook.add_format({'font_color': '#18864B', 'align': 'center', 'text_wrap': True, 'border': 1})
+    cell_style = {'border': 1, 'align': 'center', 'valign': 'vcenter'}
+    cell_format = workbook.add_format(cell_style)
+    received_format = workbook.add_format({**cell_style, 'font_color': '#18864B'})
+    pending_format = workbook.add_format({**cell_style, 'font_color': '#000000'})
+    pending_code_format = workbook.add_format({**cell_style, 'font_color': '#000000', 'text_wrap': True})
+    received_code_format = workbook.add_format({**cell_style, 'font_color': '#18864B', 'text_wrap': True})
     status_container_ids = {7, 3, 1, 2, 11, 12}
     last_col = max(1, len(containers))
     title_format = workbook.add_format({'bold': True, 'text_wrap': True})
