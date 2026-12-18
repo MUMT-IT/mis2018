@@ -9301,10 +9301,14 @@ def show_seminar_info_each_person(record_id):
     idp_item = ''
     idp_pre_item = ''
     if seminar_attend.objectives:
-        yearly_budget = get_seminar_yearly_budget(seminar_attend.staff_account_id, seminar_attend.start_datetime)
         for obj in seminar_attend.objectives:
             if "IDP" in obj.objective:
-                idp_value = f'\\nวงเงิน {yearly_budget.budget:,.2f} บาท ยอดที่ใช้(รวมครั้งนี้) {yearly_budget.total_used:,.2f} บาท คงเหลือ {yearly_budget.remaining:,.2f} บาท'
+                if seminar_attend.budget:
+                    yearly_budget = get_seminar_yearly_budget(
+                        seminar_attend.staff_account_id,
+                        seminar_attend.start_datetime,
+                    )
+                    idp_value = f'\\nวงเงิน {yearly_budget.budget:,.2f} บาท ยอดที่ใช้(รวมครั้งนี้) {yearly_budget.total_used:,.2f} บาท คงเหลือ {yearly_budget.remaining:,.2f} บาท'
                 idp_pre_item = ': '
                 idp_item = ''
                 for item in seminar_attend.idp_items:
@@ -9417,7 +9421,7 @@ def download_seminar_request_docx(record_id):
     mission_names = ', '.join(attend.mission_list) or '-'
     is_idp_objective = any('IDP' in objective.objective for objective in attend.objectives)
     idp_value = ''
-    if is_idp_objective:
+    if is_idp_objective and attend.budget:
         yearly_budget = get_seminar_yearly_budget(attend.staff_account_id, attend.start_datetime)
         idp_value = (
             f'วงเงิน {yearly_budget.budget:,.2f} บาท '
