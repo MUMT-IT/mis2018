@@ -696,10 +696,12 @@
         .interpretation-box.xray-interp-theme .interpretation-title { color: var(--xray-primary); }
 
         .interpretation-content {
-            font-size: 0.9rem;
+            font-size: 1.125rem;
+            line-height: 1.65;
             color: #475569;
         }
         .interpretation-load-button {
+            font-size: 1rem !important;
             justify-content: flex-start;
             width: 100%;
         }
@@ -830,7 +832,7 @@
 </head>
 <body{% if comhealth_approve_lab_visible %} class="has-result-email-footer"{% endif %}>
     <!-- Loading Overlay -->
-    <div id="loader-overlay">
+    <div id="loader-overlay" class="hidden">
         <div class="loader-dots">
             <span></span>
             <span></span>
@@ -940,7 +942,7 @@
             <section
                 id="ai-summary-section"
                 class="mb-5 section-shell"
-                hx-get="{{ url_for('comhealth.health_risk_ai_summary_partial', serviceNo=service_no, email=employee_email, servicedate=servicedate_iso, age=age, lang=current_lang) }}"
+                hx-get="{{ url_for('comhealth.health_risk_ai_summary_partial', serviceNo=service_no, email=employee_email, servicedate=servicedate_iso, age=age, lang=current_lang, employee_context=employee_context) }}"
                 hx-trigger="load"
                 hx-swap="outerHTML"
             >
@@ -958,7 +960,7 @@
             <section
                 id="issue-cards-section"
                 class="mb-5 section-shell"
-                hx-get="{{ url_for('comhealth.health_risk_issues_partial', serviceNo=service_no, email=employee_email, servicedate=servicedate_iso, age=age, lang=current_lang, min_score=1) }}"
+                hx-get="{{ url_for('comhealth.health_risk_issues_partial', serviceNo=service_no, email=employee_email, servicedate=servicedate_iso, age=age, lang=current_lang, min_score=1, employee_context=employee_context) }}"
                 hx-trigger="load"
                 hx-swap="outerHTML"
             >

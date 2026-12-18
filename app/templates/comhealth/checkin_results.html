@@ -55,11 +55,20 @@
         {% if rows is not none %}
         <p class="mb-3">วันที่ {{ selected_date }} · {{ rows|length }} รายการ</p>
         <p class="help mb-3">ลากหัวคอลัมน์เพื่อย้ายตำแหน่ง คลิกเพื่อเรียงข้อมูล หรือลากขอบขวาเพื่อปรับความกว้าง</p>
+        {% set first_columns = ['labno', 'Profile', 'Group', 'age', 'employmentType', 'title',
+                                'firstname', 'lastname', 'dob', 'gender', 'phone'] %}
+        {% set column_order = [] %}
+        {% for name in first_columns if name in headers %}
+            {% set _ = column_order.append(headers.index(name)) %}
+        {% endfor %}
+        {% for name in headers if name not in first_columns %}
+            {% set _ = column_order.append(headers.index(name)) %}
+        {% endfor %}
         <table id="checkin-results" class="table is-striped is-bordered is-fullwidth">
-            <thead><tr>{% for header in headers %}<th>{{ header }}</th>{% endfor %}</tr></thead>
+            <thead><tr>{% for i in column_order %}<th>{{ headers[i] }}</th>{% endfor %}</tr></thead>
             <tbody>
             {% for row in rows %}
-                <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+                <tr>{% for i in column_order %}<td>{{ row[i] }}</td>{% endfor %}</tr>
             {% endfor %}
             </tbody>
         </table>
@@ -85,9 +94,10 @@
         });
         const element = document.getElementById('checkin-results');
         const headers = Array.from(element.tHead.rows[0].cells);
+        const initialWidths = { labno: 120, age: 70, Profile: 320, Group: 320 };
         headers.forEach(header => {
             const label = header.textContent.trim();
-            header.style.width = (label === 'Profile' || label === 'Group' ? 320 : 160) + 'px';
+            header.style.width = (initialWidths[label] || 160) + 'px';
         });
         function setWidth(header, width) {
             header.style.width = Math.max(70, width) + 'px';
