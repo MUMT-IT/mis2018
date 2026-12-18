@@ -8384,23 +8384,25 @@ def seminar_records():
         records = []
         attends = StaffSeminarAttend.query.filter(and_(StaffSeminarAttend.start_datetime >= start_datetime,
                                                        StaffSeminarAttend.start_datetime <= end_datetime))
-        columns = [u'ชื่อ-นามสกุล', u'ประเภท', u'ประเภทที่ไป', u'เรื่อง',
-                   u'ประเภทแหล่งเงิน', u'จำนวนเงิน', u'วันที่เริ่มต้น', u'วันที่สิ้นสุด', u'สถานที่', u'พัฒนาด้าน',
+        columns = [u'ชื่อ-นามสกุล', u'สังกัด', u'สังกัดย่อย', u'ประเภท', u'ประเภทที่ไป', u'เรื่อง',
+                   u'จำนวนเงิน', u'วันที่เริ่มต้น', u'วันที่สิ้นสุด', u'สถานที่', u'พัฒนาด้าน',
                    u'ภายใต้โครงการ']
         for attend in attends:
+            staff_org = attend.staff.personal_info.org
             records.append({
                 columns[0]: u"{}".format(attend.staff.personal_info.fullname),
-                columns[1]: u"สายวิชาการ" if attend.staff.personal_info.academic_staff is True else u"สายสนับสนุน",
-                columns[2]: u"{}".format(attend.role),
-                columns[3]: u"{}".format(attend.seminar.topic),
-                columns[4]: u"{}".format(attend.budget_type if attend.budget_type else ""),
-                columns[5]: u"{}".format(attend.budget if attend.budget else ""),
-                columns[6]: u"{}".format(attend.start_datetime.date()),
-                columns[7]: u"{}".format(attend.end_datetime.date()
+                columns[1]: staff_org.parent.name if staff_org and staff_org.parent_id and staff_org.parent else staff_org,
+                columns[2]: staff_org if staff_org and staff_org.parent_id else '',
+                columns[3]: u"สายวิชาการ" if attend.staff.personal_info.academic_staff is True else u"สายสนับสนุน",
+                columns[4]: u"{}".format(attend.role),
+                columns[5]: u"{}".format(attend.seminar.topic),
+                columns[6]: u"{}".format(attend.budget if attend.budget else ""),
+                columns[7]: u"{}".format(attend.start_datetime.date()),
+                columns[8]: u"{}".format(attend.end_datetime.date()
                                          if attend.end_datetime else attend.start_datetime.date()),
-                columns[8]: u"{}".format(attend.seminar.location),
-                columns[9]: ", ".join(str(mission.mission) for mission in attend.missions),
-                columns[10]: ", ".join(str(objective.objective) for objective in attend.objectives),
+                columns[9]: u"{}".format(attend.seminar.location),
+                columns[10]: ", ".join(str(mission.mission) for mission in attend.missions),
+                columns[11]: ", ".join(str(objective.objective) for objective in attend.objectives),
             })
         df = DataFrame(records, columns=columns)
         df.to_excel('attend_summary.xlsx', index=False, columns=columns)
