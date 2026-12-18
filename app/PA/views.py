@@ -2177,6 +2177,7 @@ def all_pa():
                     'round': pa.round.desc,
                     'round_details': pa.round,
                     'name': pa.staff.personal_info.fullname,
+                    'email': pa.staff,
                     'org': pa.staff.personal_info.org,
                     u'วันส่งขอรับรอง': pa_requests,
                     u'วันที่รับรอง': u"{}".format(pa.approved_at.astimezone(tz).strftime('%d/%m/%Y') if pa.approved_at else ''),
@@ -3382,6 +3383,7 @@ def hr_all_idp():
                 'round_details': idp.round,
                 'approver': idp.approver.personal_info.fullname,
                 'name': idp.staff.personal_info.fullname,
+                'email': idp.staff,
                 'org': idp.staff.personal_info.org,
                 u'วันที่รับรอง': u"{}".format(idp.approved_at.astimezone(tz).strftime('%d/%m/%Y') if idp.approved_at else ''),
                 u'วันส่งคำขอประเมิน': u"{}".format(
