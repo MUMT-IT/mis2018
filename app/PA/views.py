@@ -1481,6 +1481,27 @@ def confirm_score(scoresheet_id):
     db.session.add(scoresheet)
     db.session.commit()
     flash('บันทึกคะแนนเรียบร้อยแล้ว', 'success')
+    committee = PACommittee.query.filter_by(round=scoresheet.pa.round, role='ประธานกรรมการ',
+                                            subordinate=scoresheet.pa.staff).first()
+    if not committee:
+        committee = PACommittee.query.filter_by(org=scoresheet.pa.staff.personal_info.org, role='ประธานกรรมการ',
+                                                round=scoresheet.pa.round).first()
+    if committee:
+        head_scoresheet = PAScoreSheet.query.filter_by(pa=scoresheet.pa, committee=committee,
+                                                           is_consolidated=False).first()
+        if head_scoresheet:
+            scoresheets = PAScoreSheet.query.filter_by(pa_id=scoresheet.pa_id).filter(PAScoreSheet.staff_id == None,
+                    PAScoreSheet.is_consolidated == False, PAScoreSheet.id != head_scoresheet.id).all()
+            if scoresheets and all(score_sheet.is_final for score_sheet in scoresheets):
+                mail_title = 'แจ้งดำเนินการสรุปคะแนนประเมิน PA'
+                mail_msg = (('เรียน ประธานกรรมการประเมินผลการปฏิบัติงาน\n'
+                                 'ระบบขอแจ้งให้ทราบว่า ขณะนี้คณะกรรมการได้ดำเนินการประเมินผล PA ของ {} ครบทุกท่านแล้ว \n'
+                                 'กรุณาดำเนินการตรวจสอบและสรุปคะแนนการประเมินในขั้นตอนถัดไป \n\n\nคณะเทคนิคการแพทย์')
+                                .format(scoresheet.pa.staff.personal_info.fullname))
+                if not current_app.debug:
+                    send_mail([head_scoresheet.committee.staff.email + "@mahidol.ac.th"], mail_title, mail_msg)
+                else:
+                    print(head_scoresheet.committee.staff.email, mail_msg)
     return redirect(url_for('pa.rate_performance',
                             next_url=next_url,
                             scoresheet_id=scoresheet_id,
