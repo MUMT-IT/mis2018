@@ -1708,9 +1708,27 @@ def thaid_callback_complete():
             timeout=15,
         )
         key_response.raise_for_status()
+        public_key_pem = key_response.text.strip()
+        if not public_key_pem.startswith('-----BEGIN PUBLIC KEY-----'):
+            try:
+                key_response_data = key_response.json()
+            except ValueError:
+                key_response_data = {}
+            response_error = key_response_data.get('error') if isinstance(key_response_data, dict) else None
+            if not isinstance(response_error, str):
+                response_error = None
+            current_app.logger.error(
+                'MUIT public-key endpoint returned a non-PEM response '
+                '(status=%s, content_type=%s, body_bytes=%s, error_code=%s).',
+                key_response.status_code,
+                key_response.headers.get('Content-Type', 'unknown'),
+                len(key_response.content),
+                response_error[:64] if response_error else None,
+            )
+            raise ValueError('MUIT public-key endpoint did not return a PEM public key')
         claims = jwt.decode(
             access_token,
-            key_response.text,
+            public_key_pem,
             algorithms=[algorithm],
             options={'verify_aud': False},
         )
