@@ -1599,18 +1599,40 @@ def thaid_login_start(customer_id):
 @comhealth.route('/thaid/callback/complete', methods=['POST'])
 @login_required
 def thaid_callback_complete():
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
     if not isinstance(payload, dict):
-        return {'ok': False, 'message': 'ThaiD callback is invalid or expired.'}, 400
-    refresh_token = (payload.get('token') or '').strip()
-    correlation_id = (payload.get('correlationId') or '').strip()
+        current_app.logger.warning('MUIT ThaiD callback received an invalid JSON payload.')
+        return {'ok': False, 'message': 'ThaiD callback payload is invalid. Please restart the login.'}, 400
+
+    refresh_token = payload.get('token')
+    correlation_id = payload.get('correlationId')
+    refresh_token = refresh_token.strip() if isinstance(refresh_token, str) else ''
+    correlation_id = correlation_id.strip() if isinstance(correlation_id, str) else ''
+    if not refresh_token or len(refresh_token) > 8192 or not correlation_id:
+        current_app.logger.warning(
+            'MUIT ThaiD callback missing required fields (token_present=%s, correlation_present=%s, token_size_ok=%s).',
+            bool(refresh_token), bool(correlation_id), len(refresh_token) <= 8192,
+        )
+        return {
+            'ok': False,
+            'message': 'ThaiD did not return a usable token or correlation ID. Please restart the login.',
+        }, 400
+
     pending = session.get('comhealth_thaid_pending', {})
-    customer_id = pending.pop(correlation_id, None) if correlation_id else None
+    customer_id = pending.get(correlation_id)
+    if not customer_id:
+        current_app.logger.warning(
+            'MUIT ThaiD callback correlation was not present in the initiating session (pending_count=%s).',
+            len(pending),
+        )
+        return {
+            'ok': False,
+            'message': 'ThaiD login session was not found. Please start ThaiD Login again in this browser.',
+        }, 400
+
+    pending.pop(correlation_id, None)
     session['comhealth_thaid_pending'] = pending
     session.modified = True
-
-    if not customer_id or not refresh_token or len(refresh_token) > 8192:
-        return {'ok': False, 'message': 'ThaiD callback is invalid or expired.'}, 400
 
     gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
     if not gui_auth_key:
