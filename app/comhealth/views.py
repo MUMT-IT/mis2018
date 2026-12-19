@@ -1588,12 +1588,19 @@ def thaid_login_start(customer_id):
 
     correlation_id = secrets.token_urlsafe(24)
     now = dt_module.datetime.now(dt_module.timezone.utc)
-    db.session.add(ComHealthThaiDAuthRequest(
+    auth_request = ComHealthThaiDAuthRequest(
         correlation_id=correlation_id,
         customer_id=customer.id,
         expires_at=now + dt_module.timedelta(minutes=10),
-    ))
+    )
+    db.session.add(auth_request)
     db.session.commit()
+    correlation_fingerprint = hashlib.sha256(correlation_id.encode('utf-8')).hexdigest()[:12]
+    current_app.logger.info(
+        'Started MUIT ThaiD auth request id=%s correlation_fingerprint=%s.',
+        auth_request.id,
+        correlation_fingerprint,
+    )
 
     auth_url = 'https://jwt.mahidol.ac.th/thaid/v1/authen/{}'.format(quote(gui_auth_key, safe=''))
     return redirect(auth_url + '?correlationId=' + quote(correlation_id, safe=''))
@@ -1626,8 +1633,11 @@ def thaid_callback_complete():
         correlation_id=correlation_id,
     ).first()
     if not auth_request:
+        correlation_fingerprint = hashlib.sha256(correlation_id.encode('utf-8')).hexdigest()[:12]
         current_app.logger.warning(
-            'MUIT ThaiD callback correlation was not found in persistent auth requests.'
+            'MUIT ThaiD callback correlation was not found in persistent auth requests '
+            '(correlation_fingerprint=%s).',
+            correlation_fingerprint,
         )
         return {
             'ok': False,
