@@ -1681,59 +1681,84 @@ def thaid_callback_complete():
         )
         access_response.raise_for_status()
         access_data = access_response.json()
-        if isinstance(access_data, str):
-            access_token = access_data
-        elif isinstance(access_data, dict):
+        claims = None
+        access_token = None
+        if isinstance(access_data, dict):
             access_token = next(
                 (access_data.get(key) for key in ('tokenAccess', 'access_token', 'accessToken', 'token')
-                 if access_data.get(key)),
+                 if isinstance(access_data.get(key), str) and access_data.get(key)),
                 None,
             )
-        else:
-            access_token = None
-        if not isinstance(access_token, str) or not access_token:
-            raise ValueError('MUIT JWT did not return an access token')
-
-        header = jwt.get_unverified_header(access_token)
-        algorithm = header.get('alg')
-        if algorithm not in ('ES512', 'RS512'):
-            raise ValueError('Unexpected MUIT JWT signing algorithm')
-        version = 'v2' if algorithm == 'ES512' else 'v1'
-        key_package = base64.b64encode(
-            '{}.{}'.format(access_token, gui_auth_key).encode('utf-8')
-        ).decode('ascii')
-        key_response = requests.get(
-            'https://jwt.mahidol.ac.th/{}/publickeypem'.format(version),
-            params={'package': key_package},
-            timeout=15,
-        )
-        key_response.raise_for_status()
-        public_key_pem = key_response.text.strip()
-        if not public_key_pem.startswith('-----BEGIN PUBLIC KEY-----'):
-            try:
-                key_response_data = key_response.json()
-            except ValueError:
-                key_response_data = {}
-            response_error = key_response_data.get('error') if isinstance(key_response_data, dict) else None
-            if not isinstance(response_error, str):
-                response_error = None
-            current_app.logger.error(
-                'MUIT public-key endpoint returned a non-PEM response '
-                '(status=%s, content_type=%s, body_bytes=%s, error_code=%s).',
-                key_response.status_code,
-                key_response.headers.get('Content-Type', 'unknown'),
-                len(key_response.content),
-                response_error[:64] if response_error else None,
+            profile_candidates = [access_data]
+            profile_candidates.extend(
+                access_data[key]
+                for key in ('user', 'profile', 'claims', 'data', 'userInfo', 'user_info')
+                if isinstance(access_data.get(key), dict)
             )
-            raise ValueError('MUIT public-key endpoint did not return a PEM public key')
-        claims = jwt.decode(
-            access_token,
-            public_key_pem,
-            algorithms=[algorithm],
-            options={'verify_aud': False},
-        )
-        if claims.get('Service') not in ('ThaID', 'ADFS:ThaID'):
-            raise ValueError('MUIT JWT token was not issued for ThaiD authentication')
+            claims = next(
+                (profile for profile in profile_candidates
+                 if re.fullmatch(r'\d{13}', str(profile.get('PID') or profile.get('pid') or '').strip())),
+                None,
+            )
+            if claims and claims.get('Service') not in (None, 'ThaID', 'ADFS:ThaID'):
+                raise ValueError('MUIT JWT response was not issued for ThaiD authentication')
+        elif isinstance(access_data, str):
+            access_token = access_data
+
+        if claims is None:
+            if not isinstance(access_token, str) or not access_token:
+                raise ValueError('MUIT JWT did not return an access token or PID profile')
+
+            header = jwt.get_unverified_header(access_token)
+            algorithm = header.get('alg')
+            if algorithm not in ('ES512', 'RS512'):
+                raise ValueError('Unexpected MUIT JWT signing algorithm')
+            version = 'v2' if algorithm == 'ES512' else 'v1'
+            key_package = base64.b64encode(
+                '{}.{}'.format(access_token, gui_auth_key).encode('utf-8')
+            ).decode('ascii')
+            key_response = requests.get(
+                'https://jwt.mahidol.ac.th/{}/publickeypem'.format(version),
+                params={'package': key_package},
+                timeout=15,
+            )
+            key_response.raise_for_status()
+            public_key_pem = key_response.text.strip()
+            if not public_key_pem.startswith('-----BEGIN PUBLIC KEY-----'):
+                try:
+                    key_response_data = key_response.json()
+                except ValueError:
+                    key_response_data = {}
+                response_error = key_response_data.get('error') if isinstance(key_response_data, dict) else None
+                if not isinstance(response_error, str):
+                    response_error = None
+                response_message = key_response.text.strip()
+                if (
+                    not response_message
+                    or len(response_message) > 120
+                    or not any(character.isspace() for character in response_message)
+                    or not re.fullmatch(r"[A-Za-z0-9 _.,:;()'/-]+", response_message)
+                    or re.search(r'[A-Za-z0-9_-]{32,}', response_message)
+                ):
+                    response_message = None
+                current_app.logger.error(
+                    'MUIT public-key endpoint returned a non-PEM response '
+                    '(status=%s, content_type=%s, body_bytes=%s, error_code=%s, message=%s).',
+                    key_response.status_code,
+                    key_response.headers.get('Content-Type', 'unknown'),
+                    len(key_response.content),
+                    response_error[:64] if response_error else None,
+                    response_message,
+                )
+                raise ValueError('MUIT public-key endpoint did not return a PEM public key')
+            claims = jwt.decode(
+                access_token,
+                public_key_pem,
+                algorithms=[algorithm],
+                options={'verify_aud': False},
+            )
+            if claims.get('Service') not in ('ThaID', 'ADFS:ThaID'):
+                raise ValueError('MUIT JWT token was not issued for ThaiD authentication')
     except Exception:
         current_app.logger.exception('MUIT ThaiD authentication callback failed.')
         return {'ok': False, 'message': 'ThaiD authentication could not be verified.'}, 502
