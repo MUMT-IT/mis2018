@@ -11,6 +11,7 @@ import secrets
 import tempfile
 import time
 import unicodedata
+import uuid
 import zipfile
 import xlsxwriter
 from xlsxwriter.utility import cell_autofit_width
@@ -1586,7 +1587,8 @@ def thaid_login_start(customer_id):
         flash('MUIT ThaiD authentication is not configured on this server.', 'warning')
         return redirect(url_for('comhealth.email_registration_general_public'))
 
-    correlation_id = secrets.token_urlsafe(24)
+    # MUIT JWT documents correlationId as a UUID and echoes it in the callback.
+    correlation_id = str(uuid.uuid4())
     now = dt_module.datetime.now(dt_module.timezone.utc)
     auth_request = ComHealthThaiDAuthRequest(
         correlation_id=correlation_id,
