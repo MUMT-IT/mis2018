@@ -1596,7 +1596,7 @@ def thaid_login_start(customer_id):
     db.session.add(auth_request)
     db.session.commit()
     correlation_fingerprint = hashlib.sha256(correlation_id.encode('utf-8')).hexdigest()[:12]
-    current_app.logger.info(
+    current_app.logger.warning(
         'Started MUIT ThaiD auth request id=%s correlation_fingerprint=%s.',
         auth_request.id,
         correlation_fingerprint,
