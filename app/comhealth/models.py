@@ -214,6 +214,16 @@ class ComHealthCustomer(db.Model):
         else:
             return None
 
+
+class ComHealthThaiDAuthRequest(db.Model):
+    __tablename__ = 'comhealth_thaid_auth_requests'
+    id = db.Column(db.Integer, primary_key=True)
+    correlation_id = db.Column(db.String(128), nullable=False, unique=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('comhealth_customers.id', ondelete='CASCADE'), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    used_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     @property
     def fullname(self):
         return u'{}{} {}'.format(self.title, self.firstname, self.lastname)

@@ -1587,10 +1587,13 @@ def thaid_login_start(customer_id):
         return redirect(url_for('comhealth.email_registration_general_public'))
 
     correlation_id = secrets.token_urlsafe(24)
-    pending = session.get('comhealth_thaid_pending', {})
-    pending[correlation_id] = customer.id
-    session['comhealth_thaid_pending'] = pending
-    session.modified = True
+    now = dt_module.datetime.now(dt_module.timezone.utc)
+    db.session.add(ComHealthThaiDAuthRequest(
+        correlation_id=correlation_id,
+        customer_id=customer.id,
+        expires_at=now + dt_module.timedelta(minutes=10),
+    ))
+    db.session.commit()
 
     auth_url = 'https://jwt.mahidol.ac.th/thaid/v1/authen/{}'.format(quote(gui_auth_key, safe=''))
     return redirect(auth_url + '?correlationId=' + quote(correlation_id, safe=''))
@@ -1618,21 +1621,35 @@ def thaid_callback_complete():
             'message': 'ThaiD did not return a usable token or correlation ID. Please restart the login.',
         }, 400
 
-    pending = session.get('comhealth_thaid_pending', {})
-    customer_id = pending.get(correlation_id)
-    if not customer_id:
+    now = dt_module.datetime.now(dt_module.timezone.utc)
+    auth_request = ComHealthThaiDAuthRequest.query.filter_by(
+        correlation_id=correlation_id,
+    ).first()
+    if not auth_request:
         current_app.logger.warning(
-            'MUIT ThaiD callback correlation was not present in the initiating session (pending_count=%s).',
-            len(pending),
+            'MUIT ThaiD callback correlation was not found in persistent auth requests.'
         )
         return {
             'ok': False,
-            'message': 'ThaiD login session was not found. Please start ThaiD Login again in this browser.',
+            'message': 'ThaiD login request was not found. Please start ThaiD Login again.',
         }, 400
 
-    pending.pop(correlation_id, None)
-    session['comhealth_thaid_pending'] = pending
-    session.modified = True
+    customer_id = auth_request.customer_id
+    consumed = ComHealthThaiDAuthRequest.query.filter(
+        ComHealthThaiDAuthRequest.id == auth_request.id,
+        ComHealthThaiDAuthRequest.used_at.is_(None),
+        ComHealthThaiDAuthRequest.expires_at > now,
+    ).update(
+        {'used_at': now},
+        synchronize_session=False,
+    )
+    if consumed != 1:
+        db.session.rollback()
+        return {
+            'ok': False,
+            'message': 'ThaiD login request expired or has already been used. Please start again.',
+        }, 400
+    db.session.commit()
 
     gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
     if not gui_auth_key:
