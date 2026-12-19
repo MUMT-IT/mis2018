@@ -1681,6 +1681,13 @@ def thaid_callback_complete():
         )
         access_response.raise_for_status()
         access_data = access_response.json()
+        current_app.logger.info(
+            'MUIT /v2/access response received (status=%s, content_type=%s, response_type=%s, response_keys=%s).',
+            access_response.status_code,
+            access_response.headers.get('Content-Type', 'unknown'),
+            type(access_data).__name__,
+            sorted(access_data.keys()) if isinstance(access_data, dict) else None,
+        )
         claims = None
         access_token = None
         if isinstance(access_data, dict):
@@ -1710,6 +1717,21 @@ def thaid_callback_complete():
                 raise ValueError('MUIT JWT did not return an access token or PID profile')
 
             header = jwt.get_unverified_header(access_token)
+            unverified_claims = jwt.decode(
+                access_token,
+                options={'verify_signature': False, 'verify_aud': False},
+            )
+            unverified_uid = str(unverified_claims.get('UID') or unverified_claims.get('uid') or '').strip()
+            unverified_pid = str(unverified_claims.get('PID') or unverified_claims.get('pid') or '').strip()
+            current_app.logger.info(
+                'MUIT access-token diagnostic (algorithm=%s, claim_names=%s, service=%s, '
+                'uid_is_13_digits=%s, pid_is_13_digits=%s).',
+                header.get('alg'),
+                sorted(unverified_claims.keys()),
+                unverified_claims.get('Service'),
+                bool(re.fullmatch(r'\d{13}', unverified_uid)),
+                bool(re.fullmatch(r'\d{13}', unverified_pid)),
+            )
             algorithm = header.get('alg')
             if algorithm not in ('ES512', 'RS512'):
                 raise ValueError('Unexpected MUIT JWT signing algorithm')
