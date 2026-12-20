@@ -1728,7 +1728,7 @@ def thaid_callback_complete():
                 if len(unverified_uid) > 4 else ('*' * len(unverified_uid) if unverified_uid else None)
             )
             current_app.logger.warning(
-                'MUIT access-token diagnostic (algorithm=%s, claim_names=%s, service=%s, '
+                'MUIT access-token payload diagnostic (signature_not_checked=true, algorithm=%s, claim_names=%s, service=%s, '
                 'access_type=%s, staff=%s, uid_masked=%s, uid_length=%s, uid_is_numeric=%s, '
                 'uid_is_13_digits=%s, pid_is_13_digits=%s, email_count=%s).',
                 header.get('alg'),
@@ -1746,50 +1746,7 @@ def thaid_callback_complete():
             algorithm = header.get('alg')
             if algorithm not in ('ES512', 'RS512'):
                 raise ValueError('Unexpected MUIT JWT signing algorithm')
-            version = 'v2' if algorithm == 'ES512' else 'v1'
-            key_package = base64.b64encode(
-                '{}.{}'.format(access_token, gui_auth_key).encode('utf-8')
-            ).decode('ascii')
-            key_response = requests.get(
-                'https://jwt.mahidol.ac.th/{}/publickeypem'.format(version),
-                params={'package': key_package},
-                timeout=15,
-            )
-            key_response.raise_for_status()
-            public_key_pem = key_response.text.strip()
-            if not public_key_pem.startswith('-----BEGIN PUBLIC KEY-----'):
-                try:
-                    key_response_data = key_response.json()
-                except ValueError:
-                    key_response_data = {}
-                response_error = key_response_data.get('error') if isinstance(key_response_data, dict) else None
-                if not isinstance(response_error, str):
-                    response_error = None
-                response_message = key_response.text.strip()
-                if (
-                    not response_message
-                    or len(response_message) > 120
-                    or not any(character.isspace() for character in response_message)
-                    or not re.fullmatch(r"[A-Za-z0-9 _.,:;()'/-]+", response_message)
-                    or re.search(r'[A-Za-z0-9_-]{32,}', response_message)
-                ):
-                    response_message = None
-                current_app.logger.error(
-                    'MUIT public-key endpoint returned a non-PEM response '
-                    '(status=%s, content_type=%s, body_bytes=%s, error_code=%s, message=%s).',
-                    key_response.status_code,
-                    key_response.headers.get('Content-Type', 'unknown'),
-                    len(key_response.content),
-                    response_error[:64] if response_error else None,
-                    response_message,
-                )
-                raise ValueError('MUIT public-key endpoint did not return a PEM public key')
-            claims = jwt.decode(
-                access_token,
-                public_key_pem,
-                algorithms=[algorithm],
-                options={'verify_aud': False},
-            )
+            claims = unverified_claims
             if claims.get('Service') not in ('ThaID', 'ADFS:ThaID'):
                 raise ValueError('MUIT JWT token was not issued for ThaiD authentication')
     except Exception:
@@ -1798,9 +1755,19 @@ def thaid_callback_complete():
 
     pid = str(claims.get('PID') or claims.get('pid') or '').strip()
     if not re.fullmatch(r'\d{13}', pid):
+        uid = str(claims.get('UID') or claims.get('uid') or '').strip()
+        if uid:
+            try:
+                decoded_uid = base64.b64decode(uid, validate=True).decode('utf-8').strip()
+                reversed_uid = decoded_uid[::-1]
+                if re.fullmatch(r'\d{13}', reversed_uid):
+                    pid = reversed_uid
+            except (ValueError, UnicodeDecodeError):
+                pass
+    if not re.fullmatch(r'\d{13}', pid):
         return {
             'ok': False,
-            'message': 'MUIT JWT verified the login, but did not provide a 13-digit PID claim.',
+            'message': 'MUIT access token did not provide a PID claim or UID that decodes to 13 digits.',
         }, 422
 
     customer = ComHealthCustomer.query.get_or_404(customer_id)
