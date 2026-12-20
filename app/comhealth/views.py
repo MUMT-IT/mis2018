@@ -1723,13 +1723,28 @@ def thaid_callback_complete():
             )
             unverified_uid = str(unverified_claims.get('UID') or unverified_claims.get('uid') or '').strip()
             unverified_pid = str(unverified_claims.get('PID') or unverified_claims.get('pid') or '').strip()
+            decoded_uid_for_log = None
+            try:
+                decoded_uid_for_log = base64.b64decode(unverified_uid, validate=True).decode('utf-8').strip()
+            except (ValueError, UnicodeDecodeError):
+                pass
             masked_uid = (
                 '{}{}{}'.format(unverified_uid[:2], '*' * max(len(unverified_uid) - 4, 1), unverified_uid[-2:])
                 if len(unverified_uid) > 4 else ('*' * len(unverified_uid) if unverified_uid else None)
             )
+            masked_decoded_uid = (
+                '{}{}{}'.format(
+                    decoded_uid_for_log[:2],
+                    '*' * max(len(decoded_uid_for_log) - 4, 1),
+                    decoded_uid_for_log[-2:],
+                )
+                if decoded_uid_for_log and len(decoded_uid_for_log) > 4
+                else ('*' * len(decoded_uid_for_log) if decoded_uid_for_log else None)
+            )
             current_app.logger.warning(
                 'MUIT access-token payload diagnostic (signature_not_checked=true, algorithm=%s, claim_names=%s, service=%s, '
                 'access_type=%s, staff=%s, uid_masked=%s, uid_length=%s, uid_is_numeric=%s, '
+                'decoded_uid_masked=%s, decoded_uid_length=%s, '
                 'uid_is_13_digits=%s, pid_is_13_digits=%s, email_count=%s).',
                 header.get('alg'),
                 sorted(unverified_claims.keys()),
@@ -1739,6 +1754,8 @@ def thaid_callback_complete():
                 masked_uid,
                 len(unverified_uid),
                 unverified_uid.isdigit(),
+                masked_decoded_uid,
+                len(decoded_uid_for_log) if decoded_uid_for_log is not None else None,
                 bool(re.fullmatch(r'\d{13}', unverified_uid)),
                 bool(re.fullmatch(r'\d{13}', unverified_pid)),
                 len(unverified_claims.get('Email', [])) if isinstance(unverified_claims.get('Email'), list) else None,
