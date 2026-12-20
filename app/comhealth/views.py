@@ -1728,6 +1728,7 @@ def thaid_callback_complete():
                 decoded_uid_for_log = base64.b64decode(unverified_uid, validate=True).decode('utf-8').strip()
             except (ValueError, UnicodeDecodeError):
                 pass
+            uid_tail_candidate = decoded_uid_for_log[-13:][::-1] if decoded_uid_for_log else ''
             masked_uid = (
                 '{}{}{}'.format(unverified_uid[:2], '*' * max(len(unverified_uid) - 4, 1), unverified_uid[-2:])
                 if len(unverified_uid) > 4 else ('*' * len(unverified_uid) if unverified_uid else None)
@@ -1744,7 +1745,7 @@ def thaid_callback_complete():
             current_app.logger.warning(
                 'MUIT access-token payload diagnostic (signature_not_checked=true, algorithm=%s, claim_names=%s, service=%s, '
                 'access_type=%s, staff=%s, uid_masked=%s, uid_length=%s, uid_is_numeric=%s, '
-                'decoded_uid_masked=%s, decoded_uid_length=%s, '
+                'decoded_uid_masked=%s, decoded_uid_length=%s, tail_candidate_is_13_digits=%s, '
                 'uid_is_13_digits=%s, pid_is_13_digits=%s, email_count=%s).',
                 header.get('alg'),
                 sorted(unverified_claims.keys()),
@@ -1756,6 +1757,7 @@ def thaid_callback_complete():
                 unverified_uid.isdigit(),
                 masked_decoded_uid,
                 len(decoded_uid_for_log) if decoded_uid_for_log is not None else None,
+                bool(re.fullmatch(r'\d{13}', uid_tail_candidate)),
                 bool(re.fullmatch(r'\d{13}', unverified_uid)),
                 bool(re.fullmatch(r'\d{13}', unverified_pid)),
                 len(unverified_claims.get('Email', [])) if isinstance(unverified_claims.get('Email'), list) else None,
@@ -1776,9 +1778,9 @@ def thaid_callback_complete():
         if uid:
             try:
                 decoded_uid = base64.b64decode(uid, validate=True).decode('utf-8').strip()
-                reversed_uid = decoded_uid[::-1]
-                if re.fullmatch(r'\d{13}', reversed_uid):
-                    pid = reversed_uid
+                reversed_uid_tail = decoded_uid[-13:][::-1]
+                if re.fullmatch(r'\d{13}', reversed_uid_tail):
+                    pid = reversed_uid_tail
             except (ValueError, UnicodeDecodeError):
                 pass
     if not re.fullmatch(r'\d{13}', pid):
