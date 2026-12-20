@@ -1723,14 +1723,25 @@ def thaid_callback_complete():
             )
             unverified_uid = str(unverified_claims.get('UID') or unverified_claims.get('uid') or '').strip()
             unverified_pid = str(unverified_claims.get('PID') or unverified_claims.get('pid') or '').strip()
+            masked_uid = (
+                '{}{}{}'.format(unverified_uid[:2], '*' * max(len(unverified_uid) - 4, 1), unverified_uid[-2:])
+                if len(unverified_uid) > 4 else ('*' * len(unverified_uid) if unverified_uid else None)
+            )
             current_app.logger.warning(
                 'MUIT access-token diagnostic (algorithm=%s, claim_names=%s, service=%s, '
-                'uid_is_13_digits=%s, pid_is_13_digits=%s).',
+                'access_type=%s, staff=%s, uid_masked=%s, uid_length=%s, uid_is_numeric=%s, '
+                'uid_is_13_digits=%s, pid_is_13_digits=%s, email_count=%s).',
                 header.get('alg'),
                 sorted(unverified_claims.keys()),
                 unverified_claims.get('Service'),
+                unverified_claims.get('AccessType'),
+                unverified_claims.get('Staff'),
+                masked_uid,
+                len(unverified_uid),
+                unverified_uid.isdigit(),
                 bool(re.fullmatch(r'\d{13}', unverified_uid)),
                 bool(re.fullmatch(r'\d{13}', unverified_pid)),
+                len(unverified_claims.get('Email', [])) if isinstance(unverified_claims.get('Email'), list) else None,
             )
             algorithm = header.get('alg')
             if algorithm not in ('ES512', 'RS512'):
