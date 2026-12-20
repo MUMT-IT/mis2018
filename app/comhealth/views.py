@@ -1681,7 +1681,7 @@ def thaid_callback_complete():
         )
         access_response.raise_for_status()
         access_data = access_response.json()
-        current_app.logger.info(
+        current_app.logger.warning(
             'MUIT /v2/access response received (status=%s, content_type=%s, response_type=%s, response_keys=%s).',
             access_response.status_code,
             access_response.headers.get('Content-Type', 'unknown'),
@@ -1723,7 +1723,7 @@ def thaid_callback_complete():
             )
             unverified_uid = str(unverified_claims.get('UID') or unverified_claims.get('uid') or '').strip()
             unverified_pid = str(unverified_claims.get('PID') or unverified_claims.get('pid') or '').strip()
-            current_app.logger.info(
+            current_app.logger.warning(
                 'MUIT access-token diagnostic (algorithm=%s, claim_names=%s, service=%s, '
                 'uid_is_13_digits=%s, pid_is_13_digits=%s).',
                 header.get('alg'),
