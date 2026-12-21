@@ -546,12 +546,11 @@ def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_i
         ).filter_by(bundle_id=bundle.id).order_by(
             EduQAEvaluationSession.created_at.desc(),
             EduQAEvaluationSession.id.desc()).all()
-        latest_sessions = {}
-        for session_item in sessions:
-            latest_sessions.setdefault(session_item.student_id, session_item)
-
         submission_by_session_assignment = {}
-        for session_item in latest_sessions.values():
+        # The evidence record owns the student identity for a submission. Use
+        # it as the row key instead of trusting the session's student_id, so a
+        # mismatched or legacy session cannot put a score on another student.
+        for session_item in sessions:
             for result in session_item.results:
                 submission = result.submission
                 record = record_by_id.get(submission.subject_id) if submission else None
@@ -562,8 +561,8 @@ def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_i
                                          if section_evidence.id == record.evidence_id
                                          and assignment_item.version_id == submission.version_id), None)
                 if assignment_match:
-                    submission_by_session_assignment[(session_item.student_id,
-                                                      assignment_match.id)] = submission
+                    submission_by_session_assignment.setdefault(
+                        (record.student_id, assignment_match.id), submission)
 
         total_rows = []
         for enrollment in enrollments:
