@@ -1005,13 +1005,12 @@ def view_request(detail_id):
 
 
 def _build_request_progress_summary(detail):
-    """Build a concise requester-facing summary from the current request records."""
     status_color = detail.status_color
     issue_statuses = [issue.status for issue in detail.issues]
     test_results = list(detail.test_results)
     pending_test_results = [result for result in test_results if not result.status]
     all_issues_closed = bool(issue_statuses) and all(status == 'Closed' for status in issue_statuses)
-    all_tests_completed = bool(test_results) and not pending_test_results
+    all_tests_completed = issue_statuses.count('Testing') > 0 and len(test_results) == issue_statuses.count('Testing')
 
     if status_color == 'is-link':
         stage = 'รอทีม IT พิจารณาคำขอ'
@@ -1030,7 +1029,7 @@ def _build_request_progress_summary(detail):
             stage = 'ทีม IT กำลังดำเนินงาน'
             waiting_for = 'ทีม IT'
             next_step = 'ทีม IT กำลังดำเนินงานตาม Requirement ที่ระบุ'
-        elif 'Testing' in issue_statuses:
+        elif 'Testing' in issue_statuses and not all_tests_completed:
             stage = 'อยู่ระหว่างเตรียมทดสอบ'
             waiting_for = 'ทีม IT'
             next_step = 'ทีม IT จะจัดเตรียมรายการทดสอบให้ผู้แจ้งตรวจสอบ'
