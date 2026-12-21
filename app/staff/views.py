@@ -396,6 +396,90 @@ def _missing_checkout_consumes_quota(staff_account_id, attendance_date, today=No
     return timely_request is None
 
 
+def _unexcused_missing_work_dates(staff_account, start_date, end_date, today=None):
+    """Return past working days without attendance or an approved absence reason."""
+    if staff_account is None:
+        return set()
+    today = today or datetime.now(tz).date()
+    end_date = min(end_date, today)
+    if start_date > end_date:
+        return set()
+
+    working_dates = _working_dates_between(start_date, end_date)
+    login_dates = {
+        _to_bangkok(record.start_datetime or record.end_datetime).date()
+        for record in StaffWorkLogin.query.filter(
+            StaffWorkLogin.staff_id == staff_account.id,
+            cast(func.timezone('Asia/Bangkok', func.coalesce(
+                StaffWorkLogin.start_datetime, StaffWorkLogin.end_datetime,
+            )), Date).between(start_date, end_date),
+        ).all()
+        if record.start_datetime or record.end_datetime
+    }
+
+    def covered_dates(start_datetime, end_datetime):
+        if not start_datetime:
+            return set()
+        first_day = max(start_date, _to_bangkok(start_datetime).date())
+        last_day = min(end_date, _to_bangkok(end_datetime or start_datetime).date())
+        return {day for day in working_dates if first_day <= day <= last_day}
+
+    excused_dates = set()
+    for leave_request in staff_account.leave_requests:
+        if not leave_request.cancelled_at and leave_request.get_approved:
+            excused_dates.update(covered_dates(leave_request.start_datetime, leave_request.end_datetime))
+    for wfh_request in staff_account.wfh_requests:
+        if not wfh_request.cancelled_at and wfh_request.get_approved:
+            excused_dates.update(covered_dates(wfh_request.start_datetime, wfh_request.end_datetime))
+    excused_dates.update(
+        day for day in (special_day.work_date for special_day in staff_account.special_wfh_days)
+        if day in working_dates
+    )
+    for seminar_attendance in staff_account.seminar_attends:
+        seminar = seminar_attendance.seminar
+        if getattr(seminar, 'cancelled_at', None):
+            continue
+        excused_dates.update(covered_dates(
+            getattr(seminar, 'start_datetime', None) or seminar_attendance.start_datetime,
+            getattr(seminar, 'end_datetime', None) or seminar_attendance.end_datetime,
+        ))
+    return (working_dates - login_dates - excused_dates)
+
+
+def _login_quota_row_flags(staff_account, row, today=None):
+    start_dt = parser.isoparse(row['start']) if row.get('start') else None
+    end_dt = parser.isoparse(row['end']) if row.get('end') else None
+    worked_hours = _calculate_work_hours(start_dt, end_dt)
+    half_day_period = _approved_half_day_leave_period(staff_account, row['date'])
+    is_late = bool(
+        start_dt
+        and start_dt.time() > datetime.strptime('09:00', '%H:%M').time()
+        and half_day_period != 'morning'
+    )
+    required_hours = 3.5 if half_day_period else 8.0
+    is_short_hours = bool(start_dt and (
+        (not end_dt and _missing_checkout_consumes_quota(
+            staff_account.id, row['date'], today,
+        ))
+        or (worked_hours is not None and worked_hours < required_hours)
+    ))
+    return is_late, is_short_hours, worked_hours
+
+
+def _login_quota_dates(staff_account, rows, start_date, end_date, today=None):
+    working_dates = _working_dates_between(start_date, end_date)
+    quota_dates = {
+        row['date']
+        for row in rows
+        if row['date'] in working_dates
+        and any(_login_quota_row_flags(staff_account, row, today)[:2])
+    }
+    quota_dates.update(_unexcused_missing_work_dates(
+        staff_account, start_date, end_date, today,
+    ))
+    return quota_dates
+
+
 def _get_attendance_medal_progress(
     staff_account, today, working_dates=None, snapshots=None, first_attendance_date=None
 ):
@@ -492,28 +576,10 @@ def _build_login_quota_summary(staff_personal_info):
         ).all()
 
     rows = _daily_work_login_rows(records)
-    office_start_time = datetime.strptime('09:00', '%H:%M').time()
     working_dates = _working_dates_between(quota_start_date, quota_end_date)
-    quota_flagged_dates = set()
-    for row in rows:
-        if row['date'] not in working_dates:
-            continue
-        start_dt = parser.isoparse(row['start']) if row['start'] else None
-        end_dt = parser.isoparse(row['end']) if row['end'] else None
-        worked_hours = _calculate_work_hours(start_dt, end_dt)
-        half_day_period = _approved_half_day_leave_period(staff_account, row['date'])
-        is_late_day = bool(
-            start_dt and start_dt.time() > office_start_time and half_day_period != 'morning'
-        )
-        required_hours = 3.5 if half_day_period else 8.0
-        is_short_hours_day = bool(
-            start_dt and (
-                (not end_dt and _missing_checkout_consumes_quota(staff_account.id, row['date']))
-                or (worked_hours is not None and worked_hours < required_hours)
-            )
-        )
-        if is_late_day or is_short_hours_day:
-            quota_flagged_dates.add(row['date'])
+    quota_flagged_dates = _login_quota_dates(
+        staff_account, rows, quota_start_date, quota_end_date,
+    )
 
     quota_dates = sorted(day.isoformat() for day in quota_flagged_dates)
     recent_records_start = datetime.now(tz).date() - timedelta(days=6)
@@ -521,19 +587,8 @@ def _build_login_quota_summary(staff_personal_info):
     for row in rows:
         if row['date'] < recent_records_start:
             continue
-        start_dt = parser.isoparse(row['start']) if row['start'] else None
-        end_dt = parser.isoparse(row['end']) if row['end'] else None
-        worked_hours = _calculate_work_hours(start_dt, end_dt)
-        half_day_period = _approved_half_day_leave_period(staff_account, row['date'])
-        is_late_day = bool(
-            start_dt and start_dt.time() > office_start_time and half_day_period != 'morning'
-        )
-        required_hours = 3.5 if half_day_period else 8.0
-        is_short_hours_day = bool(
-            start_dt and (
-                (not end_dt and _missing_checkout_consumes_quota(staff_account.id, row['date']))
-                or (worked_hours is not None and worked_hours < required_hours)
-            )
+        is_late_day, is_short_hours_day, worked_hours = _login_quota_row_flags(
+            staff_account, row,
         )
         checkin_records.append({
             'date': row['date'].isoformat(),
@@ -859,7 +914,6 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
     }
     quota_start_date = min(period[0] for period in quota_periods.values())
     quota_end_date = max(period[1] for period in quota_periods.values())
-    quota_working_dates = _working_dates_between(quota_start_date, quota_end_date)
     quota_records_query = StaffWorkLogin.query.filter(
         cast(func.timezone('Asia/Bangkok', start_datetime_column), Date)
         .between(quota_start_date, quota_end_date)
@@ -986,38 +1040,14 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
                 early_checkouts += 1
             flagged_records += int(row['approved_checkin']) + int(row['approved_checkout'])
 
-        quota_flagged_dates = set()
         quota_start_date, quota_end_date = quota_periods[staff_id]
-        for row in quota_rows_by_staff.get(staff_id, []):
-            if (
-                not quota_start_date <= row['date'] <= quota_end_date
-                or row['date'] not in quota_working_dates
-            ):
-                continue
-            quota_start_dt = parser.isoparse(row['start']) if row['start'] else None
-            quota_end_dt = parser.isoparse(row['end']) if row['end'] else None
-            quota_worked_hours = _calculate_work_hours(quota_start_dt, quota_end_dt)
-            half_day_period = _approved_half_day_leave_period(employee.staff_account, row['date'])
-            is_late_quota_day = bool(
-                quota_start_dt
-                and quota_start_dt.time() > office_start_time
-                and half_day_period != 'morning'
-            )
-            required_quota_hours = 3.5 if half_day_period else 8.0
-            is_short_hours_quota_day = bool(
-                quota_start_dt
-                and (
-                    (not quota_end_dt and _missing_checkout_consumes_quota(
-                        employee.staff_account.id, row['date'], today,
-                    ))
-                    or (
-                        quota_worked_hours is not None
-                        and quota_worked_hours < required_quota_hours
-                    )
-                )
-            )
-            if is_late_quota_day or is_short_hours_quota_day:
-                quota_flagged_dates.add(row['date'])
+        quota_flagged_dates = _login_quota_dates(
+            employee.staff_account,
+            quota_rows_by_staff.get(staff_id, []),
+            quota_start_date,
+            quota_end_date,
+            today,
+        )
 
         average_hours_per_day = round(worked_hours_total / complete_days, 1) if complete_days else 0.0
         completion_rate = round((complete_days / len(employee_rows)) * 100, 1) if employee_rows else 0.0
