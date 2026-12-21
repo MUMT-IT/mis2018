@@ -1037,7 +1037,7 @@ def _build_request_progress_summary(detail):
         elif pending_test_results:
             stage = 'รอผู้แจ้งทดสอบ'
             waiting_for = 'ผู้แจ้ง'
-            next_step = 'ผู้แจ้งตรวจรายการทดสอบด้านล่าง แล้วบันทึกผลผ่านหรือไม่ผ่าน'
+            next_step = 'ผู้แจ้งตรวจรายการทดสอบด้านล่าง แล้วดำเนินการบันทึกผล'
         elif all_issues_closed or all_tests_completed:
             stage = 'รอทีม IT แก้ไข/ปิดงาน'
             waiting_for = 'ทีม IT'
