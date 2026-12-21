@@ -62,7 +62,7 @@
         .complaint-summary .summary-fiscal-filter select { min-width: 170px; }
         .complaint-summary .summary-metrics {
             display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(5, minmax(0, 1fr));
             gap: 1rem;
             margin-bottom: 1.5rem;
         }
@@ -78,6 +78,7 @@
         .complaint-summary .summary-metric-card--open { border-top-color: #dc2626; }
         .complaint-summary .summary-metric-card--completed { border-top-color: #059669; }
         .complaint-summary .summary-metric-card--rate { border-top-color: #7c3aed; }
+        .complaint-summary .summary-metric-card--duration { border-top-color: #d97706; }
         .complaint-summary .summary-metric-label {
             margin: 0 0 .45rem;
             color: var(--summary-muted);
@@ -261,11 +262,11 @@
             font-variant-numeric: tabular-nums;
         }
         .complaint-summary .summary-backlog-stat--total {
-            color: #1d4ed8;
-            background: #eff6ff;
-            border-color: #bfdbfe;
+            color: #b91c1c;
+            background: #fef2f2;
+            border-color: #fecaca;
         }
-        .complaint-summary .summary-backlog-stat--total strong { color: #1d4ed8; }
+        .complaint-summary .summary-backlog-stat--total strong { color: #b91c1c; }
         .complaint-summary .summary-backlog-stat--fiscal {
             color: #0369a1;
             background: #f0f9ff;
@@ -494,6 +495,16 @@
                     <div class="summary-metric-value">{{ '%.1f'|format(summary_stats.completion_rate) }}%</div>
                     <p class="summary-metric-note">เทียบกับรายการทั้งหมด</p>
                 </article>
+                <article class="summary-metric-card summary-metric-card--duration">
+                    <p class="summary-metric-label">ระยะเวลาปิดงานเฉลี่ย</p>
+                    {% if summary_stats.close_duration_count %}
+                        <div class="summary-metric-value">{{ summary_stats.average_close_days }} วัน</div>
+                        <p class="summary-metric-note">นับจากวันแจ้งถึงวันปิด</p>
+                    {% else %}
+                        <div class="summary-metric-value">—</div>
+                        <p class="summary-metric-note">ไม่มีข้อมูลวันที่ปิดงานในปีงบประมาณนี้</p>
+                    {% endif %}
+                </article>
             </section>
             <section class="summary-comparison-card" aria-label="เปรียบเทียบกับปีงบประมาณก่อนหน้า">
                 <div class="summary-comparison-heading">
@@ -547,17 +558,7 @@
                     <h2 class="subtitle" id="summary-backlog-title">รายการค้างที่ควรเร่งดู</h2>
                     <div class="summary-backlog-count" aria-label="สรุปจำนวนรายการค้าง">
                         <span class="summary-backlog-stat summary-backlog-stat--total">
-                            <span>ค้างทั้งหมด</span><strong>{{ backlog_total }}</strong><span>รายการ</span>
-                        </span>
-                        <span class="summary-backlog-stat summary-backlog-stat--fiscal">
-                            <span>ปีงบประมาณ {{ summary_stats.fiscal_year }}</span>
-                            <strong>{{ current_fiscal_backlog_count }}</strong>
-                            <span>รายการ</span>
-                        </span>
-                        <span class="summary-backlog-stat summary-backlog-stat--outside">
-                            <span>ปีงบประมาณอื่น</span>
-                            <strong>{{ outside_fiscal_backlog_count }}</strong>
-                            <span>รายการ</span>
+                            <span>ค้างทั้งหมด</span><strong>{{ current_fiscal_backlog_count }}</strong><span>รายการ</span>
                         </span>
                     </div>
                 </div>
@@ -566,9 +567,11 @@
                             <thead>
                                 <tr>
                                     <th>รายการ</th>
+                                    <th>วันที่แจ้ง</th>
                                     <th>สถานะ</th>
                                     <th>ระยะเวลาที่ค้าง</th>
-                                    <th>กำหนดส่ง</th>
+                                    <th>กำหนดเสร็จ</th>
+                                    <th>หน่วยงานที่รับผิดชอบ</th>
                                     <th>ผู้รับผิดชอบ</th>
                                 </tr>
                             </thead>
@@ -586,6 +589,13 @@
                                             <span class="summary-backlog-detail">ID {{ record.id }} · {{ record.topic.topic if record.topic else 'ไม่ระบุหัวข้อ' }}</span>
                                         </td>
                                         <td>
+                                            {% if item.created_at_label %}
+                                                {{ item.created_at_label }}
+                                            {% else %}
+                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
                                             {% if record.status %}
                                                 <span class="tag {{ record.status.color }} summary-backlog-status">
                                                     <span class="icon">{{ record.status.icon|safe }}</span>
@@ -600,19 +610,24 @@
                                         </td>
                                         <td data-order="{{ item.age_days }}"><strong>{{ item.age_days }}</strong> วัน</td>
                                         <td>
-                                            {% if item.overdue_days %}
-                                                <span class="summary-backlog-pill summary-backlog-pill--overdue">เกินกำหนด {{ item.overdue_days }} วัน</span>
-                                            {% elif item.deadline_label %}
+                                            {% if item.deadline_label %}
                                                 {{ item.deadline_label }}
                                             {% else %}
-                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                                <span class="has-text-grey">-</span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            {% if record.organization %}
+                                                {{ record.organization }}
+                                            {% else %}
+                                                <span class="has-text-grey">-</span>
                                             {% endif %}
                                         </td>
                                         <td>
                                             {% if item.assignees %}
                                                 {{ item.assignees }}
                                             {% else %}
-                                                <span class="has-text-grey">ไม่ระบุ</span>
+                                                <span class="has-text-grey">-</span>
                                             {% endif %}
                                         </td>
                                     </tr>
@@ -669,8 +684,8 @@
         <script>
         $(document).ready(function () {
             $('#records').DataTable({
-                order: [[2, 'desc']],
-                columnDefs: [{ targets: 2, type: 'num' }],
+                order: [[3, 'desc']],
+                columnDefs: [{ targets: 3, type: 'num' }],
                 pageLength: 10,
                 lengthMenu: [[10, 25, 50, -1], [10, 25, 50, 'ทั้งหมด']],
                 language: {

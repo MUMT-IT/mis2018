@@ -8384,23 +8384,25 @@ def seminar_records():
         records = []
         attends = StaffSeminarAttend.query.filter(and_(StaffSeminarAttend.start_datetime >= start_datetime,
                                                        StaffSeminarAttend.start_datetime <= end_datetime))
-        columns = [u'ชื่อ-นามสกุล', u'ประเภท', u'ประเภทที่ไป', u'เรื่อง',
-                   u'ประเภทแหล่งเงิน', u'จำนวนเงิน', u'วันที่เริ่มต้น', u'วันที่สิ้นสุด', u'สถานที่', u'พัฒนาด้าน',
+        columns = [u'ชื่อ-นามสกุล', u'สังกัด', u'สังกัดย่อย', u'ประเภท', u'ประเภทที่ไป', u'เรื่อง',
+                   u'จำนวนเงิน', u'วันที่เริ่มต้น', u'วันที่สิ้นสุด', u'สถานที่', u'พัฒนาด้าน',
                    u'ภายใต้โครงการ']
         for attend in attends:
+            staff_org = attend.staff.personal_info.org
             records.append({
                 columns[0]: u"{}".format(attend.staff.personal_info.fullname),
-                columns[1]: u"สายวิชาการ" if attend.staff.personal_info.academic_staff is True else u"สายสนับสนุน",
-                columns[2]: u"{}".format(attend.role),
-                columns[3]: u"{}".format(attend.seminar.topic),
-                columns[4]: u"{}".format(attend.budget_type if attend.budget_type else ""),
-                columns[5]: u"{}".format(attend.budget if attend.budget else ""),
-                columns[6]: u"{}".format(attend.start_datetime.date()),
-                columns[7]: u"{}".format(attend.end_datetime.date()
+                columns[1]: staff_org.parent.name if staff_org and staff_org.parent_id and staff_org.parent else staff_org,
+                columns[2]: staff_org if staff_org and staff_org.parent_id else '',
+                columns[3]: u"สายวิชาการ" if attend.staff.personal_info.academic_staff is True else u"สายสนับสนุน",
+                columns[4]: u"{}".format(attend.role),
+                columns[5]: u"{}".format(attend.seminar.topic),
+                columns[6]: u"{}".format(attend.budget if attend.budget else ""),
+                columns[7]: u"{}".format(attend.start_datetime.date()),
+                columns[8]: u"{}".format(attend.end_datetime.date()
                                          if attend.end_datetime else attend.start_datetime.date()),
-                columns[8]: u"{}".format(attend.seminar.location),
-                columns[9]: ", ".join(str(mission.mission) for mission in attend.missions),
-                columns[10]: ", ".join(str(objective.objective) for objective in attend.objectives),
+                columns[9]: u"{}".format(attend.seminar.location),
+                columns[10]: ", ".join(str(mission.mission) for mission in attend.missions),
+                columns[11]: ", ".join(str(objective.objective) for objective in attend.objectives),
             })
         df = DataFrame(records, columns=columns)
         df.to_excel('attend_summary.xlsx', index=False, columns=columns)
@@ -9785,10 +9787,14 @@ def show_seminar_info_each_person(record_id):
     idp_item = ''
     idp_pre_item = ''
     if seminar_attend.objectives:
-        yearly_budget = get_seminar_yearly_budget(seminar_attend.staff_account_id, seminar_attend.start_datetime)
         for obj in seminar_attend.objectives:
             if "IDP" in obj.objective:
-                idp_value = f'\\nวงเงิน {yearly_budget.budget:,.2f} บาท ยอดที่ใช้(รวมครั้งนี้) {yearly_budget.total_used:,.2f} บาท คงเหลือ {yearly_budget.remaining:,.2f} บาท'
+                if seminar_attend.budget:
+                    yearly_budget = get_seminar_yearly_budget(
+                        seminar_attend.staff_account_id,
+                        seminar_attend.start_datetime,
+                    )
+                    idp_value = f'\\nวงเงิน {yearly_budget.budget:,.2f} บาท ยอดที่ใช้(รวมครั้งนี้) {yearly_budget.total_used:,.2f} บาท คงเหลือ {yearly_budget.remaining:,.2f} บาท'
                 idp_pre_item = ': '
                 idp_item = ''
                 for item in seminar_attend.idp_items:
@@ -9901,7 +9907,7 @@ def download_seminar_request_docx(record_id):
     mission_names = ', '.join(attend.mission_list) or '-'
     is_idp_objective = any('IDP' in objective.objective for objective in attend.objectives)
     idp_value = ''
-    if is_idp_objective:
+    if is_idp_objective and attend.budget:
         yearly_budget = get_seminar_yearly_budget(attend.staff_account_id, attend.start_datetime)
         idp_value = (
             f'วงเงิน {yearly_budget.budget:,.2f} บาท '
