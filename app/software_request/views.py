@@ -1026,6 +1026,14 @@ def _build_request_progress_summary(detail):
             stage = 'รอผู้แจ้งทดสอบ'
             waiting_for = 'ผู้แจ้ง'
             next_step = 'ตรวจรายการทดสอบด้านล่าง แล้วบันทึกผลผ่านหรือไม่ผ่าน'
+        elif detail.test_results and all(result.status_color == 'is-success' for result in detail.test_results):
+            stage = 'รอทีม IT ปิดงาน'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะตรวจสอบผลทดสอบทั้งหมดและดำเนินการปิดงาน'
+        elif detail.test_results:
+            stage = 'รอทีม IT ดำเนินการตามผลทดสอบ'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะตรวจสอบรายการที่ไม่ผ่านและดำเนินการแก้ไข ก่อนให้ผู้แจ้งทดสอบอีกครั้ง'
         elif 'Working' in issue_statuses:
             stage = 'ทีม IT กำลังดำเนินงาน'
             waiting_for = 'ทีม IT'
@@ -1080,7 +1088,6 @@ def _build_request_progress_summary(detail):
         'due_date': due_date,
         'is_overdue': bool(due_date and due_date < arrow.now('Asia/Bangkok').date() and detail.is_active),
     }
-
 
 @software_request.route('/request/add', methods=['GET', 'POST'])
 def create_request():
