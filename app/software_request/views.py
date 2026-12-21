@@ -1617,7 +1617,12 @@ def update_request(detail_id):
     appointment_date = form.appointment_date.data.astimezone(localtz) if form.appointment_date.data else None
     if form.validate_on_submit():
         created_by_id = request.form.get('created_by', type=int)
-        created_by = StaffAccount.query.get(created_by_id) if created_by_id else None
+        if created_by_id:
+            created_by = StaffAccount.query.get(created_by_id)
+        elif not created_by_id and detail.created_by and not detail.created_by.is_retired:
+            created_by = detail.created_by
+        else:
+            created_by = None
         if detail.status not in ['เสร็จสิ้น', 'ยกเลิก', 'ไม่อนุมัติ'] and not created_by:
             flash('กรุณาเลือกผู้ส่งคำขอ', 'danger')
             return render_template('software_request/update_request.html', form=form, tab=tab, detail=detail,
