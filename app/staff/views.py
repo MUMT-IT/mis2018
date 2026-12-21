@@ -376,6 +376,23 @@ def _approved_half_day_leave_period(staff_account, target_date):
     return None
 
 
+def _missing_checkout_consumes_quota(staff_account_id, attendance_date, today=None):
+    """A missing checkout is chargeable after the three day request window."""
+    today = today or datetime.now(tz).date()
+    if today <= attendance_date + timedelta(days=3):
+        return False
+    deadline = tz.localize(datetime.combine(
+        attendance_date + timedelta(days=4), datetime.min.time(),
+    )).astimezone(pytz.utc)
+    timely_request = StaffRequestWorkLogin.query.filter(
+        StaffRequestWorkLogin.staff_account_id == staff_account_id,
+        StaffRequestWorkLogin.date_id == StaffRequestWorkLogin.generate_date_id(attendance_date),
+        StaffRequestWorkLogin.is_checkin.is_(False),
+        StaffRequestWorkLogin.requested_at < deadline,
+    ).first()
+    return timely_request is None
+
+
 def _get_attendance_medal_progress(
     staff_account, today, working_dates=None, snapshots=None, first_attendance_date=None
 ):
@@ -487,7 +504,10 @@ def _build_login_quota_summary(staff_personal_info):
         )
         required_hours = 3.5 if half_day_period else 8.0
         is_short_hours_day = bool(
-            start_dt and end_dt and worked_hours is not None and worked_hours < required_hours
+            start_dt and (
+                (not end_dt and _missing_checkout_consumes_quota(staff_account.id, row['date']))
+                or (worked_hours is not None and worked_hours < required_hours)
+            )
         )
         if is_late_day or is_short_hours_day:
             quota_flagged_dates.add(row['date'])
@@ -507,7 +527,10 @@ def _build_login_quota_summary(staff_personal_info):
         )
         required_hours = 3.5 if half_day_period else 8.0
         is_short_hours_day = bool(
-            start_dt and end_dt and worked_hours is not None and worked_hours < required_hours
+            start_dt and (
+                (not end_dt and _missing_checkout_consumes_quota(staff_account.id, row['date']))
+                or (worked_hours is not None and worked_hours < required_hours)
+            )
         )
         checkin_records.append({
             'date': row['date'].isoformat(),
@@ -980,9 +1003,15 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             required_quota_hours = 3.5 if half_day_period else 8.0
             is_short_hours_quota_day = bool(
                 quota_start_dt
-                and quota_end_dt
-                and quota_worked_hours is not None
-                and quota_worked_hours < required_quota_hours
+                and (
+                    (not quota_end_dt and _missing_checkout_consumes_quota(
+                        employee.staff_account.id, row['date'], today,
+                    ))
+                    or (
+                        quota_worked_hours is not None
+                        and quota_worked_hours < required_quota_hours
+                    )
+                )
             )
             if is_late_quota_day or is_short_hours_quota_day:
                 quota_flagged_dates.add(row['date'])
@@ -1076,18 +1105,9 @@ def _daily_attendance_alerts(snapshot, half_day_period):
     required_hours = 3.5 if half_day_period else 8.0
     is_short_hours = worked_hours is not None and worked_hours < required_hours
     if checkin and not checkout:
-        attendance_date = snapshot.attendance_date
-        if datetime.now(tz).date() > attendance_date + timedelta(days=3):
-            request_deadline = tz.localize(datetime.combine(
-                attendance_date + timedelta(days=4), datetime.min.time(),
-            )).astimezone(pytz.utc)
-            timely_checkout_request = StaffRequestWorkLogin.query.filter(
-                StaffRequestWorkLogin.staff_account_id == snapshot.staff_id,
-                StaffRequestWorkLogin.date_id == StaffRequestWorkLogin.generate_date_id(attendance_date),
-                StaffRequestWorkLogin.is_checkin.is_(False),
-                StaffRequestWorkLogin.requested_at < request_deadline,
-            ).first()
-            is_short_hours = timely_checkout_request is None
+        is_short_hours = _missing_checkout_consumes_quota(
+            snapshot.staff_id, snapshot.attendance_date,
+        )
     return is_late, is_short_hours
 
 
@@ -5014,6 +5034,13 @@ def hr_daily_attendance_report():
         current_date += timedelta(days=1)
 
     snapshot_rows = sum(totals.values())
+    snapshot_updated_at = (
+        db.session.query(func.max(StaffDailyAttendance.calculated_at))
+        .join(StaffAccount, StaffDailyAttendance.staff_id == StaffAccount.id)
+        .join(StaffPersonalInfo, StaffAccount.personal_id == StaffPersonalInfo.id)
+        .filter(*snapshot_filters)
+        .scalar()
+    )
     staff_count = (
         db.session.query(func.count(func.distinct(StaffDailyAttendance.staff_id)))
         .join(StaffAccount, StaffDailyAttendance.staff_id == StaffAccount.id)
@@ -5037,6 +5064,7 @@ def hr_daily_attendance_report():
         'totals': totals,
         'source_counts': source_counts,
         'snapshot_rows': snapshot_rows,
+        'snapshot_updated_at': snapshot_updated_at,
         'staff_count': staff_count,
         'total_worked_minutes': total_worked_minutes,
         'staff_rows': staff_rows,

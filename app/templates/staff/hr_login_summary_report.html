@@ -3,6 +3,7 @@
 
 {% block head %}
 {{ super() }}
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
 <style>
     .hr-login-report-shell {
         padding: 1.5rem 0 3rem;
@@ -88,6 +89,8 @@
     .hr-login-report-filter {
         flex: 1 1 14rem;
     }
+
+    .hr-login-quota-search-field .select2-container { width: 100% !important; }
 
     .hr-login-report-filter label {
         color: var(--theme-muted);
@@ -585,13 +588,7 @@
                             <div class="hr-login-quota-search">
                                 <div class="hr-login-quota-search-field">
                                     <label for="quotaStaffSearch">ค้นหาบุคลากร</label>
-                                    <input id="quotaStaffSearch" type="search" list="quotaStaffOptions"
-                                           placeholder="พิมพ์ชื่อบุคลากร" autocomplete="off">
-                                    <datalist id="quotaStaffOptions">
-                                        {% for staff in quota_staff %}
-                                            <option value="{{ staff.fullname }}" data-staff-id="{{ staff.id }}"></option>
-                                        {% endfor %}
-                                    </datalist>
+                                    <select id="quotaStaffSearch" style="width: 100%"></select>
                                 </div>
                                 <button type="button" class="hr-login-quota-button" id="loadQuotaButton">
                                     <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
@@ -635,11 +632,13 @@
 {% endblock %}
 {% block scripts %}
 {{ super() }}
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script>
         const hrLoginReportSummaryApiUrl = {{ url_for('staff.get_hr_login_summary_report_summary')|tojson|safe }};
         const hrDailyAbsencesApiUrl = {{ url_for('staff.get_hr_daily_absences')|tojson|safe }};
         const hrLoginQuotaApiBaseUrl = {{ url_for('staff.get_hr_login_quota_summary', staff_id=0)|tojson|safe }}.replace(/0$/, '');
         const hrLoginRecordsPageUrl = {{ url_for('staff.hr_login_records')|tojson|safe }};
+        const activeStaffApiUrl = {{ url_for('staff.get_staffid', active=1)|tojson|safe }};
         let latestReportData = null;
 
         function toInputDateTime(value) {
@@ -818,11 +817,7 @@
         }
 
         function loadQuota() {
-            const searchValue = $('#quotaStaffSearch').val().trim();
-            const option = $('#quotaStaffOptions option').filter(function() {
-                return this.value === searchValue;
-            }).first();
-            const staffId = option.attr('data-staff-id');
+            const staffId = $('#quotaStaffSearch').val();
             if (!staffId) {
                 $('#quotaStatus').text('กรุณาเลือกบุคลากรจากรายการค้นหา');
                 $('#quotaResult').prop('hidden', true).empty();
@@ -962,6 +957,26 @@
             $('#loadDailyAbsenceButton').on('click', loadDailyAbsences);
             $('input[name="dailyAbsenceType"]').on('change', loadDailyAbsences);
             $('#loadQuotaButton').on('click', loadQuota);
+            $('#quotaStaffSearch').select2({
+                width: '100%',
+                placeholder: 'พิมพ์ชื่อบุคลากร',
+                allowClear: true,
+                ajax: {
+                    url: activeStaffApiUrl,
+                    dataType: 'json',
+                    delay: 250,
+                    data: function() { return {}; },
+                    processResults: function(staff, params) {
+                        const term = (params.term || '').toLocaleLowerCase();
+                        return {results: staff.filter(function(person) {
+                            return person.account_id && (person.fullname || '').toLocaleLowerCase().includes(term);
+                        }).map(function(person) {
+                            return {id: person.id, text: person.fullname};
+                        })};
+                    },
+                    cache: true
+                }
+            });
             $('#quotaStaffSearch').on('keydown', function(event) {
                 if (event.key === 'Enter') {
                     event.preventDefault();
