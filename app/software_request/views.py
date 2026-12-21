@@ -1005,9 +1005,13 @@ def view_request(detail_id):
 
 
 def _build_request_progress_summary(detail):
+    """Build a concise requester-facing summary from the current request records."""
     status_color = detail.status_color
     issue_statuses = [issue.status for issue in detail.issues]
-    pending_test_results = [result for result in detail.test_results if not result.status]
+    test_results = list(detail.test_results)
+    pending_test_results = [result for result in test_results if not result.status]
+    all_issues_closed = bool(issue_statuses) and all(status == 'Closed' for status in issue_statuses)
+    all_tests_completed = bool(test_results) and not pending_test_results
 
     if status_color == 'is-link':
         stage = 'รอทีม IT พิจารณาคำขอ'
@@ -1022,19 +1026,7 @@ def _build_request_progress_summary(detail):
             waiting_for = 'ทีม IT'
             next_step = 'ทีม IT กำลังตรวจสอบคำขอและความต้องการ'
     elif status_color == 'is-success':
-        if pending_test_results:
-            stage = 'รอผู้แจ้งทดสอบ'
-            waiting_for = 'ผู้แจ้ง'
-            next_step = 'ตรวจรายการทดสอบด้านล่าง แล้วบันทึกผลผ่านหรือไม่ผ่าน'
-        elif detail.test_results and all(result.status_color == 'is-success' for result in detail.test_results):
-            stage = 'รอทีม IT ปิดงาน'
-            waiting_for = 'ทีม IT'
-            next_step = 'ทีม IT จะตรวจสอบผลทดสอบทั้งหมดและดำเนินการปิดงาน'
-        elif detail.test_results:
-            stage = 'รอทีม IT ดำเนินการตามผลทดสอบ'
-            waiting_for = 'ทีม IT'
-            next_step = 'ทีม IT จะตรวจสอบรายการที่ไม่ผ่านและดำเนินการแก้ไข ก่อนให้ผู้แจ้งทดสอบอีกครั้ง'
-        elif 'Working' in issue_statuses:
+        if 'Working' in issue_statuses:
             stage = 'ทีม IT กำลังดำเนินงาน'
             waiting_for = 'ทีม IT'
             next_step = 'ทีม IT กำลังดำเนินงานตาม Requirement ที่ระบุ'
@@ -1042,6 +1034,14 @@ def _build_request_progress_summary(detail):
             stage = 'อยู่ระหว่างเตรียมทดสอบ'
             waiting_for = 'ทีม IT'
             next_step = 'ทีม IT จะจัดเตรียมรายการทดสอบให้ผู้แจ้งตรวจสอบ'
+        elif pending_test_results:
+            stage = 'รอผู้แจ้งทดสอบ'
+            waiting_for = 'ผู้แจ้ง'
+            next_step = 'ผู้แจ้งตรวจรายการทดสอบด้านล่าง แล้วบันทึกผลผ่านหรือไม่ผ่าน'
+        elif all_issues_closed or all_tests_completed:
+            stage = 'รอทีม IT แก้ไข/ปิดงาน'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะตรวจสอบผลทดสอบที่เสร็จครบแล้วและดำเนินการแก้ไข/ปิดงาน'
         elif any(status not in ('Closed', 'Cancelled') for status in issue_statuses):
             stage = 'รอทีม IT เริ่มดำเนินงาน'
             waiting_for = 'ทีม IT'
