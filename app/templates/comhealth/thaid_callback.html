@@ -6,6 +6,11 @@
         <article class="message is-info" id="thaid-callback-message">
             <div class="message-body" role="status">กำลังตรวจสอบการยืนยันตัวตน ThaiD...</div>
         </article>
+        <a
+            id="thaid-callback-back"
+            class="button is-primary is-hidden"
+            href="{{ url_for('comhealth.email_registration_general_public') }}"
+        >กลับไปค้นหาลูกค้ารายอื่น / Back to client search</a>
         <input type="hidden" id="thaid-callback-csrf" value="{{ csrf_token() }}">
     </div>
 </section>
@@ -38,6 +43,7 @@
         if (!response.ok || !result.ok) throw new Error(result.message || 'ยืนยันตัวตนไม่สำเร็จ');
         message.textContent = result.message;
         document.querySelector('#thaid-callback-message').className = 'message is-success';
+        document.getElementById('thaid-callback-back').classList.remove('is-hidden');
     }).catch(function (error) {
         message.textContent = error.message || 'ไม่สามารถยืนยันตัวตน ThaiD ได้';
         document.querySelector('#thaid-callback-message').className = 'message is-danger';
