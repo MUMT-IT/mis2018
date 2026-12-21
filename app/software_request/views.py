@@ -975,7 +975,7 @@ def view_request(detail_id):
                 value = request.form.get(form)
                 update_test_result(test_result=test_result, status=value, note=test_result.note if test_result.note else '')
                 recorded_at = arrow.get(test_result.recorded_at, 'Asia/Bangkok').datetime if test_result.recorded_at else None
-                if datetime_now == recorded_at:
+                if recorded_at and datetime_now.date() == recorded_at.date():
                     count += 1
             if form.startswith("note_") :
                 item_id = form.replace("note_", "")
