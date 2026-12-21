@@ -561,8 +561,10 @@ def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_i
                                          if section_evidence.id == record.evidence_id
                                          and assignment_item.version_id == submission.version_id), None)
                 if assignment_match:
-                    submission_by_session_assignment.setdefault(
-                        (record.student_id, assignment_match.id), submission)
+                    key = (record.student_id, assignment_match.id)
+                    current = submission_by_session_assignment.get(key)
+                    if current is None or submission.weighted_score > current.weighted_score:
+                        submission_by_session_assignment[key] = submission
 
         total_rows = []
         for enrollment in enrollments:
@@ -630,7 +632,9 @@ def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_i
                    DynamicFormSubmission.id.desc()).all() if student_evidence else []
         latest_by_record = {}
         for submission in submissions:
-            latest_by_record.setdefault(submission.subject_id, submission)
+            current = latest_by_record.get(submission.subject_id)
+            if current is None or submission.weighted_score > current.weighted_score:
+                latest_by_record[submission.subject_id] = submission
         rows = []
         for enrollment in enrollments:
             record = student_evidence.get(enrollment.student_id)
