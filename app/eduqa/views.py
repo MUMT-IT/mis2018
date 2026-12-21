@@ -516,47 +516,145 @@ def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_i
     if not assignment:
         abort(404)
 
-    enrollments = EduQAEnrollment.query.options(
-        joinedload(EduQAEnrollment.student)
-    ).filter_by(course_id=evidence.clo.course_id).join(EduQAStudent).order_by(
-        EduQAStudent.student_id.asc()).all()
-    student_evidence = {
-        record.student_id: record
-        for record in EduQAStudentSkillEvidence.query.filter_by(
-            evidence_id=evidence.id).filter(
-                EduQAStudentSkillEvidence.student_id.in_(
-                    [enrollment.student_id for enrollment in enrollments])).all()
-    }
-    submissions = DynamicFormSubmission.query.options(
-        selectinload(DynamicFormSubmission.answers).joinedload(DynamicFormAnswer.field)
-    ).filter(
-        DynamicFormSubmission.version_id == version.id,
-        DynamicFormSubmission.subject_type == 'eduqa_student_skill_evidence',
-        DynamicFormSubmission.subject_id.in_([record.id for record in student_evidence.values()]),
-    ).order_by(DynamicFormSubmission.submitted_at.desc(),
-               DynamicFormSubmission.id.desc()).all() if student_evidence else []
-    latest_by_record = {}
-    for submission in submissions:
-        latest_by_record.setdefault(submission.subject_id, submission)
-
-    rows = []
-    for enrollment in enrollments:
-        record = student_evidence.get(enrollment.student_id)
-        submission = latest_by_record.get(record.id) if record else None
-        passed = record.effective_passed(submission) if record else None
-        rows.append({
-            'รหัสนักศึกษา': enrollment.student.student_id,
-            'ชื่อ-นามสกุล': f'{enrollment.student.th_title or ""}{enrollment.student.th_name or ""}',
-            'คะแนน': submission.weighted_score if submission else None,
-            'คะแนนเต็ม': submission.maximum_score if submission else None,
-            'ผลประเมิน': (
-                'ผ่าน' if passed is True else
-                'ไม่ผ่าน' if passed is False else
-                'ยังไม่มีผล' if submission else 'รอประเมิน'
-            ),
-        })
     output = io.BytesIO()
-    pd.DataFrame(rows).to_excel(output, index=False)
+    bundle_item = EduQAEvaluationBundleItem.query.filter_by(
+        assignment_id=assignment.id).first()
+    if bundle_item:
+        bundle = EduQAEvaluationBundle.query.get_or_404(bundle_item.bundle_id)
+        sections = _evaluation_bundle_sections(bundle)
+        section_assignments = {item.id: (item, section_evidence)
+                               for item, section_evidence in sections}
+        enrollments = EduQAEnrollment.query.options(
+            joinedload(EduQAEnrollment.student)
+        ).filter_by(course_id=bundle.course_id).join(EduQAStudent).order_by(
+            EduQAStudent.student_id.asc()).all()
+        evidence_ids = {section_evidence.id for _, section_evidence in sections}
+        records = EduQAStudentSkillEvidence.query.filter(
+            EduQAStudentSkillEvidence.evidence_id.in_(evidence_ids),
+            EduQAStudentSkillEvidence.student_id.in_(
+                [enrollment.student_id for enrollment in enrollments]),
+        ).all()
+        record_by_id = {record.id: record for record in records}
+        record_by_student_evidence = {
+            (record.student_id, record.evidence_id): record for record in records
+        }
+        sessions = EduQAEvaluationSession.query.options(
+            selectinload(EduQAEvaluationSession.results)
+            .joinedload(EduQAEvaluationSessionResult.submission)
+            .selectinload(DynamicFormSubmission.answers)
+            .joinedload(DynamicFormAnswer.field)
+        ).filter_by(bundle_id=bundle.id).order_by(
+            EduQAEvaluationSession.created_at.desc(),
+            EduQAEvaluationSession.id.desc()).all()
+        latest_sessions = {}
+        for session_item in sessions:
+            latest_sessions.setdefault(session_item.student_id, session_item)
+
+        submission_by_session_assignment = {}
+        for session_item in latest_sessions.values():
+            for result in session_item.results:
+                submission = result.submission
+                record = record_by_id.get(submission.subject_id) if submission else None
+                if not record:
+                    continue
+                assignment_match = next((assignment_item for assignment_item, section_evidence
+                                         in sections
+                                         if section_evidence.id == record.evidence_id
+                                         and assignment_item.version_id == submission.version_id), None)
+                if assignment_match:
+                    submission_by_session_assignment[(session_item.student_id,
+                                                      assignment_match.id)] = submission
+
+        total_rows = []
+        for enrollment in enrollments:
+            total_score = 0
+            total_maximum = 0
+            has_score = False
+            for assignment_item, _section_evidence in sections:
+                submission = submission_by_session_assignment.get(
+                    (enrollment.student_id, assignment_item.id))
+                if submission:
+                    total_score += submission.weighted_score
+                    total_maximum += submission.maximum_score
+                    has_score = True
+            total_rows.append({
+                'รหัสนักศึกษา': enrollment.student.student_id,
+                'ชื่อ-นามสกุล': f'{enrollment.student.th_title or ""}{enrollment.student.th_name or ""}',
+                'คะแนนรวม': total_score if has_score else None,
+                'คะแนนเต็มรวม': total_maximum if has_score else None,
+            })
+
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            for assignment_item, section_evidence in sections:
+                sheet_name = f'{section_evidence.skill.code}_{assignment_item.version.form.name}'[:31]
+                # Excel sheet names must not contain these characters and must be unique.
+                for char in '[]:*?/\\':
+                    sheet_name = sheet_name.replace(char, '_')
+                base_name = sheet_name or f'Form_{assignment_item.id}'
+                sheet_name = base_name
+                suffix = 2
+                while sheet_name in writer.sheets or sheet_name == 'คะแนนรวม':
+                    tail = f'_{suffix}'
+                    sheet_name = f'{base_name[:31-len(tail)]}{tail}'
+                    suffix += 1
+                form_rows = []
+                for enrollment in enrollments:
+                    submission = submission_by_session_assignment.get(
+                        (enrollment.student_id, assignment_item.id))
+                    form_rows.append({
+                        'รหัสนักศึกษา': enrollment.student.student_id,
+                        'ชื่อ-นามสกุล': f'{enrollment.student.th_title or ""}{enrollment.student.th_name or ""}',
+                        'คะแนน': submission.weighted_score if submission else None,
+                        'คะแนนเต็ม': submission.maximum_score if submission else None,
+                    })
+                pd.DataFrame(form_rows).to_excel(writer, sheet_name=sheet_name, index=False)
+            pd.DataFrame(total_rows).to_excel(writer, sheet_name='คะแนนรวม', index=False)
+    else:
+        enrollments = EduQAEnrollment.query.options(
+            joinedload(EduQAEnrollment.student)
+        ).filter_by(course_id=evidence.clo.course_id).join(EduQAStudent).order_by(
+            EduQAStudent.student_id.asc()).all()
+        student_evidence = {
+            record.student_id: record
+            for record in EduQAStudentSkillEvidence.query.filter_by(
+                evidence_id=evidence.id).filter(
+                    EduQAStudentSkillEvidence.student_id.in_(
+                        [enrollment.student_id for enrollment in enrollments])).all()
+        }
+        submissions = DynamicFormSubmission.query.options(
+            selectinload(DynamicFormSubmission.answers).joinedload(DynamicFormAnswer.field)
+        ).filter(
+            DynamicFormSubmission.version_id == version.id,
+            DynamicFormSubmission.subject_type == 'eduqa_student_skill_evidence',
+            DynamicFormSubmission.subject_id.in_([record.id for record in student_evidence.values()]),
+        ).order_by(DynamicFormSubmission.submitted_at.desc(),
+                   DynamicFormSubmission.id.desc()).all() if student_evidence else []
+        latest_by_record = {}
+        for submission in submissions:
+            latest_by_record.setdefault(submission.subject_id, submission)
+        rows = []
+        for enrollment in enrollments:
+            record = student_evidence.get(enrollment.student_id)
+            submission = latest_by_record.get(record.id) if record else None
+            rows.append({
+                'รหัสนักศึกษา': enrollment.student.student_id,
+                'ชื่อ-นามสกุล': f'{enrollment.student.th_title or ""}{enrollment.student.th_name or ""}',
+                'คะแนน': submission.weighted_score if submission else None,
+                'คะแนนเต็ม': submission.maximum_score if submission else None,
+            })
+        with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
+            sheet_name = version.form.name[:31]
+            if sheet_name == 'คะแนนรวม':
+                sheet_name = 'แบบประเมิน'
+            for char in '[]:*?/\\':
+                sheet_name = sheet_name.replace(char, '_')
+            pd.DataFrame(rows).to_excel(writer, sheet_name=sheet_name or 'แบบประเมิน', index=False)
+            pd.DataFrame([{
+                'รหัสนักศึกษา': row['รหัสนักศึกษา'],
+                'ชื่อ-นามสกุล': row['ชื่อ-นามสกุล'],
+                'คะแนนรวม': row['คะแนน'],
+                'คะแนนเต็มรวม': row['คะแนนเต็ม'],
+            } for row in rows]).to_excel(writer, sheet_name='คะแนนรวม', index=False)
     output.seek(0)
     filename = f'{evidence.clo.course.en_code}_{evidence.id}_v{version.version}_scores.xlsx'
     return send_file(output, download_name=filename, as_attachment=True)
