@@ -396,6 +396,56 @@ def _missing_checkout_consumes_quota(staff_account_id, attendance_date, today=No
     return timely_request is None
 
 
+def _unexcused_missing_work_dates(staff_account, start_date, end_date, today=None):
+    """Return past working days without attendance or an approved absence reason."""
+    if staff_account is None:
+        return set()
+    today = today or datetime.now(tz).date()
+    end_date = min(end_date, today)
+    if start_date > end_date:
+        return set()
+
+    working_dates = _working_dates_between(start_date, end_date)
+    login_dates = {
+        _to_bangkok(record.start_datetime or record.end_datetime).date()
+        for record in StaffWorkLogin.query.filter(
+            StaffWorkLogin.staff_id == staff_account.id,
+            cast(func.timezone('Asia/Bangkok', func.coalesce(
+                StaffWorkLogin.start_datetime, StaffWorkLogin.end_datetime,
+            )), Date).between(start_date, end_date),
+        ).all()
+        if record.start_datetime or record.end_datetime
+    }
+
+    def covered_dates(start_datetime, end_datetime):
+        if not start_datetime:
+            return set()
+        first_day = max(start_date, _to_bangkok(start_datetime).date())
+        last_day = min(end_date, _to_bangkok(end_datetime or start_datetime).date())
+        return {day for day in working_dates if first_day <= day <= last_day}
+
+    excused_dates = set()
+    for leave_request in staff_account.leave_requests:
+        if not leave_request.cancelled_at and leave_request.get_approved:
+            excused_dates.update(covered_dates(leave_request.start_datetime, leave_request.end_datetime))
+    for wfh_request in staff_account.wfh_requests:
+        if not wfh_request.cancelled_at and wfh_request.get_approved:
+            excused_dates.update(covered_dates(wfh_request.start_datetime, wfh_request.end_datetime))
+    excused_dates.update(
+        day for day in (special_day.work_date for special_day in staff_account.special_wfh_days)
+        if day in working_dates
+    )
+    for seminar_attendance in staff_account.seminar_attends:
+        seminar = seminar_attendance.seminar
+        if getattr(seminar, 'cancelled_at', None):
+            continue
+        excused_dates.update(covered_dates(
+            getattr(seminar, 'start_datetime', None) or seminar_attendance.start_datetime,
+            getattr(seminar, 'end_datetime', None) or seminar_attendance.end_datetime,
+        ))
+    return (working_dates - login_dates - excused_dates)
+
+
 def _get_attendance_medal_progress(
     staff_account, today, working_dates=None, snapshots=None, first_attendance_date=None
 ):
@@ -514,6 +564,10 @@ def _build_login_quota_summary(staff_personal_info):
         )
         if is_late_day or is_short_hours_day:
             quota_flagged_dates.add(row['date'])
+
+    quota_flagged_dates.update(_unexcused_missing_work_dates(
+        staff_account, quota_start_date, quota_end_date,
+    ))
 
     quota_dates = sorted(day.isoformat() for day in quota_flagged_dates)
     recent_records_start = datetime.now(tz).date() - timedelta(days=6)
@@ -1018,6 +1072,10 @@ def _build_login_summary_dashboard(start_date, end_date, dept_id):
             )
             if is_late_quota_day or is_short_hours_quota_day:
                 quota_flagged_dates.add(row['date'])
+
+        quota_flagged_dates.update(_unexcused_missing_work_dates(
+            employee.staff_account, quota_start_date, quota_end_date, today,
+        ))
 
         average_hours_per_day = round(worked_hours_total / complete_days, 1) if complete_days else 0.0
         completion_rate = round((complete_days / len(employee_rows)) * 100, 1) if employee_rows else 0.0
