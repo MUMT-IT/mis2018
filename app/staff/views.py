@@ -313,7 +313,10 @@ def _current_login_quota_period(reference_date=None, staff_personal_info=None):
     reference_date = reference_date or datetime.now(tz).date()
     employment_title = (getattr(getattr(staff_personal_info, 'employment', None), 'title', '') or '').strip()
     quota_limit = 15 if employment_title == 'ข้าราชการ' else 30
-    if employment_title != 'ข้าราชการ':
+    uses_semiannual_periods = (
+        employment_title == 'ข้าราชการ' or employment_title.startswith('ลูกจ้าง')
+    )
+    if not uses_semiannual_periods:
         quota_start_year = reference_date.year if reference_date.month >= 7 else reference_date.year - 1
         quota_start = date(quota_start_year, 7, 1)
         quota_end = date(quota_start_year + 1, 6, 30)
@@ -325,7 +328,7 @@ def _current_login_quota_period(reference_date=None, staff_personal_info=None):
         quota_end = date(reference_date.year, 6, 30)
     # The initial rollout starts in September; later periods use the regular bounds.
     first_start = date(2026, 9, 1)
-    first_end = date(2026, 12, 31) if employment_title == 'ข้าราชการ' else date(2027, 6, 30)
+    first_end = date(2026, 12, 31) if uses_semiannual_periods else date(2027, 6, 30)
     if first_start <= reference_date <= first_end:
         quota_start = first_start
         quota_end = first_end

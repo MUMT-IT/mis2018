@@ -341,9 +341,6 @@ def test_civil_servant_login_quota_period_boundaries(
 
 @pytest.mark.parametrize('employment_title, quota_limit', [
     ('พนักงานมหาวิทยาลัย', 30),
-    ('ลูกจ้างประจำ', 30),
-    ('ลูกจ้างชั่วคราว', 30),
-    ('ลูกจ้างปฏิบัติงานนอกเวลา', 30),
 ])
 @pytest.mark.parametrize('reference_date, expected_start, expected_end', [
     (date(2026, 9, 1), date(2026, 9, 1), date(2027, 6, 30)),
@@ -361,6 +358,27 @@ def test_other_employment_login_quota_periods(
     staff = SimpleNamespace(employment=SimpleNamespace(title=employment_title))
     assert staff_views._current_login_quota_period(reference_date, staff) == (
         expected_start, expected_end, quota_limit
+    )
+
+
+@pytest.mark.parametrize('employment_title', [
+    'ลูกจ้างประจำ',
+    'ลูกจ้างชั่วคราว',
+    'ลูกจ้างปฏิบัติงานนอกเวลา',
+])
+@pytest.mark.parametrize('reference_date, expected_start, expected_end', [
+    (date(2026, 9, 1), date(2026, 9, 1), date(2026, 12, 31)),
+    (date(2026, 12, 31), date(2026, 9, 1), date(2026, 12, 31)),
+    (date(2027, 1, 1), date(2027, 1, 1), date(2027, 6, 30)),
+    (date(2027, 7, 1), date(2027, 7, 1), date(2027, 12, 31)),
+    (date(2028, 1, 1), date(2028, 1, 1), date(2028, 6, 30)),
+])
+def test_labor_employment_login_quota_uses_two_rounds(
+    staff_views, employment_title, reference_date, expected_start, expected_end
+):
+    staff = SimpleNamespace(employment=SimpleNamespace(title=employment_title))
+    assert staff_views._current_login_quota_period(reference_date, staff) == (
+        expected_start, expected_end, 30
     )
 
 
