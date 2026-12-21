@@ -997,7 +997,89 @@ def view_request(detail_id):
             send_mail([staff.email + '@mahidol.ac.th' for staff in detail.staffs], title, message)
         flash('บันทึกผลเรียบร้อยแล้ว', 'success')
         return redirect(url_for('software_request.index'))
-    return render_template('software_request/view_request.html', detail=detail)
+    return render_template(
+        'software_request/view_request.html',
+        detail=detail,
+        progress_summary=_build_request_progress_summary(detail),
+    )
+
+
+def _build_request_progress_summary(detail):
+    status_color = detail.status_color
+    issue_statuses = [issue.status for issue in detail.issues]
+    pending_test_results = [result for result in detail.test_results if not result.status]
+
+    if status_color == 'is-link':
+        stage = 'รอทีม IT พิจารณาคำขอ'
+        waiting_for = 'ทีม IT'
+        next_step = 'ทีม IT จะตรวจสอบรายละเอียดและแจ้งผลการพิจารณา'
+    elif status_color == 'is-warning':
+        stage = 'อยู่ระหว่างพิจารณา'
+        if detail.required_information:
+            waiting_for = 'ผู้แจ้ง'
+            next_step = 'โปรดตรวจสอบข้อมูลที่ทีม IT ขอเพิ่มเติมในรายละเอียดคำขอด้านล่าง'
+        else:
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT กำลังตรวจสอบคำขอและความต้องการ'
+    elif status_color == 'is-success':
+        if pending_test_results:
+            stage = 'รอผู้แจ้งทดสอบ'
+            waiting_for = 'ผู้แจ้ง'
+            next_step = 'ตรวจรายการทดสอบด้านล่าง แล้วบันทึกผลผ่านหรือไม่ผ่าน'
+        elif 'Working' in issue_statuses:
+            stage = 'ทีม IT กำลังดำเนินงาน'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT กำลังดำเนินงานตาม Requirement ที่ระบุ'
+        elif 'Testing' in issue_statuses:
+            stage = 'อยู่ระหว่างเตรียมทดสอบ'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะจัดเตรียมรายการทดสอบให้ผู้แจ้งตรวจสอบ'
+        elif any(status not in ('Closed', 'Cancelled') for status in issue_statuses):
+            stage = 'รอทีม IT เริ่มดำเนินงาน'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะเริ่มดำเนินงานตาม Requirement และ Timeline'
+        elif issue_statuses:
+            stage = 'รอทีม IT สรุปผลคำขอ'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะตรวจสอบงานที่เสร็จแล้วและอัปเดตสถานะคำขอ'
+        else:
+            stage = 'รอทีม IT เริ่มดำเนินงาน'
+            waiting_for = 'ทีม IT'
+            next_step = 'ทีม IT จะกำหนด Requirement หรือ Timeline และเริ่มดำเนินงาน'
+    elif status_color == 'is-info':
+        stage = 'ดำเนินการเสร็จสิ้น'
+        waiting_for = 'ไม่มี'
+        next_step = 'คำขอนี้เสร็จสิ้นแล้ว'
+    elif status_color == 'is-danger':
+        stage = 'ไม่อนุมัติ'
+        waiting_for = 'ไม่มี'
+        next_step = 'ตรวจสอบเหตุผลหรือข้อเสนอแนะจากทีม IT ในรายละเอียดคำขอ'
+    else:
+        stage = 'ยกเลิกคำขอแล้ว'
+        waiting_for = 'ไม่มี'
+        next_step = 'คำขอนี้ไม่มีขั้นตอนดำเนินการต่อ'
+
+    responsible_staffs = [staff.fullname for staff in detail.staffs if staff.fullname]
+    due_dates = [
+        issue.deadline
+        for issue in detail.issues
+        if issue.deadline and issue.status not in ('Closed', 'Cancelled')
+    ]
+    due_dates.extend(
+        timeline.estimate
+        for timeline in detail.timelines
+        if timeline.estimate and timeline.status_color == 'is-info'
+    )
+    due_date = min(due_dates) if due_dates else None
+
+    return {
+        'stage': stage,
+        'waiting_for': waiting_for,
+        'next_step': next_step,
+        'responsible': ', '.join(responsible_staffs) if responsible_staffs else 'ยังไม่ได้มอบหมาย',
+        'due_date': due_date,
+        'is_overdue': bool(due_date and due_date < arrow.now('Asia/Bangkok').date() and detail.is_active),
+    }
 
 
 @software_request.route('/request/add', methods=['GET', 'POST'])
