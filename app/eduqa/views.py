@@ -498,6 +498,70 @@ def student_outcome_skill_students(revision_id, skill_id):
         evaluation_stats=evaluation_stats)
 
 
+@edu.route('/qa/student-outcome-monitoring/revisions/<int:revision_id>/skills/<int:skill_id>/students/evaluations/<int:evidence_id>/<int:version_id>/download')
+@login_required
+def download_student_outcome_evaluation_scores(revision_id, skill_id, evidence_id, version_id):
+    revision = EduQACurriculumnRevision.query.get_or_404(revision_id)
+    skill = EduQASkill.query.filter_by(
+        id=skill_id, revision_id=revision.id).first_or_404()
+    academic_year = request.args.get('academic_year', '').strip()
+    evidence = EduQASkillEvidence.query.filter_by(
+        id=evidence_id, skill_id=skill.id).first_or_404()
+    if (not academic_year or evidence.clo.course.academic_year != academic_year):
+        abort(404)
+    version = DynamicFormVersion.query.filter_by(id=version_id).first_or_404()
+    assignment = DynamicFormAssignment.query.filter_by(
+        subject_type='eduqa_skill_evidence', subject_id=evidence.id,
+        version_id=version.id).first()
+    if not assignment:
+        abort(404)
+
+    enrollments = EduQAEnrollment.query.options(
+        joinedload(EduQAEnrollment.student)
+    ).filter_by(course_id=evidence.clo.course_id).join(EduQAStudent).order_by(
+        EduQAStudent.student_id.asc()).all()
+    student_evidence = {
+        record.student_id: record
+        for record in EduQAStudentSkillEvidence.query.filter_by(
+            evidence_id=evidence.id).filter(
+                EduQAStudentSkillEvidence.student_id.in_(
+                    [enrollment.student_id for enrollment in enrollments])).all()
+    }
+    submissions = DynamicFormSubmission.query.options(
+        selectinload(DynamicFormSubmission.answers).joinedload(DynamicFormAnswer.field)
+    ).filter(
+        DynamicFormSubmission.version_id == version.id,
+        DynamicFormSubmission.subject_type == 'eduqa_student_skill_evidence',
+        DynamicFormSubmission.subject_id.in_([record.id for record in student_evidence.values()]),
+    ).order_by(DynamicFormSubmission.submitted_at.desc(),
+               DynamicFormSubmission.id.desc()).all() if student_evidence else []
+    latest_by_record = {}
+    for submission in submissions:
+        latest_by_record.setdefault(submission.subject_id, submission)
+
+    rows = []
+    for enrollment in enrollments:
+        record = student_evidence.get(enrollment.student_id)
+        submission = latest_by_record.get(record.id) if record else None
+        passed = record.effective_passed(submission) if record else None
+        rows.append({
+            'รหัสนักศึกษา': enrollment.student.student_id,
+            'ชื่อ-นามสกุล': f'{enrollment.student.th_title or ""}{enrollment.student.th_name or ""}',
+            'คะแนน': submission.weighted_score if submission else None,
+            'คะแนนเต็ม': submission.maximum_score if submission else None,
+            'ผลประเมิน': (
+                'ผ่าน' if passed is True else
+                'ไม่ผ่าน' if passed is False else
+                'ยังไม่มีผล' if submission else 'รอประเมิน'
+            ),
+        })
+    output = io.BytesIO()
+    pd.DataFrame(rows).to_excel(output, index=False)
+    output.seek(0)
+    filename = f'{evidence.clo.course.en_code}_{evidence.id}_v{version.version}_scores.xlsx'
+    return send_file(output, download_name=filename, as_attachment=True)
+
+
 @edu.route('/qa/student-outcome-monitoring/revisions/<int:revision_id>/skills/<int:skill_id>/students/<int:student_id>')
 @login_required
 def student_outcome_skill_student_summary(revision_id, skill_id, student_id):

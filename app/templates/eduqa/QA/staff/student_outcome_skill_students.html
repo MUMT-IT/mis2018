@@ -56,7 +56,14 @@
                     <article class="message is-info is-light">
                         <div class="message-header">
                             <p>{{ stat.version.form.name }}</p>
-                            <span class="tag is-white">{{ stat.evaluated_count }} / {{ stat.total_students }}</span>
+                            <div class="is-flex is-align-items-center" style="gap: .5rem">
+                                <span class="tag is-white">{{ stat.evaluated_count }} / {{ stat.total_students }}</span>
+                                <a class="button is-small is-success is-light"
+                                   href="{{ url_for('eduqa.download_student_outcome_evaluation_scores', revision_id=revision.id, skill_id=skill.id, evidence_id=stat.evidence.id, version_id=stat.version.id, academic_year=academic_year) }}">
+                                    <span class="icon"><i class="fas fa-file-excel"></i></span>
+                                    <span>ดาวน์โหลดคะแนน Excel</span>
+                                </a>
+                            </div>
                         </div>
                         <div class="message-body">
                             <p class="has-text-weight-semibold">{{ stat.evidence.title }}</p>

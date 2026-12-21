@@ -144,6 +144,8 @@ class ComHealthCustomer(db.Model):
     __tablename__ = 'comhealth_customers'
     id = db.Column('id', db.Integer, autoincrement=True, primary_key=True)
     hn = db.Column('hn', db.String(13), unique=True)
+    pid = db.Column('pid', db.String(13), unique=True, index=True)
+    verified_at = db.Column('verified_at', db.DateTime(timezone=True), nullable=True)
     title = db.Column('title', db.String(32))
     firstname = db.Column('firstname', db.String(255), index=True)
     lastname = db.Column('lastname', db.String(255), index=True)
@@ -211,6 +213,16 @@ class ComHealthCustomer(db.Model):
             return rdelta.years
         else:
             return None
+
+
+class ComHealthThaiDAuthRequest(db.Model):
+    __tablename__ = 'comhealth_thaid_auth_requests'
+    id = db.Column(db.Integer, primary_key=True)
+    correlation_id = db.Column(db.String(128), nullable=False, unique=True)
+    customer_id = db.Column(db.Integer, db.ForeignKey('comhealth_customers.id', ondelete='CASCADE'), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    used_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
     @property
     def fullname(self):

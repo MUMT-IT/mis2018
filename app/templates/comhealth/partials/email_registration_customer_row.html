@@ -1,0 +1,43 @@
+<tr>
+    <td>{{ customer.firstname }}</td>
+    <td>{{ customer.lastname }}</td>
+    <td>{{ customer.org.name if customer.org else '-' }}</td>
+    <td>{{ customer.email or '-' }}</td>
+    <td class="has-text-centered">
+        <div class="buttons is-centered are-small">
+            <a class="button is-light is-link"
+               href="#"
+               hx-get="{{ url_for('comhealth.email_registration_qr_access_modal', customer_id=customer.id, mode=mode) }}"
+               hx-target="#staff-email-modal-container"
+               hx-swap="innerHTML"
+               onclick="return false;">
+                <span class="icon"><i class="fas fa-qrcode"></i></span>
+                <span>Create QR</span>
+            </a>
+            <a class="button is-link"
+               href="{{ url_for('comhealth.thaid_login_start', customer_id=customer.id) }}"
+               title="Start ThaiD authentication for this client">
+                <span class="icon"><i class="fas fa-id-card"></i></span>
+                <span>ThaiD Login</span>
+            </a>
+            {% if customer.verified_at %}
+                <span class="tag is-success is-light" title="{{ customer.verified_at }}">Verified</span>
+            {% else %}
+                <span class="tag is-light">Not verified</span>
+            {% endif %}
+            <form method="post"
+                  action="{{ url_for('comhealth.thaid_revoke_customer', customer_id=customer.id) }}"
+                  hx-post="{{ url_for('comhealth.thaid_revoke_customer', customer_id=customer.id) }}"
+                  hx-target="closest tr"
+                  hx-swap="outerHTML"
+                  hx-confirm="ยืนยันยกเลิกสถานะยืนยันตัวตนของลูกค้ารายนี้หรือไม่?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="button is-danger is-light" type="submit" {% if not customer.verified_at %}disabled{% endif %}
+                        title="{% if customer.verified_at %}Revoke verification{% else %}Client is not verified{% endif %}">
+                    <span class="icon"><i class="fas fa-ban"></i></span>
+                    <span>Revoke</span>
+                </button>
+            </form>
+        </div>
+    </td>
+</tr>
