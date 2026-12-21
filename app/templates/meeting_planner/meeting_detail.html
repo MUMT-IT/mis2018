@@ -89,8 +89,60 @@
         .meeting-topic-note { background: #f7f9ff; border: 1px solid rgba(58, 101, 184, .12); border-radius: 10px; color: #4b5d79; min-width: 0; overflow-wrap: anywhere; padding: .6rem .7rem; white-space: pre-line; }
         .meeting-topic-note__label { color: #66738d; display: block; font-size: .78rem; font-weight: 800; margin-bottom: .22rem; }
         .meeting-task-heading { align-items: center; color: #10264c; display: flex; font-size: .92rem; font-weight: 800; justify-content: space-between; margin: .95rem 0 .7rem; }
+        .meeting-task-add { margin-top: .55rem; }
         .meeting-task-table { min-width: 570px; }
         .meeting-task-table input, .meeting-task-table textarea { max-width: 100%; }
+        .meeting-task-table tbody tr > td { padding: .9rem .75rem; vertical-align: top; }
+        .meeting-task-table tbody tr > td:first-child { padding-top: 1.2rem; }
+        .meeting-task-table tbody tr > td:first-child .input {
+            background: #f7f9ff; border-color: rgba(58, 101, 184, .22); border-radius: 10px;
+            color: #173b76; font-size: 1rem; font-weight: 800; min-height: 2.8rem; text-align: center;
+        }
+        .meeting-task-table tbody tr > td:nth-child(2) textarea,
+        .meeting-task-table tbody tr > td:nth-child(2) input.input {
+            background: #fbfcff; border: 1px solid rgba(58, 101, 184, .22); border-radius: 10px;
+            box-shadow: none; color: #243958; transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .meeting-task-table tbody tr > td:nth-child(2) textarea {
+            line-height: 1.6; min-height: 7rem; padding: .75rem .85rem; resize: vertical;
+        }
+        .meeting-task-table tbody tr > td:nth-child(2) input.input { min-height: 2.8rem; padding: .55rem .8rem; }
+        .meeting-task-table tbody tr > td:nth-child(2) textarea:focus,
+        .meeting-task-table tbody tr > td:nth-child(2) input.input:focus {
+            background: #fff; border-color: #1a3d7c; box-shadow: 0 0 0 3px rgba(26, 61, 124, .1);
+        }
+        .meeting-task-table hr {
+            background: linear-gradient(90deg, rgba(58, 101, 184, .18), rgba(58, 101, 184, .05));
+            border: 0; height: 1px; margin: 1rem 0 .85rem;
+        }
+        .meeting-task-table .label { color: #173b76; font-size: .86rem; font-weight: 800; margin: 0 0 .4rem; }
+        .meeting-task-table .select2-container--default .select2-selection--multiple {
+            background: #fbfcff; border: 1px solid rgba(58, 101, 184, .22); border-radius: 10px;
+            box-sizing: border-box; min-height: 2.4rem; padding: .2rem .5rem;
+        }
+        .meeting-task-table .select2-search--inline .select2-search__field {
+            background: transparent; border: 0; box-shadow: none; height: 18px !important;
+            margin-top: 4px; min-height: 0 !important; outline: 0; resize: none;
+        }
+        .meeting-task-table .meeting-task-number {
+            background: #f7f9ff; border-radius: 10px; color: #173b76; font-size: 1rem;
+            font-weight: 800; padding: .65rem .4rem !important; text-align: center; vertical-align: top !important; width: 10%;
+        }
+        .meeting-task-table .meeting-task-detail {
+            background: #f7f9ff; border: 1px solid rgba(58, 101, 184, .14); border-radius: 10px;
+            color: #243958; line-height: 1.6; margin: 0 0 .85rem; overflow-wrap: anywhere;
+            padding: .75rem .85rem; white-space: pre-line;
+        }
+        .meeting-task-table .meeting-task-meta-value {
+            background: #f7f9ff; border: 1px solid rgba(58, 101, 184, .14); border-radius: 9px;
+            color: #243958; line-height: 1.55; margin: .4rem 0 0; min-height: 2.5rem;
+            overflow-wrap: anywhere; padding: .55rem .7rem;
+        }
+        .meeting-task-table .meeting-task-assignees { display: flex; flex-wrap: wrap; gap: .4rem; }
+        .meeting-task-table .meeting-task-assignee {
+            background: #fde2d5; border: 1px solid #e9ad91; border-radius: 999px;
+            color: #7a351e; display: inline-flex; font-size: .82rem; font-weight: 700; padding: .25rem .65rem;
+        }
         .meeting-agenda-actions .button { border-radius: 9px; }
         .meeting-agenda-actions .button.meeting-topic-edit-button .icon,
         .meeting-agenda-actions .button.meeting-topic-edit-button i {
@@ -249,15 +301,17 @@
                                                         </div>
                                                         <div class="meeting-task-heading">
                                                             <span>ผลการดำเนินการ</span>
-                                                            <button type="button" class="button is-small is-info is-light meeting-table-button" hx-get="{{ url_for('meeting_planner.add_task_form', topic_id=topic.id) }}" hx-target="#tasks-{{ topic.id }}" hx-swap="beforeend"><span class="icon"><i class="fa-solid fa-plus" aria-hidden="true"></i></span><span>เพิ่มงาน</span></button>
                                                         </div>
                                                         <div class="table-container meeting-table-wrap">
                                                             <table class="table is-fullwidth meeting-task-table">
-                                                                <thead><tr><th scope="col">ลำดับ</th><th scope="col">รายละเอียดและผู้รับผิดชอบ</th><th scope="col">จัดการ</th></tr></thead>
+                                                                <thead><tr><th scope="col">ลำดับ</th><th scope="col">รายละเอียด</th><th scope="col">จัดการ</th></tr></thead>
                                                                 <tbody id="tasks-{{ topic.id }}" hx-target="closest tr" hx-swap="outerHTML">
                                                                     {% for task in topic.tasks|sort(attribute='no') %}{% include "meeting_planner/task_row.html" %}{% endfor %}
                                                                 </tbody>
                                                             </table>
+                                                        </div>
+                                                        <div class="meeting-task-add">
+                                                            <button type="button" class="button is-small is-info is-light meeting-table-button" hx-get="{{ url_for('meeting_planner.add_task_form', topic_id=topic.id) }}" hx-target="#tasks-{{ topic.id }}" hx-swap="beforeend"><span class="icon"><i class="fa-solid fa-plus" aria-hidden="true"></i></span><span>เพิ่มงาน</span></button>
                                                         </div>
                                                     </td>
                                                     <td>

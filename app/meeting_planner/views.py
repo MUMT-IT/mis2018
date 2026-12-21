@@ -597,13 +597,15 @@ def edit_topic_form(topic_id):
                         {}
                     </tbody>
                 </table>
-                <a class="button is-small is-info is-rounded is-outlined"
-                    hx-get="{}"
-                    hx-target="#tasks-{}"
-                    hx-swap="beforeend">
-                    <span class="icon"><i class="fas fa-plus"></i></span>
-                    <span>เพิ่ม</span>
-                 </a>
+                <div class="meeting-task-add">
+                    <button type="button" class="button is-small is-info is-light meeting-table-button"
+                        hx-get="{}"
+                        hx-target="#tasks-{}"
+                        hx-swap="beforeend">
+                        <span class="icon"><i class="fa-solid fa-plus" aria-hidden="true"></i></span>
+                        <span>เพิ่มงาน</span>
+                    </button>
+                </div>
             </td>
             <td style="width: 10%">
                 <a class="button is-success is-outlined"
@@ -618,8 +620,8 @@ def edit_topic_form(topic_id):
                    form.consensus(class_="textarea"),
                    topic_id,
                    task_html,
-                   topic_id,
                    url_for('meeting_planner.add_task_form', topic_id=topic.id),
+                   topic_id,
                    url_for('meeting_planner.edit_topic_form', topic_id=topic.id),
                    )
     if request.method == 'POST':
@@ -651,13 +653,15 @@ def edit_topic_form(topic_id):
                         {}
                     </tbody>
                 </table>
-                <a class="button is-small is-info is-rounded is-outlined"
-                    hx-get="{}"
-                    hx-target="#tasks-{}"
-                    hx-swap="beforeend">
-                    <span class="icon"><i class="fas fa-plus"></i></span>
-                    <span>เพิ่ม</span>
-                 </a>
+                <div class="meeting-task-add">
+                    <button type="button" class="button is-small is-info is-light meeting-table-button"
+                        hx-get="{}"
+                        hx-target="#tasks-{}"
+                        hx-swap="beforeend">
+                        <span class="icon"><i class="fa-solid fa-plus" aria-hidden="true"></i></span>
+                        <span>เพิ่มงาน</span>
+                    </button>
+                </div>
             </td>
             <td style="width: 10%">
                 <div class="field has-addons">
@@ -688,8 +692,8 @@ def edit_topic_form(topic_id):
                    topic.consensus,
                    topic_id,
                    task_html,
-                   topic_id,
                    url_for('meeting_planner.add_task_form', topic_id=topic.id),
+                   topic_id,
                    url_for('meeting_planner.edit_topic_form', topic_id=topic.id),
                    url_for('meeting_planner.edit_topic_form', topic_id=topic.id)
                    )
