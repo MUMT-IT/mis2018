@@ -31,6 +31,13 @@
         margin: 0.35rem 0 0;
     }
 
+    .daily-attendance-report-updated-at {
+        color: var(--theme-navy-deep);
+        font-size: 1.35rem;
+        font-weight: 800;
+        margin-top: 0.85rem;
+    }
+
     .daily-attendance-report-filters {
         align-items: end;
         display: flex;
@@ -320,6 +327,10 @@
             <h2 class="daily-attendance-report-dashboard-title" id="dailyAttendanceDashboardTitle">
                 ภาพรวม · {{ selected_org.display_name if selected_org else 'ทุกหน่วยงาน' }}
             </h2>
+            <p class="daily-attendance-report-subtitle daily-attendance-report-updated-at">
+                อัปเดตข้อมูลล่าสุด:
+                {% if snapshot_updated_at %}{{ snapshot_updated_at|localdatetime }}{% else %}ยังไม่มีข้อมูลสรุปรายวัน{% endif %}
+            </p>
             <div class="daily-attendance-report-summary">
                 {% for label, value in summary_stats %}
                     <div class="daily-attendance-report-stat">
