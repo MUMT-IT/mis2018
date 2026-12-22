@@ -608,6 +608,33 @@
         })
     </script>
     <script>
+        $(document).ready(function () {
+            function initializeRefreshmentSelects() {
+                $('#room_events .meeting-refreshment-fields select.js-example-basic-single').each(function () {
+                    if (!$(this).hasClass('select2-hidden-accessible')) {
+                        $(this).select2({width: '100%'})
+                    }
+                })
+            }
+
+            initializeRefreshmentSelects()
+            document.addEventListener('activateSelect2js', initializeRefreshmentSelects)
+
+            function syncRefreshmentFields(checkbox) {
+                const roomEvent = checkbox.closest('#room_events > div')
+                const fields = roomEvent && roomEvent.querySelector('.meeting-refreshment-fields')
+                if (fields) fields.hidden = !checkbox.checked
+            }
+
+            $('#room_events').on('change', 'input[name$="-is_refreshment"]', function () {
+                syncRefreshmentFields(this)
+            })
+            $('#room_events input[name$="-is_refreshment"]').each(function () {
+                syncRefreshmentFields(this)
+            })
+        })
+    </script>
+    <script>
 {#        {% if poll_id %}#}
 {#            $(document).ready(()=> {#}
 {#                $('.js-example-basic-multiple').select2({#}

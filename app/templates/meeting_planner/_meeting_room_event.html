@@ -37,23 +37,20 @@
         <div class="columns is-variable is-3">
             <div class="column">
                 <div class="field">
-                    <label class="label">หน่วยงาน</label>
-                    {{ event_form.cost_center(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
-                    {% for error in event_form.cost_center.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    <label class="label">{{ event_form.cost_center.label }}</label>
+                    {{ event_form.cost_center(class='js-example-basic-single') }}
                 </div>
             </div>
             <div class="column">
                 <div class="field">
-                    <label class="label">รหัสแหล่งงาน</label>
-                    {{ event_form.iocode(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
-                    {% for error in event_form.iocode.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    <label class="label">{{ event_form.iocode.label }}</label>
+                    {{ event_form.iocode(class='js-example-basic-single') }}
                 </div>
             </div>
             <div class="column">
                 <div class="field">
-                    <label class="label">ผลิตภัณฑ์</label>
-                    {{ event_form.product_code(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
-                    {% for error in event_form.product_code.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                    <label class="label">{{ event_form.product_code.label }}</label>
+                    {{ event_form.product_code(class='js-example-basic-single') }}
                 </div>
             </div>
         </div>
