@@ -3467,132 +3467,127 @@ def record_each_request_leave_request(request_id):
                            middle_approver_position=middle_approver_position)
 
 
-@staff.route('/leave/<int:request_id>/record/info/download-docx')
+@staff.route('/leave/<int:record_id>/record/info/download-docx')
 @login_required
 def download_leave_request_docx(record_id):
-    attend = StaffLeaveRequest.query.get_or_404(record_id)
-    template_path = os.path.join(current_app.root_path, 'static', 'docs', 'leave-request.docx')
+    req = StaffLeaveRequest.query.get_or_404(record_id)
     logo_path = os.path.join(current_app.root_path, 'static', 'img', 'logo-MU_blackwhite.png')
-    if not all(os.path.isfile(path) for path in (template_path, logo_path)):
-        current_app.logger.error('Leave Word export assets missing: %s', ', '.join(
-            path for path in (template_path, logo_path) if not os.path.isfile(path)
-        ))
-        flash('ไม่สามารถดาวน์โหลดไฟล์ Word ได้ เนื่องจากระบบยังไม่มีไฟล์แม่แบบหรือโลโก้ '
-              'กรุณาแจ้งผู้ดูแลระบบ และใช้ไฟล์ PDF ระหว่างนี้', 'warning')
-        return redirect(url_for('staff.record_each_request_leave_request', record_id=record_id,
-                                bulk_ids=request.args.get('bulk_ids')))
-    bulk_ids = [int(value) for value in request.args.get('bulk_ids', '').split(',') if value.strip().isdigit()]
-    attendees = []
-    if bulk_ids:
-        queried_attendees = StaffSeminarAttend.query.filter(
-            StaffSeminarAttend.id.in_(bulk_ids),
-            StaffSeminarAttend.seminar_id == attend.seminar_id,
-        ).all()
-        attendee_map = {item.id: item for item in queried_attendees}
-        attendees = [attendee_map[item_id] for item_id in bulk_ids if item_id in attendee_map]
-    if not attendees:
-        attendees = [attend]
-    attendee_names = [str(item.staff.personal_info) for item in attendees]
-
-    def local_datetime(value):
-        if not value:
-            return None
-        return tz.localize(value) if value.tzinfo is None else value.astimezone(tz)
-
-    start_date = local_datetime(attend.start_datetime)
-    end_date = local_datetime(attend.end_datetime)
-    thai_months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-                   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']
+    if not os.path.isfile(logo_path):
+        flash('ไม่พบไฟล์ตรามหาวิทยาลัยสำหรับเอกสาร Word กรุณาติดต่อผู้ดูแลระบบ', 'warning')
+        return redirect(url_for('staff.record_each_request_leave_request', request_id=record_id))
 
     def thai_date(value):
-        return f'{value.day} {thai_months[value.month - 1]} {value.year + 543}' if value else '-'
+        if not value:
+            return ''
+        value = tz.localize(value) if value.tzinfo is None else value.astimezone(tz)
+        months = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+                  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']
+        return f'{value.day} {months[value.month - 1]} {value.year + 543}'
 
-    org = attend.staff.personal_info.org
+    def approver_details(level):
+        approver = StaffLeaveApprover.query.filter_by(
+            staff_account_id=req.staff_account_id, is_active=True, **{level: True}
+        ).first()
+        if not approver or not approver.account:
+            return '', ''
+        position = StaffHeadPosition.query.filter_by(staff_account_id=approver.approver_account_id).first()
+        return approver.account.personal_info.fullname_with_full_position, position.position if position else ''
+
+    lower_approver, lower_position = approver_details('is_lower_level')
+    middle_approver, middle_position = approver_details('is_middle_level')
+    person = req.staff.personal_info
+    org = person.org
     org_name = org.parent.name if org and org.parent else (org.name if org else 'คณะเทคนิคการแพทย์')
+    position = (person.job_position.th_title if person.job_position else person.position) or ''
+    signature_position = person.job_position.th_title if person.job_position else ''
+    travel_start = thai_date(req.start_travel_datetime or req.start_datetime)
+    travel_end = thai_date(req.end_travel_datetime or req.end_datetime)
 
-    def time_text(value):
-        return value.strftime('%H:%M') if value else ''
+    document = Document()
+    section = document.sections[0]
+    section.page_width = Cm(21)
+    section.page_height = Cm(29.7)
+    section.left_margin = Pt(70)
+    section.right_margin = Pt(57)
+    section.top_margin = Pt(28)
+    section.bottom_margin = Pt(28)
 
-    start_time = time_text(start_date)
-    end_time = time_text(end_date)
-    signature_names = ' '.join(f'{idx}) {name}' for idx, name in enumerate(attendee_names, 1)) \
-        if len(attendee_names) > 1 else (attendee_names[0] if attendee_names else '-')
-    signer = attend.lower_level_approver if attend.lower_level_approver else None
-    signer_name = signer.fullname_with_full_position if signer else ''
-    doc_approver = StaffSeminarDocumentApprover.query.filter_by(seminar_attend=attend).first()
-    signer_position = doc_approver.position.position if doc_approver and doc_approver.position else ''
-    _, END_FISCAL_DATE = get_fiscal_date(attend.start_datetime)
-    fiscal_year = END_FISCAL_DATE.year + 543
+    def set_font(run, size=17):
+        run.font.name = 'TH SarabunPSK'
+        run.font.size = Pt(size)
+        properties = run._r.get_or_add_rPr()
+        fonts = properties.get_or_add_rFonts()
+        for script in ('ascii', 'hAnsi', 'eastAsia', 'cs'):
+            fonts.set(qn(f'w:{script}'), 'TH SarabunPSK')
+        complex_size = OxmlElement('w:szCs')
+        complex_size.set(qn('w:val'), str(size * 2))
+        properties.append(complex_size)
 
-    replacements = {
-        '{{ org_name }}': org_name,
-        '{{ proposer_list_text }}': signature_names,
-        '{{ approver }}': signer_name,
-        '{{ approver_position }}': signer_position,
-    }
+    def write_paragraph(text, alignment=WD_ALIGN_PARAGRAPH.LEFT, indent=0, before=0, after=0):
+        paragraph = document.add_paragraph()
+        paragraph.alignment = alignment
+        formatting = paragraph.paragraph_format
+        formatting.left_indent = Pt(indent)
+        formatting.space_before = Pt(before)
+        formatting.space_after = Pt(after)
+        formatting.line_spacing = 1
+        set_font(paragraph.add_run(text))
+        return paragraph
 
-    document = Document(template_path)
-    for drawing in document._element.body.xpath('.//wp:anchor'):
-        drawing.getparent().remove(drawing)
-
-    header_paragraph = document.paragraphs[0]
-    header_paragraph.text = ''
-    for paragraph in document.paragraphs[1:3]:
-        paragraph._element.getparent().remove(paragraph._element)
-    header_table = document.add_table(rows=1, cols=5)
-    header_table.autofit = False
-    header_table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    # PDF widths are points; convert them to centimeters for Word.
-    widths = [Cm(value * 0.0352777778) for value in (100, 92, 66, 212, 1)]
-    for cell, width in zip(header_table.rows[0].cells, widths):
-        cell.width = width
-        cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-        for paragraph in cell.paragraphs:
-            paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            paragraph.paragraph_format.space_after = 0
-            paragraph.paragraph_format.space_before = 0
-    header_table.rows[0].cells[2].paragraphs[0].add_run().add_picture(logo_path, width=Cm(2.0))
-    org_paragraph = header_table.rows[0].cells[3].paragraphs[0]
-    org_run = org_paragraph.add_run(f'{org_name}\nคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\nโทร. 02-441-4371')
-    # Set every script font explicitly: table styles and theme fonts can
-    # otherwise substitute a different font for Thai text.
-    org_run.font.name = 'TH SarabunPSK'
-    org_run.font.size = Pt(16)
-    org_run.font.complex_script = True
-    org_run.font.bold = False
-    org_run.font.cs_bold = False
-    run_properties = org_run._r.get_or_add_rPr()
-    fonts = run_properties.get_or_add_rFonts()
-    for script in ('ascii', 'hAnsi', 'eastAsia', 'cs'):
-        fonts.set(qn(f'w:{script}'), 'TH SarabunPSK')
-    for theme in ('asciiTheme', 'hAnsiTheme', 'eastAsiaTheme', 'cstheme'):
-        fonts.attrib.pop(qn(f'w:{theme}'), None)
-    complex_size = OxmlElement('w:szCs')
-    complex_size.set(qn('w:val'), '32')
-    run_properties.append(complex_size)
+    # Match the PDF header's blank space, centered seal and right aligned organization.
+    header = document.add_table(rows=1, cols=3)
+    header.autofit = False
+    header.alignment = WD_TABLE_ALIGNMENT.LEFT
+    table_indent = OxmlElement('w:tblInd')
+    table_indent.set(qn('w:w'), '-260')
+    table_indent.set(qn('w:type'), 'dxa')
+    header._tbl.tblPr.append(table_indent)
+    for column, width in zip(header.columns, (188, 73, 207)):
+        column.width = Pt(width)
+        for cell in column.cells:
+            cell.width = Pt(width)
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            cell.paragraphs[0].paragraph_format.space_after = Pt(0)
+    cell_margins = OxmlElement('w:tblCellMar')
+    for edge in ('top', 'bottom', 'left', 'right'):
+        margin = OxmlElement(f'w:{edge}')
+        margin.set(qn('w:w'), '0')
+        margin.set(qn('w:type'), 'dxa')
+        cell_margins.append(margin)
+    header._tbl.tblPr.append(cell_margins)
+    logo_paragraph = header.cell(0, 1).paragraphs[0]
+    logo_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    logo_paragraph.add_run().add_picture(logo_path, width=Pt(73))
+    org_paragraph = header.cell(0, 2).paragraphs[0]
     org_paragraph.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    # Keep the header in the original first-paragraph position, ahead of the
-    # memo metadata, and remove the now-empty placeholder paragraph.
-    header_paragraph._p.addnext(header_table._tbl)
-    header_paragraph._element.getparent().remove(header_paragraph._element)
-    for paragraph in document.paragraphs:
-        original_text = paragraph.text
-        if not any(token in original_text for token in replacements):
-            continue
-        rendered_text = original_text
-        for token, value in replacements.items():
-            rendered_text = rendered_text.replace(token, str(value or ''))
-        if paragraph.runs:
-            paragraph.runs[0].text = rendered_text
-            for run in paragraph.runs[1:]:
-                run.text = ''
-    # Replace each existing footer-slot paragraph's full text while retaining
-    # the paragraph formatting and the first run's character formatting.
-    for paragraph in document.paragraphs:
-        if 'จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ' in paragraph.text:
-            paragraph.paragraph_format.keep_with_next = True
-    if document.paragraphs:
-        document.paragraphs[-2].paragraph_format.keep_with_next = True
+    org_paragraph.paragraph_format.line_spacing = 1
+    set_font(org_paragraph.add_run(f'\n\n{org_name} คณะเทคนิคการแพทย์\nโทร. 02-441-4371'))
+
+    write_paragraph('ที่    -')
+    write_paragraph('วันที่')
+    write_paragraph(f'เรื่อง   ขออนุมัติเดินทางไปต่างประเทศ โดยใช้วัน{req.quota.leave_type.type_}')
+    write_paragraph('เรียน   ' + (middle_position or ''), before=12, after=12)
+    body = (f'ด้วยข้าพเจ้า {person.fullname} ตำแหน่ง {position} สังกัด {org_name}'
+            f' มีความประสงค์ขออนุมัติเดินทางไปประเทศ {req.country or ""}'
+            f' ระหว่างวันที่ {travel_start} - {travel_end}'
+            f' โดยใช้วันลาพักผ่อน (จำนวน {req.total_leave_days} วันทำการ)'
+            f' ทั้งนี้มีกำหนดเดินทางกลับถึงประเทศไทย ในวันที่ {travel_end}')
+    body_paragraph = write_paragraph(body, WD_ALIGN_PARAGRAPH.JUSTIFY, after=12)
+    body_paragraph.paragraph_format.first_line_indent = Pt(30)
+    write_paragraph('จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ จักเป็นพระคุณยิ่ง', indent=30)
+    write_paragraph(f'( {person.fullname} )\n{signature_position or ""}',
+                    WD_ALIGN_PARAGRAPH.CENTER, indent=250, before=24)
+    if lower_approver:
+        write_paragraph(f'( {lower_approver} )\n{lower_position}',
+                        WD_ALIGN_PARAGRAPH.CENTER, indent=250, before=24)
+
+    write_paragraph('ที่', before=18)
+    write_paragraph('วันที่')
+    write_paragraph('เรียน   คณบดีคณะเทคนิคการแพทย์')
+    write_paragraph('เพื่อโปรดพิจารณาอนุมัติ จักเป็นพระคุณยิ่ง', indent=30, before=12)
+    write_paragraph(f'( {middle_approver} )', WD_ALIGN_PARAGRAPH.CENTER, before=24)
+    write_paragraph(middle_position, WD_ALIGN_PARAGRAPH.CENTER)
+
     output = BytesIO()
     document.save(output)
     output.seek(0)
