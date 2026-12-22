@@ -561,6 +561,7 @@
                     $(this).select2()
                     $(this).on('select2:select', function (e) {
                         let roomId = $(this).find(':selected').val()
+                        if (!roomId || roomId === '__None') return
                         let endDateTime = moment($('input[name="end"]').val())
                         let startDateTime = moment($('input[name="start"]').val())
                         htmx.ajax('GET',
@@ -583,8 +584,7 @@
             initializeSelect()
             $('.meeting-room-select').each(function () {
                 let roomId = $(this).find(':selected').val()
-                // let event = new Event('change')
-                // document.querySelector('#'+ $(this).attr('id')).dispatchEvent(event)
+                if (!roomId || roomId === '__None') return
                 let endDateTime = moment($('input[name="end"]').val())
                 let startDateTime = moment($('input[name="start"]').val())
                 htmx.ajax('GET',
