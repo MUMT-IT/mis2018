@@ -17,7 +17,7 @@
             <div class="column is-one-third">
                 <div class="field">
                     <label class="label">จำนวนชุด</label>
-                    {{ event_form.refreshment(class='input', type='number', min='1', step='1', placeholder='จำนวนชุด') }}
+                    {{ event_form.refreshment(class='input', type='number', min='1', step='1', value=event_form.refreshment.data if event_form.refreshment.data is not none else 0, placeholder='จำนวนชุด') }}
                 </div>
             </div>
             <div class="column">
