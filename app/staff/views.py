@@ -332,6 +332,9 @@ def _current_login_quota_period(reference_date=None, staff_personal_info=None):
     if first_start <= reference_date <= first_end:
         quota_start = first_start
         quota_end = first_end
+    employed_date = getattr(staff_personal_info, 'employed_date', None)
+    if employed_date and employed_date > quota_start:
+        quota_start = min(employed_date, quota_end + timedelta(days=1))
     return quota_start, quota_end, quota_limit
 
 
