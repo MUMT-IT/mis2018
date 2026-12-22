@@ -33,6 +33,11 @@ class QuerySelectFieldRequired(QuerySelectField):
         return super().process_formdata(valuelist)
 
 
+def _required_when_refreshment_requested(form, field):
+    if form.is_refreshment.data and not field.data:
+        raise ValidationError('This field is required when refreshments are requested.')
+
+
 class RoomEventForm(ModelForm):
     class Meta:
         model = RoomEvent
@@ -44,11 +49,11 @@ class RoomEventForm(ModelForm):
 
     room = QuerySelectFieldRequired('ห้อง', query_factory=lambda: RoomResource.query.all(),
                             allow_blank=True, blank_text='กรุณาเลือกห้อง', render_kw={'required': True})
-    cost_center = QuerySelectField(query_factory=lambda: CostCenter.query.all(), get_label='cost_center',
+    cost_center = QuerySelectFieldRequired(query_factory=lambda: CostCenter.query.all(), get_label='cost_center',
                                    allow_blank=True, blank_text='กรุณาเลือกรหัสศูนย์ต้นทุน')
-    iocode = QuerySelectField(query_factory=lambda: IOCode.query.all(), get_label='io_code',
+    iocode = QuerySelectFieldRequired(query_factory=lambda: IOCode.query.all(), get_label='io_code',
                               allow_blank=True, blank_text='กรุณาเลือกรหัสใบสั่งงานภายใน')
-    product_code = QuerySelectField(query_factory=lambda: ProductCode.query.all(), get_label='product_code',
+    product_code = QuerySelectFieldRequired(query_factory=lambda: ProductCode.query.all(), get_label='product_code',
                                     allow_blank=True, blank_text='กรุณาเลือกผลผลิต')
 
 
