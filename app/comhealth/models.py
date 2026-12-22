@@ -215,6 +215,11 @@ class ComHealthCustomer(db.Model):
             return None
 
 
+    @property
+    def fullname(self):
+        return u'{}{} {}'.format(self.title or '', self.firstname or '', self.lastname or '').strip()
+
+
 class ComHealthThaiDAuthRequest(db.Model):
     __tablename__ = 'comhealth_thaid_auth_requests'
     id = db.Column(db.Integer, primary_key=True)
@@ -223,11 +228,6 @@ class ComHealthThaiDAuthRequest(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
     used_at = db.Column(db.DateTime(timezone=True), nullable=True)
-
-    @property
-    def fullname(self):
-        return u'{}{} {}'.format(self.title, self.firstname, self.lastname)
-
 
 class ComHealthCustomerEmploymentType(db.Model):
     __tablename__ = 'comhealth_customer_employment_types'
