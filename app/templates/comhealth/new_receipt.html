@@ -9,11 +9,12 @@
                 <div class="has-text-centered">
                     <h1 class="title is-size-1">ใบเสร็จรับเงิน</h1>
                     <h1 class="title is-size-3">{{ record.labno }}</h1>
-                    <h1 class="title is-size-3">{{ record.customer.fullname }} อายุ {{ record.customer.age.years }} ปี</h1>
+                    {% set age = record.customer.age_years %}
+                    <h1 class="title is-size-3">{{ record.customer.fullname }} อายุ {{ age ~ ' ปี' if age is not none else 'ไม่ระบุ' }}</h1>
                     {% if record.customer.phone %}
                          <h1 class="title is-size-4">เบอร์โทร:&nbsp;&nbsp;{{ record.customer.phone }}</h1>
                     {% endif %}
-                    <h1 class="title is-size-3">{{ record.customer.emptype }}&nbsp;&nbsp;{{ record.note }}</h1>
+                    <h1 class="title is-size-3">ประเภทการจ้าง {{ record.customer.emptype.name if record.customer.emptype else 'ไม่ระบุ' }}&nbsp;&nbsp;{{ record.note or '' }}</h1>
                     <h1 class="subtitle">กรุณาตรวจสอบรายละเอียดเพื่อการออกใบเสร็จรับเงิน</h1>
                 </div>
                     <article class="message is-success">
