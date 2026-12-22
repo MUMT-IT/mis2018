@@ -1,0 +1,65 @@
+<div id="{{ event_form.name }}">
+    <div class="field">
+        {{ event_form.room.label(class='label') }}
+        <div class="control meeting-room-control">
+            {{ event_form.room(class='js-example-basic-single meeting-room-select') }}
+        </div>
+        <span class="help" id="availability-{{ event_form.room.name }}" aria-live="polite"></span>
+    </div>
+    <div class="field">
+        <label class="checkbox">
+            {{ event_form.is_refreshment() }}
+            ต้องการอาหารว่าง
+        </label>
+    </div>
+    <div class="meeting-refreshment-fields" {% if not event_form.is_refreshment.data %}hidden{% endif %}>
+        <div class="columns is-variable is-3">
+            <div class="column is-one-third">
+                <div class="field">
+                    <label class="label">จำนวนชุด</label>
+                    {{ event_form.refreshment(class='input', type='number', min='1', step='1', placeholder='จำนวนชุด') }}
+                </div>
+            </div>
+            <div class="column">
+                <div class="field">
+                    <label class="label">ประเภทอาหาร</label>
+                    <div class="control">
+                        <label class="checkbox mr-4">{{ event_form.snack() }} อาหารว่าง</label>
+                        <label class="checkbox">{{ event_form.lunch() }} อาหารกลางวัน</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="field">
+            <label class="label">ข้อมูลเพิ่มเติม</label>
+            {{ event_form.refreshment_detail(class='textarea', placeholder='ระบุข้อมูลเพิ่มเติมเกี่ยวกับอาหาร') }}
+        </div>
+        <div class="columns is-variable is-3">
+            <div class="column">
+                <div class="field">
+                    <label class="label">หน่วยงาน</label>
+                    {{ event_form.cost_center(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
+                    {% for error in event_form.cost_center.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+            <div class="column">
+                <div class="field">
+                    <label class="label">รหัสแหล่งงาน</label>
+                    {{ event_form.iocode(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
+                    {% for error in event_form.iocode.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+            <div class="column">
+                <div class="field">
+                    <label class="label">ผลิตภัณฑ์</label>
+                    {{ event_form.product_code(class='js-example-basic-single', required=event_form.is_refreshment.data) }}
+                    {% for error in event_form.product_code.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="field mt-3">
+        {{ event_form.request.label(class='label') }}
+        <div class="control">{{ event_form.request(class='input') }}</div>
+    </div>
+</div>
