@@ -81,7 +81,7 @@ from .video_admin import (
     visible_health_risk_issues,
 )
 from .models import *
-from ..e_sign_api import e_sign
+from ..e_sign_api import CertificateLoadError, e_sign, load_certificate_signer
 
 bangkok = pytz.timezone('Asia/Bangkok')
 comhealth_finance_permission = Permission(('finance', None, None))
@@ -5444,23 +5444,29 @@ def confirm_cancel_receipt(receipt_id):
 @login_required
 def cancel_receipt(receipt_id):
     receipt = ComHealthReceipt.query.get(receipt_id)
-    if receipt.pdf_file:
-        buffer = generate_receipt_pdf(receipt, sign=True, cancel=True)
-        try:
-            sign_pdf = e_sign(buffer, request.form.get('password'),
+    password = request.form.get('password')
+
+    def show_error(message):
+        return render_template('comhealth/confirm_cancel_receipt.html', receipt=receipt,
+                               passphrase_error=message)
+
+    if not password:
+        return show_error('กรอก Passphrase ไม่ถูกต้อง')
+    try:
+        if receipt.pdf_file:
+            buffer = generate_receipt_pdf(receipt, sign=True, cancel=True)
+            sign_pdf = e_sign(buffer, password,
                               include_image=False,
                               sig_field_name='cancel', message=f'ยกเลิก {receipt.code}')
-        except (ValueError, AttributeError) as e:
-            raise e
-            flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-        else:
             receipt.pdf_file = sign_pdf.read()
-            sign_pdf.seek(0)
-            receipt.cancelled = True
-            receipt.cancel_comment = request.form.get('comment')
-    else:
-        receipt.cancelled = True
-        receipt.cancel_comment = request.form.get('comment')
+        else:
+            load_certificate_signer(password)
+    except CertificateLoadError:
+        return show_error('กรอก Passphrase ไม่ถูกต้อง')
+    except (ValueError, AttributeError):
+        return show_error('ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบใบรับรอง')
+    receipt.cancelled = True
+    receipt.cancel_comment = request.form.get('comment')
     db.session.add(receipt)
     db.session.commit()
     return redirect(url_for('comhealth.list_all_receipts',
@@ -6135,32 +6141,23 @@ def export_receipt_pdf(receipt_id):
             return resp
     elif request.method == 'POST':
         password = request.form.get('password')
+        if not password:
+            return 'กรอก Passphrase ไม่ถูกต้อง'
         receipt = ComHealthReceipt.query.get(receipt_id)
-        if receipt.pdf_file is None:
-            buffer = generate_receipt_pdf(receipt, sign=True)
-            try:
-                sign_pdf = e_sign(buffer, password, include_image=False, sig_field_name='original')
-            except (ValueError, AttributeError):
-                flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-            else:
-                receipt.pdf_file = sign_pdf.read()
-                sign_pdf.seek(0)
-                db.session.add(receipt)
-                db.session.commit()
-        else:
-            buffer = generate_receipt_pdf(receipt, sign=True)
-            try:
-                sign_pdf = e_sign(buffer, password,
-                                  include_image=False,
-                                  sig_field_name='copy')
-            except (ValueError, AttributeError):
-                flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-            else:
-                receipt.pdf_file = sign_pdf.read()
-                receipt.copy_number += 1
-                sign_pdf.seek(0)
-                db.session.add(receipt)
-                db.session.commit()
+        is_copy = receipt.pdf_file is not None
+        buffer = generate_receipt_pdf(receipt, sign=True)
+        try:
+            sign_pdf = e_sign(buffer, password, include_image=False,
+                              sig_field_name='copy' if is_copy else 'original')
+        except CertificateLoadError:
+            return 'กรอก Passphrase ไม่ถูกต้อง'
+        except (ValueError, AttributeError):
+            return 'ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบใบรับรอง'
+        receipt.pdf_file = sign_pdf.read()
+        if is_copy:
+            receipt.copy_number += 1
+        db.session.add(receipt)
+        db.session.commit()
         response = make_response()
         response.headers['HX-Refresh'] = 'true'
         return response

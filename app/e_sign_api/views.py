@@ -70,9 +70,25 @@ def upload():
     return render_template('e_sign_api/upload.html', form=form)
 
 
+class CertificateLoadError(ValueError):
+    """The signing certificate could not be opened with the supplied passphrase."""
+
+
+def load_certificate_signer(passphrase):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / 'certificate.pfx'
+        path.write_bytes(current_user.digital_cert_file.file)
+        signer = signers.SimpleSigner.load_pkcs12(pfx_file=str(path), passphrase=passphrase.encode('utf-8'))
+    if signer is None:
+        raise CertificateLoadError()
+    return signer
+
+
 def e_sign(doc, passphrase, x1=100, y1=100, x2=100, y2=100, include_image=True, sig_field_name='Signature', message=None):
-    with open(f'{current_user.email}_cert.pfx', 'wb') as certfile:
-        certfile.write(current_user.digital_cert_file.file)
+    signer = load_certificate_signer(passphrase)
     if current_user.digital_cert_file.image and include_image:
         with open(f'{current_user.email}_sig.png', 'wb') as imgfile:
             imgfile.write(current_user.digital_cert_file.image)
@@ -82,8 +98,6 @@ def e_sign(doc, passphrase, x1=100, y1=100, x2=100, y2=100, include_image=True, 
     w = IncrementalPdfFileWriter(doc, strict=False)
     append_signature_field(w, SigFieldSpec(sig_field_name=sig_field_name, on_page=0, box=(x1, y1, x2, y2)))
     meta = signers.PdfSignatureMetadata(field_name=sig_field_name)
-    signer = signers.SimpleSigner.load_pkcs12(pfx_file=f'{current_user.email}_cert.pfx',
-                                              passphrase=passphrase.encode('utf-8'))
     pdf_signer = signers.PdfSigner(signer=signer,
                                    signature_meta=meta,
                                    stamp_style=stamp.TextStampStyle(stamp_text=message,
