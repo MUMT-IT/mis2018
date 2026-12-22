@@ -382,6 +382,30 @@ def test_labor_employment_login_quota_uses_two_rounds(
     )
 
 
+@pytest.mark.parametrize('employment_title', ['ข้าราชการ', 'ลูกจ้างประจำ'])
+def test_employment_after_rollout_starts_quota_usage_on_employment_date(
+    staff_views, employment_title
+):
+    employed_date = date(2026, 10, 15)
+    staff = SimpleNamespace(
+        employment=SimpleNamespace(title=employment_title),
+        employed_date=employed_date,
+    )
+    assert staff_views._current_login_quota_period(date(2026, 11, 1), staff) == (
+        employed_date, date(2026, 12, 31), 15 if employment_title == 'ข้าราชการ' else 30,
+    )
+
+
+def test_employment_date_does_not_override_a_later_quota_round_start(staff_views):
+    staff = SimpleNamespace(
+        employment=SimpleNamespace(title='ลูกจ้างประจำ'),
+        employed_date=date(2026, 10, 15),
+    )
+    assert staff_views._current_login_quota_period(date(2027, 2, 1), staff) == (
+        date(2027, 1, 1), date(2027, 6, 30), 30,
+    )
+
+
 @pytest.mark.parametrize('round_time, expected_ids', [
     ('16:30', [1, 2]), ('16:40', [3]),
     ('16:50', []), ('17:00', [7]),
