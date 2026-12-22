@@ -1,13 +1,14 @@
 import pytz
 from flask_wtf import FlaskForm
 from wtforms import FieldList, FormField
-from wtforms.validators import DataRequired, Optional
+from wtforms.validators import DataRequired, Optional, ValidationError
 from wtforms_alchemy import model_form_factory, QuerySelectField, QuerySelectMultipleField
 
 from app.main import RoomEvent, RoomResource
 from app.meeting_planner.models import *
-
+from app.models import CostCenter, IOCode, ProductCode
 local_th = pytz.timezone('Asia/Bangkok')
+
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -29,6 +30,12 @@ class RoomEventForm(ModelForm):
 
     room = QuerySelectField('ห้อง', query_factory=lambda: RoomResource.query.all(),
                             allow_blank=True, blank_text='กรุณาเลือกห้อง')
+    cost_center = QuerySelectField(query_factory=lambda: CostCenter.query.all(), get_label='cost_center',
+                                   allow_blank=True, blank_text='กรุณาเลือกรหัสศูนย์ต้นทุน')
+    iocode = QuerySelectField(query_factory=lambda: IOCode.query.all(), get_label='io_code',
+                              allow_blank=True, blank_text='กรุณาเลือกรหัสใบสั่งงานภายใน')
+    product_code = QuerySelectField(query_factory=lambda: ProductCode.query.all(), get_label='product_code',
+                                    allow_blank=True, blank_text='กรุณาเลือกผลผลิต')
 
 
 class MeetingAgendaNoteForm(ModelForm):
