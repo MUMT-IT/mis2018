@@ -179,29 +179,7 @@ def add_room_event():
     form = MeetingEventForm()
     form.meeting_events.append_entry()
     event_form = form.meeting_events[-1]
-    template = u"""
-    <div id="{}">
-        <div class="field">
-            <label class="label">{}</label>
-            {}
-            <span id="availability-{}"></span>
-        </div>
-        <div class="field">
-            <label class="label">{}</label>
-            <div class="control">
-            {}
-            </div>
-        </div>
-    <div>
-    """
-    resp = template.format(event_form.name,
-                           event_form.room.label,
-                           event_form.room(class_="js-example-basic-single"),
-                           event_form.room.name,
-                           event_form.request.label,
-                           event_form.request(class_="input"),
-                           )
-    resp = make_response(resp)
+    resp = make_response(render_template('meeting_planner/_meeting_room_event.html', event_form=event_form))
     resp.headers['HX-Trigger-After-Swap'] = 'activateSelect2js'
     return resp
 
@@ -214,28 +192,7 @@ def remove_room_event():
     form.meeting_events.pop_entry()
     resp = ''
     for event_form in form.meeting_events:
-        template = u"""
-        <div id="{}" hx-preserve>
-            <div class="field">
-                <label class="label">{}</label>
-                {}
-                <span id="availability-{}"></span>
-            </div>
-            <div class="field">
-                <label class="label">{}</label>
-                <div class="control">
-                {}
-                </div>
-            </div>
-        </div>
-        """.format(event_form.name,
-                   event_form.room.label,
-                   event_form.room(class_="js-example-basic-single"),
-                   event_form.room.name,
-                   event_form.request.label,
-                   event_form.request(class_="input")
-                   )
-        resp += template
+        resp += render_template('meeting_planner/_meeting_room_event.html', event_form=event_form)
     if len(form.meeting_events.entries) == 0:
         resp = '<p>ไม่มีการใช้ห้องสำหรับกิจกรรม</p>'
     resp = make_response(resp)
