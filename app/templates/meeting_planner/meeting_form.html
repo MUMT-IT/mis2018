@@ -136,6 +136,22 @@
             width: 100% !important;
         }
 
+        .meeting-refreshment-fields .columns {
+            flex-wrap: wrap;
+        }
+
+        .meeting-refreshment-fields .column {
+            min-width: 0;
+        }
+
+        .meeting-refreshment-fields select.js-example-basic-single,
+        .meeting-refreshment-fields .select2-container {
+            box-sizing: border-box;
+            max-width: 100%;
+            min-width: 0;
+            width: 100% !important;
+        }
+
         .meeting-form .select2-container .select2-selection--single {
             align-items: center;
             display: flex;
@@ -609,11 +625,69 @@
     </script>
     <script>
         $(document).ready(function () {
+            const ioCodeUrl = {{ url_for('room.get_iocodes_by_cost_center')|tojson|safe }}
+
             function initializeRefreshmentSelects() {
-                $('#room_events .meeting-refreshment-fields select.js-example-basic-single').each(function () {
-                    if (!$(this).hasClass('select2-hidden-accessible')) {
-                        $(this).select2({width: '100%'})
+                $('#room_events > div').each(function () {
+                    const roomEvent = this
+                    $(roomEvent).find('.meeting-refreshment-fields select.js-example-basic-single').each(function () {
+                        if (!$(this).hasClass('select2-hidden-accessible')) {
+                            $(this).select2({width: '100%'})
+                        }
+                    })
+
+                    const costCenter = roomEvent.querySelector('select[name$="-cost_center"]')
+                    const ioCode = roomEvent.querySelector('select[name$="-iocode"]')
+                    if (!costCenter || !ioCode || costCenter.dataset.ioCodeReady) return
+
+                    costCenter.dataset.ioCodeReady = 'true'
+                    ioCode.dataset.allOptions = ioCode.innerHTML
+                    const blankOption = Array.from(ioCode.options).find(option => option.value === '')
+                    const blankText = blankOption ? blankOption.text : ''
+                    let ioCodeRequestToken = 0
+
+                    function restoreAllIocodes(selectedIocode) {
+                        ioCode.innerHTML = ioCode.dataset.allOptions
+                        const selectionIsAvailable = selectedIocode &&
+                            Array.from(ioCode.options).some(option => option.value === selectedIocode)
+                        ioCode.value = selectionIsAvailable ? selectedIocode : ''
+                        $(ioCode).trigger('change.select2')
                     }
+
+                    function loadIocodes(preserveSelection) {
+                        const costCenterId = costCenter.value
+                        const selectedIocode = preserveSelection ? ioCode.value : ''
+                        const requestToken = ++ioCodeRequestToken
+
+                        if (!costCenterId || costCenterId === '__None') {
+                            restoreAllIocodes(selectedIocode)
+                            return
+                        }
+
+                        ioCode.innerHTML = ''
+                        ioCode.add(new Option(blankText, '', true, true))
+                        $(ioCode).trigger('change.select2')
+                        $.getJSON(ioCodeUrl, {cost_center_id: costCenterId})
+                            .done(function (codes) {
+                                if (requestToken !== ioCodeRequestToken) return
+                                ioCode.innerHTML = ''
+                                ioCode.add(new Option(blankText, '', false, false))
+                                codes.forEach(function (code) {
+                                    ioCode.add(new Option(code.text, code.id, false, code.id === selectedIocode))
+                                })
+                                const selectionIsAvailable = codes.some(code => code.id === selectedIocode)
+                                ioCode.value = selectionIsAvailable ? selectedIocode : ''
+                                $(ioCode).trigger('change.select2')
+                            })
+                            .fail(function () {
+                                if (requestToken === ioCodeRequestToken) restoreAllIocodes(selectedIocode)
+                            })
+                    }
+
+                    $(costCenter).on('change', function () {
+                        loadIocodes(false)
+                    })
+                    loadIocodes(true)
                 })
             }
 
@@ -625,17 +699,29 @@
                 const quantity = roomEvent.querySelector('input[name$="-refreshment"]')
                 const snack = roomEvent.querySelector('input[name$="-snack"]')
                 const lunch = roomEvent.querySelector('input[name$="-lunch"]')
+                const costCenter = roomEvent.querySelector('select[name$="-cost_center"]')
+                const ioCode = roomEvent.querySelector('select[name$="-iocode"]')
+                const productCode = roomEvent.querySelector('select[name$="-product_code"]')
                 const isRequired = checkbox && checkbox.checked
 
                 if (quantity) quantity.required = isRequired
                 if (snack) snack.required = Boolean(isRequired && lunch && !snack.checked && !lunch.checked)
                 if (lunch) lunch.required = false
+                if (costCenter) costCenter.required = isRequired
+                if (ioCode) ioCode.required = isRequired
+                if (productCode) productCode.required = isRequired
             }
 
             function syncRefreshmentFields(checkbox) {
                 const roomEvent = checkbox.closest('#room_events > div')
                 const fields = roomEvent && roomEvent.querySelector('.meeting-refreshment-fields')
-                if (fields) fields.hidden = !checkbox.checked
+                if (fields) {
+                    fields.hidden = !checkbox.checked
+                    fields.querySelectorAll('input, select, textarea').forEach(function (field) {
+                        field.disabled = !checkbox.checked
+                        if (field.matches('select')) $(field).trigger('change.select2')
+                    })
+                }
                 if (roomEvent) updateRefreshmentRequirements(roomEvent)
             }
 
