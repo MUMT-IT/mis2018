@@ -620,14 +620,31 @@
             initializeRefreshmentSelects()
             document.addEventListener('activateSelect2js', initializeRefreshmentSelects)
 
+            function updateRefreshmentRequirements(roomEvent) {
+                const checkbox = roomEvent.querySelector('input[name$="-is_refreshment"]')
+                const quantity = roomEvent.querySelector('input[name$="-refreshment"]')
+                const snack = roomEvent.querySelector('input[name$="-snack"]')
+                const lunch = roomEvent.querySelector('input[name$="-lunch"]')
+                const isRequired = checkbox && checkbox.checked
+
+                if (quantity) quantity.required = isRequired
+                if (snack) snack.required = Boolean(isRequired && lunch && !snack.checked && !lunch.checked)
+                if (lunch) lunch.required = false
+            }
+
             function syncRefreshmentFields(checkbox) {
                 const roomEvent = checkbox.closest('#room_events > div')
                 const fields = roomEvent && roomEvent.querySelector('.meeting-refreshment-fields')
                 if (fields) fields.hidden = !checkbox.checked
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
             }
 
             $('#room_events').on('change', 'input[name$="-is_refreshment"]', function () {
                 syncRefreshmentFields(this)
+            })
+            $('#room_events').on('change', 'input[name$="-snack"], input[name$="-lunch"]', function () {
+                const roomEvent = this.closest('#room_events > div')
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
             })
             $('#room_events input[name$="-is_refreshment"]').each(function () {
                 syncRefreshmentFields(this)
