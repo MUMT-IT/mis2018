@@ -19,6 +19,20 @@ class ModelForm(BaseModelForm):
         return db.session
 
 
+class QuerySelectFieldRequired(QuerySelectField):
+    def iter_choices(self):
+        for value, label, selected in super().iter_choices():
+            if value == '__None':
+                yield '', label, selected
+            else:
+                yield value, label, selected
+
+    def process_formdata(self, valuelist):
+        if valuelist and valuelist[0] == '':
+            valuelist = ['__None']
+        return super().process_formdata(valuelist)
+
+
 class RoomEventForm(ModelForm):
     class Meta:
         model = RoomEvent
@@ -28,8 +42,8 @@ class RoomEventForm(ModelForm):
             'title': {'validators': [Optional()]}
         }
 
-    room = QuerySelectField('ห้อง', query_factory=lambda: RoomResource.query.all(),
-                            allow_blank=True, blank_text='กรุณาเลือกห้อง')
+    room = QuerySelectFieldRequired('ห้อง', query_factory=lambda: RoomResource.query.all(),
+                            allow_blank=True, blank_text='กรุณาเลือกห้อง', render_kw={'required': True})
     cost_center = QuerySelectField(query_factory=lambda: CostCenter.query.all(), get_label='cost_center',
                                    allow_blank=True, blank_text='กรุณาเลือกรหัสศูนย์ต้นทุน')
     iocode = QuerySelectField(query_factory=lambda: IOCode.query.all(), get_label='io_code',
