@@ -1,6 +1,7 @@
 # -*- coding:utf-8 -*-
 from io import BytesIO
 from functools import wraps
+from difflib import SequenceMatcher
 import json
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -7755,11 +7756,11 @@ def create_seminar():
                 upload_file_url = None
                 # flash('Upload File ไม่สำเร็จ/ ไม่มีเอกสารแนบ', 'warning')
             seminar.upload_file_url = upload_file_url
-            timedelta = form.end_datetime.data - form.start_datetime.data
-            if timedelta.days < 0 and timedelta.seconds == 0:
+            if form.end_datetime.data < form.start_datetime.data:
                 flash('วันที่สิ้นสุดต้องไม่เร็วกว่าวันที่เริ่มต้น', 'danger')
+                return render_template('staff/seminar_create_event.html', form=form)
             else:
-                seminar.start_datetime = tz.localize(form.start_datetime.data),
+                seminar.start_datetime = tz.localize(form.start_datetime.data)
                 seminar.end_datetime = tz.localize(form.end_datetime.data)
                 db.session.add(seminar)
                 db.session.commit()
@@ -7779,58 +7780,77 @@ def create_seminar():
 @staff.route('/seminar/suggest')
 @login_required
 def seminar_suggest():
-    q = (request.args.get('q') or '').strip()
-    suggestions = []
-    current_fy = convert_to_fiscal_year(datetime.today())
-    prev_start, prev_end = get_start_end_date_for_fiscal_year(current_fy - 1)
-    _, next_end = get_start_end_date_for_fiscal_year(current_fy + 1)
-    if q:
-        seminars = StaffSeminar.query.filter(StaffSeminar.cancelled_at == None,
-            StaffSeminar.topic.ilike(f"%{q}%"),
-            StaffSeminar.start_datetime >= prev_start,
-            StaffSeminar.start_datetime <= next_end
-        ).order_by(StaffSeminar.start_datetime.desc()).limit(15).all()
-        for seminar in seminars:
-            suggestions.append({
-                'id': seminar.id,
-                'topic': seminar.topic,
-                'topic_type': seminar.topic_type,
-                'organize_by': seminar.organize_by,
-                'location': seminar.location,
-                'is_online': bool(seminar.is_online),
-                'start_datetime': seminar.start_datetime.isoformat(),
-                'end_datetime': seminar.end_datetime.isoformat(),
-                'start_display': seminar.start_datetime,
-                'end_display': seminar.end_datetime,
-            })
+    q = (request.args.get('topic') or request.args.get('q') or '').strip()
+    if not q:
+        return ''
+
+    base_query = StaffSeminar.query.filter(
+        StaffSeminar.cancelled_at.is_(None),
+    )
+    seminars = base_query.filter(
+        StaffSeminar.topic.ilike(f'%{q}%'),
+    ).order_by(StaffSeminar.start_datetime.desc()).limit(15).all()
+
+    if len(q) >= 4 and len(seminars) < 15:
+        parts = []
+        for word in q.split():
+            if len(word) <= 6:
+                if len(word) >= 3:
+                    parts.append(word)
+            else:
+                parts.extend(word[i:i + 5] for i in range(0, len(word) - 4, 4))
+        parts = list(dict.fromkeys(parts))[:16]
+        if parts:
+            existing_ids = [seminar.id for seminar in seminars]
+            candidates = base_query.filter(
+                or_(*(StaffSeminar.topic.ilike(f'%{part}%') for part in parts)),
+                StaffSeminar.id.notin_(existing_ids),
+            ).order_by(StaffSeminar.start_datetime.desc()).limit(150).all()
+            ranked = []
+            for seminar in candidates:
+                matcher = SequenceMatcher(None, q.casefold(), (seminar.topic or '').casefold())
+                match = matcher.find_longest_match(0, len(q), 0, len(seminar.topic or ''))
+                if match.size >= 4:
+                    ranked.append((match.size, matcher.ratio(), seminar))
+            ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            seminars.extend(item[2] for item in ranked[:15 - len(seminars)])
+
+    destination = 'staff.seminar_attend_info_for_hr' if hr_permission.can() else 'staff.seminar_create_record'
+    suggestions = [
+        {
+            'topic': seminar.topic,
+            'start': seminar.start_datetime,
+            'end': seminar.end_datetime,
+            'organize_by': seminar.organize_by,
+            'url': url_for(destination, seminar_id=seminar.id),
+        }
+        for seminar in seminars
+    ]
     return render_template_string("""
-        {% if suggestions %}
-            <div class="box is-12 suggest-box">
-                <p class="is-size-6 has-text-grey">เลือกจากรายการอบรมที่มีอยู่</p>
-                <div class="buttons is-fullwidth">
+        <div class="box suggest-box">
+            <div class="suggest-heading">
+                <p class="is-size-7 has-text-grey">รายการอบรมที่ตรงหรือใกล้เคียง</p>
+                <button type="button" class="delete is-small" aria-label="ปิดรายการแนะนำ"
+                        onclick="closeSeminarSuggestions()"></button>
+            </div>
+            {% if suggestions %}
+                <div class="suggest-results">
                     {% for s in suggestions %}
-                        <button type="button"
-                                class="button is-white is-fullwidth has-text-left"
-                                onclick='applySeminarSuggestion({{ s|tojson }})'>
-                            <strong>
-                                {% if s.topic|length > 20 %}
-                                    {{ s.topic[:150] }}...
-                                {% else %}
-                                    {{ s.topic }}
-                                {% endif %}
-                            </strong>
+                        <a href="{{ s.url }}" class="button is-white is-fullwidth has-text-left">
+                            <strong>{{ s.topic }}</strong>
                             <span class="is-size-7 has-text-grey">
-                                {{ s.start_display|localdate }} - {{ s.end_display|localdate }}
-                                {% if s.organize_by %}| {{ s.organize_by }}{% endif %}
+                                {% if s.start %}{{ s.start|localdate }}{% endif %}
+                                {% if s.end %} - {{ s.end|localdate }}{% endif %}
+                                {% if s.organize_by %} | {{ s.organize_by }}{% endif %}
                             </span>
-                        </button>
+                        </a>
                     {% endfor %}
                 </div>
-            </div>
-        {% else %}
-            <p class="suggest-empty">ไม่พบรายการอบรมที่ตรงกับคำค้นหา</p>
-        {% endif %}
-            """, suggestions=suggestions)
+            {% else %}
+                <p class="help">ไม่พบรายการเดิม สามารถกรอกรายละเอียดเพื่อสร้างรายการใหม่ได้</p>
+            {% endif %}
+        </div>
+    """, suggestions=suggestions)
 
 
 @staff.route('/seminar/add-attend/for-hr/<int:seminar_id>')
