@@ -140,26 +140,41 @@ def create_meeting(meeting_id=None, poll_id=None):
         meeting_event.end = enddatetime
         db.session.add(meeting_event)
         db.session.commit()
-        if form.notify_participants.data and not meeting_id:
+        if form.notify_participants.data:
             scheme = 'http' if current_app.debug else 'https'
             meeting_invitation_link = url_for('meeting_planner.show_invitation_detail', _scheme=scheme,
                                               meeting_id=meeting_event.id, _external=True)
-            message = f'''
-            ขอเรียนเชิญเข้าร่วมประชุม{invitation.meeting.title}
-            ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
-            {invitation.meeting.rooms} 
+            if meeting_id:
+                title = f'MUMT-MIS: แจ้งแก้ไขข้อมูลการประชุม{invitation.meeting.title}'
+                message = f'''
+                    ขอแจ้งแก้ไขข้อมูลการประชุม{invitation.meeting.title}
+                    ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
+                    {invitation.meeting.rooms} 
 
-            ลิงค์การประชุมออนไลน์
-            {invitation.meeting.meeting_url or 'ไม่มี'}
+                    ลิงค์การประชุมออนไลน์
+                    {invitation.meeting.meeting_url or 'ไม่มี'}
 
-            กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
+                    กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
 
-            {meeting_invitation_link}
-            '''
+                    {meeting_invitation_link}
+                '''
+            else:
+                title = f'MUMT-MIS: เชิญเข้าร่วมประชุม{invitation.meeting.title}'
+                message = f'''
+                    ขอเรียนเชิญเข้าร่วมประชุม{invitation.meeting.title}
+                    ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
+                    {invitation.meeting.rooms} 
+    
+                    ลิงค์การประชุมออนไลน์
+                    {invitation.meeting.meeting_url or 'ไม่มี'}
+    
+                    กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
+    
+                    {meeting_invitation_link}
+                '''
             if not current_app.debug:
                 send_mail([invitation.staff.email + '@mahidol.ac.th' for invitation in meeting_event.invitations],
-                          title=f'MUMT-MIS: เชิญเข้าร่วมประชุม{invitation.meeting.title}',
-                          message=message)
+                          title=title, message=message)
             else:
                 print(message)
         flash('บันทึกข้อมูลการประชุมแล้ว', 'success')
