@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}ผู้ได้รับรางวัล · {{ draw_round.name }}{% endblock %}
+
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-draw-batch-indicator { display: none; }
+        form.htmx-request .lucky-draw-batch-indicator { display: inline-flex; }
+        form.htmx-request [data-batch-draw-label] { display: none; }
+        [data-batch-draw-loading] { display: none; }
+        form.htmx-request [data-batch-draw-loading] { display: inline; }
+    </style>
+{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        {% include "messages.html" %}
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Lucky Draw · Admin</p>
+                    <h1 class="title is-3">ผู้ได้รับรางวัล</h1>
+                    <p class="subtitle is-6">{{ draw_round.name }} · ทั้งหมด {{ winners|length }} รางวัล</p>
+                </div>
+                <a class="button is-light" href="{{ url_for('staff.lucky_draw_admin_round', round_id=draw_round.id) }}">กลับหน้าจัดการรอบ</a>
+            </div>
+
+            <div class="columns is-multiline mb-4">
+                <div class="column is-half">
+                    <div class="box has-text-centered">
+                        <p class="heading">ผู้ที่จับรางวัลแล้ว</p>
+                        <p class="title is-2 mb-2">{{ drawn_people_count }}</p>
+                        <p class="has-text-grey">จากผู้มีสิทธิ์ {{ eligible_people_count }} คน</p>
+                    </div>
+                </div>
+                <div class="column is-half">
+                    <div class="box has-text-centered">
+                        <p class="heading">สัดส่วนผู้ที่จับรางวัลแล้ว</p>
+                        <p class="title is-2 mb-2">{{ drawn_people_percentage }}%</p>
+                        <progress class="progress is-info" value="{{ drawn_people_percentage }}" max="100">{{ drawn_people_percentage }}%</progress>
+                    </div>
+                </div>
+            </div>
+
+            <div class="box">
+                <div class="table-container">
+                    <table class="table is-fullwidth is-hoverable">
+                        <thead>
+                            <tr><th>#</th><th>ผู้ได้รับรางวัล</th><th>รางวัล</th><th>วันที่และเวลา</th><th>จัดการ</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for entry in winners %}
+                                <tr>
+                                    <td>{{ loop.index }}</td>
+                                    <td>{{ entry.user.personal_info.fullname if entry.user.personal_info else 'ไม่พบข้อมูลบุคลากร' }}</td>
+                                    <td>{{ entry.prize.name }}</td>
+                                    <td>{{ entry.drawn_at.strftime('%d/%m/%Y %H:%M') if entry.drawn_at else '—' }}</td>
+                                    <td>
+                                        <form method="post" action="{{ url_for('staff.lucky_draw_admin_winner_delete', round_id=draw_round.id, entry_id=entry.id) }}" onsubmit="return window.confirm('ยืนยันลบผลการจับรางวัลนี้หรือไม่? เมื่อลบแล้ว รางวัลจะกลับมาให้จับได้อีกครั้ง');">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="button is-small is-danger is-light">ลบ</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            {% else %}
+                                <tr><td colspan="5" class="has-text-centered has-text-grey py-5">ยังไม่มีผู้ได้รับรางวัลในรอบนี้</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="box">
+                <h2 class="title is-5">บุคลากรที่ยังมีโควตาจับรางวัล ({{ employees_remaining_quota|length }} คน · {{ remaining_quota_slots }} ครั้ง)</h2>
+                {% if employees_remaining_quota %}
+                    {% if can_draw_remaining %}
+                        <form method="post"
+                              action="{{ url_for('staff.lucky_draw_admin_draw_next', round_id=draw_round.id) }}"
+                              hx-post="{{ url_for('staff.lucky_draw_admin_draw_next', round_id=draw_round.id) }}"
+                              hx-swap="none"
+                              hx-indicator="#lucky-draw-batch-indicator"
+                              hx-confirm="ยืนยันสุ่มจับรางวัลสูงสุด {{ batch_draw_count }} รางวัลตามโควตาที่เหลือ และบันทึกผลทันทีหรือไม่?"
+                              class="mb-4">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="button is-warning">
+                                <span data-batch-draw-label>สุ่มจับรางวัลให้บุคลากรที่เหลือ</span>
+                                <span data-batch-draw-loading>กำลังสุ่มจับรางวัล...</span>
+                                <span id="lucky-draw-batch-indicator" class="icon is-small lucky-draw-batch-indicator" aria-hidden="true"><i class="fas fa-spinner fa-pulse"></i></span>
+                            </button>
+                        </form>
+                        {% if remaining_quota_slots > prizes_remaining %}
+                            <p class="has-text-grey mb-4">เหลือ {{ prizes_remaining }} รางวัล สำหรับโควตาที่เหลือ {{ remaining_quota_slots }} ครั้ง ระบบจะสุ่มเลือกโควตา {{ batch_draw_count }} ครั้ง ส่วนโควตาที่เหลือจะยังไม่ถูกใช้</p>
+                        {% endif %}
+                    {% elif prizes_remaining == 0 %}
+                        <p class="has-text-grey mb-4">ไม่มีรางวัลเหลือสำหรับจับ</p>
+                    {% endif %}
+                    <div class="table-container">
+                        <table class="table is-fullwidth is-striped is-hoverable">
+                            <thead>
+                                <tr><th>#</th><th>บุคลากร</th><th>หน่วยงาน</th><th>ใช้โควตา</th><th>โควตาคงเหลือ</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for row in employees_remaining_quota %}
+                                    <tr>
+                                        <td>{{ loop.index }}</td>
+                                        <td>{{ row.account.personal_info.fullname }}</td>
+                                        <td>{{ row.account.personal_info.org.name if row.account.personal_info.org else 'ไม่ระบุ' }}</td>
+                                        <td>{{ row.draw_count }} / {{ draw_round.max_prizes_per_person }}</td>
+                                        <td>{{ row.remaining_quota }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="has-text-grey">บุคลากรที่มีสิทธิ์ทุกคนใช้โควตาครบแล้ว</p>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+{% endblock %}

@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}ผล Lucky Draw · {{ draw_round.name }}{% endblock %}
+
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-result-card {
+            background: linear-gradient(145deg, #fff, #f1f7ff 58%, #fff8e6);
+            border: 1px solid rgba(33, 84, 140, .12);
+            border-radius: 1.5rem;
+            margin: 0 auto;
+            max-width: 680px;
+            overflow: hidden;
+            padding: 3rem 2rem;
+            position: relative;
+            text-align: center;
+            box-shadow: 0 22px 60px rgba(23, 63, 108, .14);
+        }
+        .lucky-result-ticket {
+            align-items: center;
+            background: linear-gradient(145deg, #ffd96a, #f0a91b);
+            border: 5px solid rgba(255,255,255,.8);
+            border-radius: 50%;
+            box-shadow: 0 10px 24px rgba(191, 128, 18, .28);
+            color: #fff;
+            display: inline-flex;
+            font-size: 2.5rem;
+            height: 92px;
+            justify-content: center;
+            margin-bottom: 1rem;
+            width: 92px;
+        }
+        .lucky-result-round-title {
+            font-size: clamp(1.5rem, 4vw, 2.25rem);
+            line-height: 1.25;
+            overflow-wrap: anywhere;
+        }
+        .lucky-result-ticker {
+            background: linear-gradient(110deg, #fff, #edf5ff, #fff);
+            border: 1px solid rgba(37, 91, 150, .12);
+            border-radius: 16px;
+            box-shadow: inset 0 1px 5px rgba(25, 70, 120, .08);
+            color: #53627a;
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin: 1.25rem auto;
+            max-width: 480px;
+            min-height: 4.5rem;
+            padding: 1.25rem 1rem;
+            transition: color .2s ease, background .2s ease;
+        }
+        .lucky-result-prize {
+            background: linear-gradient(110deg, #fff8df, #fff, #fff2c7);
+            border: 2px solid #f3d477;
+            border-radius: 18px;
+            box-shadow: 0 12px 28px rgba(192, 142, 23, .16);
+            color: #174e83;
+            font-size: clamp(1.8rem, 6vw, 3rem);
+            font-weight: 800;
+            margin: 1rem auto;
+            max-width: 520px;
+            overflow-wrap: anywhere;
+            padding: 1rem 1.25rem;
+        }
+        .lucky-result-prize-value {
+            color: #68798a;
+            font-size: .95rem;
+            margin: -.45rem auto 1rem;
+        }
+        .lucky-result-revealed {
+            animation: lucky-prize-reveal 850ms cubic-bezier(.2, .85, .25, 1.2) both;
+        }
+        .lucky-result-card.is-spinning .lucky-result-ticket {
+            animation: lucky-ticket-spin .55s linear infinite;
+        }
+        .lucky-result-card.is-spinning .lucky-result-ticker {
+            animation: lucky-ticker-flash .18s ease-in-out infinite alternate;
+            color: #174e83;
+        }
+        .lucky-result-confetti {
+            inset: 0;
+            overflow: hidden;
+            pointer-events: none;
+            position: absolute;
+        }
+        .lucky-result-confetti i {
+            background: var(--confetti-color);
+            border-radius: 3px;
+            height: 12px;
+            left: 50%;
+            opacity: 0;
+            position: absolute;
+            top: 48%;
+            transform: translate(-50%, -50%);
+            width: 8px;
+        }
+        .lucky-result-card.is-revealed .lucky-result-confetti i {
+            animation: lucky-confetti 1.25s ease-out var(--confetti-delay) both;
+        }
+        .lucky-result-confetti i:nth-child(1) { --confetti-color: #f4bd36; --confetti-x: -250px; --confetti-y: -130px; --confetti-delay: 0ms; }
+        .lucky-result-confetti i:nth-child(2) { --confetti-color: #43a3e8; --confetti-x: -190px; --confetti-y: 130px; --confetti-delay: 35ms; }
+        .lucky-result-confetti i:nth-child(3) { --confetti-color: #e66b8b; --confetti-x: -130px; --confetti-y: -170px; --confetti-delay: 70ms; }
+        .lucky-result-confetti i:nth-child(4) { --confetti-color: #51b987; --confetti-x: -70px; --confetti-y: 155px; --confetti-delay: 105ms; }
+        .lucky-result-confetti i:nth-child(5) { --confetti-color: #9166d8; --confetti-x: 0px; --confetti-y: -180px; --confetti-delay: 140ms; }
+        .lucky-result-confetti i:nth-child(6) { --confetti-color: #f4bd36; --confetti-x: 75px; --confetti-y: 155px; --confetti-delay: 175ms; }
+        .lucky-result-confetti i:nth-child(7) { --confetti-color: #43a3e8; --confetti-x: 145px; --confetti-y: -145px; --confetti-delay: 210ms; }
+        .lucky-result-confetti i:nth-child(8) { --confetti-color: #e66b8b; --confetti-x: 220px; --confetti-y: 115px; --confetti-delay: 245ms; }
+        .lucky-result-confetti i:nth-child(9) { --confetti-color: #51b987; --confetti-x: 280px; --confetti-y: -80px; --confetti-delay: 280ms; }
+        .lucky-result-confetti i:nth-child(10) { --confetti-color: #9166d8; --confetti-x: -280px; --confetti-y: 55px; --confetti-delay: 315ms; }
+        @keyframes lucky-ticket-spin {
+            to { transform: rotate(360deg); }
+        }
+        @keyframes lucky-ticker-flash {
+            to { transform: translateY(-3px); background: #fff5d4; }
+        }
+        @keyframes lucky-prize-reveal {
+            0% { opacity: 0; transform: scale(.55) rotate(-7deg); }
+            65% { opacity: 1; transform: scale(1.12) rotate(3deg); }
+            100% { opacity: 1; transform: scale(1) rotate(0); }
+        }
+        @keyframes lucky-confetti {
+            0% { opacity: 0; transform: translate(-50%, -50%) rotate(0) scale(.4); }
+            12% { opacity: 1; }
+            100% { opacity: 0; transform: translate(calc(-50% + var(--confetti-x)), var(--confetti-y)) rotate(680deg) scale(1); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .lucky-result-revealed,
+            .lucky-result-card.is-spinning .lucky-result-ticket,
+            .lucky-result-card.is-spinning .lucky-result-ticker,
+            .lucky-result-card.is-revealed .lucky-result-confetti i { animation: none; }
+        }
+    </style>
+{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        {% include "messages.html" %}
+        <div class="container">
+            <div class="box lucky-result-card" data-lucky-result
+                 data-final-prize="{{ draw_entry.prize.name }}"
+                 data-replay-animation="{{ 'true' if replay_animation else 'false' }}"
+                 data-prize-names="{{ prize_names|tojson|forceescape }}">
+                <div class="lucky-result-confetti" aria-hidden="true">{% for _ in range(10) %}<i></i>{% endfor %}</div>
+                <span class="icon lucky-result-ticket" aria-hidden="true"><i class="fas fa-ticket-alt"></i></span>
+                <p class="heading lucky-result-round-title">{{ draw_round.name }}</p>
+                <p class="has-text-grey">ใช้โควตาจับรางวัล {{ user_draw_count }} / {{ draw_round.max_prizes_per_person }} ครั้ง</p>
+                <p class="lucky-result-ticker" data-prize-ticker aria-live="polite">กำลังจับรางวัล…</p>
+                <p class="lucky-result-prize" data-prize-result hidden>{{ draw_entry.prize.name }}</p>
+                {% if draw_entry.prize.value is not none %}
+                    <p class="lucky-result-prize-value" data-prize-value hidden>มูลค่า {{ "{:,.2f}".format(draw_entry.prize.value) }}</p>
+                {% endif %}
+                <p class="has-text-grey mt-3">ยินดีด้วย!</p>
+                {% if draw_round.participant_instruction %}
+                    <p class="mt-3" style="white-space: pre-line;">{{ draw_round.participant_instruction }}</p>
+                {% endif %}
+                <div class="buttons is-centered mt-5">
+                    {% if can_draw_again %}
+                        <a class="button is-primary" href="{{ url_for('staff.lucky_draw_draw_start', round_id=draw_round.id) }}">จับรางวัลอีกครั้ง</a>
+                    {% endif %}
+                    <a class="button is-primary" href="{{ url_for('staff.lucky_draw') }}">กลับหน้ารอบรางวัล</a>
+                </div>
+            </div>
+        </div>
+    </section>
+    <script>
+        (() => {
+            const card = document.querySelector('[data-lucky-result]');
+            if (!card) return;
+            const ticker = card.querySelector('[data-prize-ticker]');
+            const result = card.querySelector('[data-prize-result]');
+            const prizeValue = card.querySelector('[data-prize-value]');
+            const finalPrize = card.dataset.finalPrize;
+            let prizeNames = [];
+            try {
+                prizeNames = JSON.parse(card.dataset.prizeNames || '[]');
+            } catch (_error) {
+                prizeNames = [];
+            }
+            const reveal = () => {
+                card.classList.remove('is-spinning');
+                card.classList.add('is-revealed');
+                ticker.textContent = 'คุณได้รับรางวัล';
+                result.hidden = false;
+                if (prizeValue) prizeValue.hidden = false;
+                result.classList.add('lucky-result-revealed');
+            };
+            if (card.dataset.replayAnimation !== 'true') {
+                ticker.textContent = 'คุณได้รับรางวัล';
+                result.textContent = finalPrize;
+                result.hidden = false;
+                if (prizeValue) prizeValue.hidden = false;
+                return;
+            }
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || prizeNames.length < 2) {
+                reveal();
+                return;
+            }
+            card.classList.add('is-spinning');
+            let index = 0;
+            const spin = window.setInterval(() => {
+                ticker.textContent = prizeNames[index % prizeNames.length];
+                index += 1;
+            }, 100);
+            window.setTimeout(() => {
+                window.clearInterval(spin);
+                result.textContent = finalPrize;
+                reveal();
+            }, 2200);
+        })();
+    </script>
+{% endblock %}

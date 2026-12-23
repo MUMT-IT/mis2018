@@ -423,6 +423,42 @@ def send_checkout_reminder(round_time):
     _run_job(job_name, _job)
 
 
+def send_next_day_missing_checkout_reminder():
+    job_name = 'send_next_day_missing_checkout_reminder'
+
+    def _job():
+        params = {}
+        if JOB_TOKEN:
+            params['job_token'] = JOB_TOKEN
+        _request_or_raise(
+            job_name,
+            'POST',
+            f'{BASE_URL}/staff/admin/line-remind-next-day-missing-checkout',
+            params=params or None,
+            timeout=90,
+        )
+
+    _run_job(job_name, _job)
+
+
+def send_monthly_staff_attendance_summary():
+    job_name = 'send_monthly_staff_attendance_summary'
+
+    def _job():
+        params = {}
+        if JOB_TOKEN:
+            params['job_token'] = JOB_TOKEN
+        _request_or_raise(
+            job_name,
+            'POST',
+            f'{BASE_URL}/staff/admin/email-monthly-attendance-summary',
+            params=params or None,
+            timeout=600,
+        )
+
+    _run_job(job_name, _job)
+
+
 def send_overdue_checkin_request_reminder():
     job_name = 'send_overdue_checkin_request_reminder'
 
@@ -526,7 +562,19 @@ def send_personalized_checkin_reminders():
     _run_job(job_name, _job)
 
 
+def send_procurement_inspection_reminders():
+    job_name = 'send_procurement_inspection_reminders'
+
+    def _job():
+        _run_flask_cli(job_name, ['send-procurement-inspection-reminders'], 600)
+
+    _run_job(job_name, _job)
+
+
 scheduler = BlockingScheduler()
+scheduler.add_job(send_procurement_inspection_reminders,
+                  'cron', hour='9', minute='00',
+                  timezone='Asia/Bangkok')
 scheduler.add_job(send_event_notification,
                   'cron', day_of_week='mon-fri',
                   hour='8',
@@ -599,6 +647,10 @@ for checkout_round in ('16:30', '16:40', '16:50', '17:00'):
                       hour=checkout_hour, minute=checkout_minute,
                       kwargs={'round_time': checkout_round},
                       timezone='Asia/Bangkok')
+scheduler.add_job(send_next_day_missing_checkout_reminder,
+                  'cron', hour='9', minute='00', timezone='Asia/Bangkok')
+scheduler.add_job(send_monthly_staff_attendance_summary,
+                  'cron', day='1', hour='9', minute='30', timezone='Asia/Bangkok')
 scheduler.add_job(send_overdue_checkin_request_reminder,
                   'cron',
                   hour='10',

@@ -293,6 +293,17 @@ class ProcurementPlanTORReminder(db.Model):
     def __str__(self):
         return u'{}: {} recipients'.format(self.sent_at, self.recipients_count)
 
+class ProcurementPlanInspectionReminder(db.Model):
+    """Successful delivery for a plan, inspection date, and assigned officer."""
+    __tablename__ = 'procurement_plan_inspection_reminders'
+
+    plan_id = db.Column(db.Integer, db.ForeignKey('procurement_plans.id', ondelete='CASCADE'),
+                        primary_key=True)
+    inspection_date = db.Column(db.Date, primary_key=True)
+    staff_id = db.Column(db.Integer, primary_key=True)
+    sent_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class ProcurementDetail(db.Model):
     __tablename__ = 'procurement_details'
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)

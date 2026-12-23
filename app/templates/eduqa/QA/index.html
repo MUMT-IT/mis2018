@@ -11,6 +11,32 @@
         </div>
         <div class="columns">
             <div class="column is-half is-offset-one-quarter">
+                <nav class="panel is-success">
+                    <p class="panel-heading">กรอกข้อมูล MU Workpoint</p>
+                    <div class="panel-block is-block">
+                        <label class="label">Quick Course Search</label>
+                        <div class="control is-medium">
+                            <input type="text" class="input is-medium" placeholder="ค้นหาด้วยรหัสรายวิชา"
+                                   name="course_code"
+                                   hx-indicator="closest div"
+                                   hx-trigger="input changed delay:500ms"
+                                   hx-get="{{ url_for('eduqa.search_course', display_revision='true') }}"
+                                   hx-swap="innerHTML"
+                                   hx-target="#course-list">
+                        </div>
+                        <div id="course-list"></div>
+                        <div class="has-text-centered mt-4">
+                            <a class="button is-success is-rounded" href="{{ url_for('eduqa.add_course') }}">
+                                <span class="icon"><i class="fas fa-plus"></i></span>
+                                <span>เพิ่มรายวิชา</span>
+                            </a>
+                        </div>
+                    </div>
+                </nav>
+            </div>
+        </div>
+        <div class="columns">
+            <div class="column is-half is-offset-one-quarter">
 {#                <nav class="panel is-success">#}
 {#                    <p class="panel-heading">สภาเทคนิคการแพทย์</p>#}
 {#                    <a class="panel-block"#}

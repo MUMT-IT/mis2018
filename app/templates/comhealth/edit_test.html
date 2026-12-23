@@ -33,6 +33,16 @@
                             </div>
                         </div>
                         <div class="field">
+                            {{ form.display_order.label(class="label") }}
+                            <div class="control">
+                                {{ form.display_order(class="input", type="number", step="1") }}
+                            </div>
+                            <p class="help">กำหนดลำดับ เช่น 10, 20, 30 โดย 0 หมายถึงยังไม่ได้จัดลำดับ</p>
+                            {% for error in form.display_order.errors %}
+                                <p class="help is-danger">{{ error }}</p>
+                            {% endfor %}
+                        </div>
+                        <div class="field">
                             <label class="label">{{ form.container.label }}</label>
                             <div class="select">
                                 {{ form.container(class="select") }}

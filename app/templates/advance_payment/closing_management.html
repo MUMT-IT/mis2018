@@ -22,27 +22,27 @@
 <!-- Nav Tabs: สไตล์แบบที่มีในไฟล์ base.html -->
 <ul class="nav nav-tabs mb-4 border-bottom row row-cols-2 g-2" id="closingTab" role="tablist">
   <li class="nav-item col" role="presentation">
-    <button class="nav-link fw-bold w-100 py-2.5 {% if not search_closing_number %}active{% endif %}" 
+    <button class="nav-link fw-bold w-100 py-2.5 {% if not show_closing_list %}active{% endif %}"
             id="tab-advance" 
             data-bs-toggle="tab" 
             data-bs-target="#create-closing-pane" 
             type="button" 
             role="tab" 
             aria-controls="create-closing-pane" 
-            aria-selected="{% if not search_closing_number %}true{% else %}false{% endif %}">
-      <i class="bi bi-plus-circle me-2"></i>ตั้งฎีกาใหม่
+            aria-selected="{% if not show_closing_list %}true{% else %}false{% endif %}">
+      <i class="bi bi-plus-circle me-2"></i>{{ 'แก้ไขฎีกา' if edit_closing_doc else 'ตั้งฎีกาใหม่' }}
     </button>
   </li>
   <li class="nav-item col" role="presentation">
-    <button class="nav-link fw-bold w-100 py-2.5 {% if search_closing_number %}active{% endif %}" 
+    <button class="nav-link fw-bold w-100 py-2.5 {% if show_closing_list %}active{% endif %}"
             id="tab-return" 
             data-bs-toggle="tab" 
             data-bs-target="#search-closing-pane" 
             type="button" 
             role="tab" 
             aria-controls="search-closing-pane" 
-            aria-selected="{% if search_closing_number %}true{% else %}false{% endif %}">
-      <i class="bi bi-search me-2"></i>ค้นหาและจัดการฎีกา
+            aria-selected="{% if show_closing_list %}true{% else %}false{% endif %}">
+      <i class="bi bi-list-ul me-2"></i>รายการฎีกา
     </button>
   </li>
 </ul>
@@ -53,7 +53,7 @@
   {# ========================================================================= #}
   {# แท็บที่ 1: หน้าตั้งฎีกา (รายการปกติที่รอการตั้งฎีกา)                    #}
   {# ========================================================================= #}
-  <div class="tab-pane fade {% if not search_closing_number %}show active{% endif %}" 
+  <div class="tab-pane fade {% if not show_closing_list %}show active{% endif %}"
        id="create-closing-pane" 
        role="tabpanel" 
        aria-labelledby="tab-advance" 
@@ -61,9 +61,14 @@
     
     <form id="closingActionForm" method="post" action="{{ url_for('advance_payment.closing_management') }}" data-ajax-validation="true">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if edit_closing_doc %}
+        <input type="hidden" name="edit_closing_doc_id" value="{{ edit_closing_doc.id }}">
+        <input type="hidden" name="confirm_empty_edit" value="0">
+         <div class="alert alert-info">กำลังแก้ไขฎีกาเลขที่ <strong>{{ edit_closing_doc.document_number }}</strong></div>
+      {% endif %}
       <section class="mb-5 p-4 border rounded-4 bg-white shadow-sm">
         <div class="d-flex justify-content-between align-items-center mb-3">
-          <h3 class="h5 fw-bold text-primary mb-0"><i class="bi bi-list-check me-2"></i>เลือกรายการเอกสารรอตั้งฎีกา</h3>
+           <h3 class="h5 fw-bold text-primary mb-0"><i class="bi bi-list-check me-2"></i>{{ 'เลือกรายการเอกสารในฎีกา' if edit_closing_doc else 'เลือกรายการเอกสารรอตั้งฎีกา' }}</h3>
           <div class="text-muted small">แสดงรายการที่พร้อมสำหรับการตั้งฎีกาแบ่งตามประเภท</div>
         </div>
         
@@ -91,7 +96,7 @@
                 {% set ns.has_items = true %}
                 <tr>
                   <td class="ps-3">
-                    <input type="checkbox" name="return_ids[]" value="{{ record.id }}" class="form-check-input row-checkbox normal-row-checkbox" data-amount="{{ record.closing_amount }}" onclick="updateSummary()">
+                     <input type="checkbox" name="return_ids[]" value="{{ record.id }}" class="form-check-input row-checkbox normal-row-checkbox" data-amount="{{ record.closing_amount }}" onclick="updateSummary()" {% if record.id in edit_return_ids %}checked{% endif %}>
                   </td>
                   <td>
                     <span class="badge bg-info-subtle text-info-emphasis border px-2.5 py-1">ส่งใช้เงินยืม</span>
@@ -120,7 +125,7 @@
                 {% set ns.has_items = true %}
                 <tr>
                   <td class="ps-3">
-                    <input type="checkbox" name="parcel_return_ids[]" value="{{ p_record.id }}" class="form-check-input row-checkbox normal-row-checkbox" data-amount="{{ p_record.amount_spent }}" onclick="updateSummary()">
+                     <input type="checkbox" name="parcel_return_ids[]" value="{{ p_record.id }}" class="form-check-input row-checkbox normal-row-checkbox" data-amount="{{ p_record.amount_spent }}" onclick="updateSummary()" {% if p_record.id in edit_parcel_ids %}checked{% endif %}>
                   </td>
                   <td>
                     {{ parcel_return_type_badge(p_record.type_label, 'px-2.5 py-1') }}
@@ -160,7 +165,7 @@
                 {% set petty_amt = claim.total_amount or claim.amount or 0 %}
                 <tr>
                   <td class="ps-3">
-                    <input type="checkbox" name="petty_claim_ids[]" value="{{ claim.id }}" class="form-check-input row-checkbox normal-row-checkbox petty-checkbox" data-amount="{{ petty_amt }}" onclick="updateSummary()">
+                     <input type="checkbox" name="petty_claim_ids[]" value="{{ claim.id }}" class="form-check-input row-checkbox normal-row-checkbox petty-checkbox" data-amount="{{ petty_amt }}" onclick="updateSummary()" {% if claim.id in edit_claim_ids %}checked{% endif %}>
                     <input type="hidden" name="petty_setting_id[]" value="{{ claim.setting.id if claim.setting else '' }}">
                     <input type="hidden" name="petty_department[]" value="{{ claim.setting.department_name if claim.setting else '' }}">
                     <input type="hidden" name="petty_budget[]" value="{{ claim.setting.budget if claim.setting else 0 }}">
@@ -203,7 +208,7 @@
           <div class="row g-3 align-items-center">
             <div class="col-md-3">
               <label class="small fw-bold text-dark mb-1">ยอดรวมของฎีกา</label>
-              <input type="text" name="total_amount" id="totalAmountInput" class="form-control form-control-lg fw-bold text-primary border-primary" required>
+              <input type="text" name="total_amount" id="totalAmountInput" class="form-control form-control-lg fw-bold text-primary border-primary" {% if edit_closing_doc %}readonly{% endif %} required>
               <div class="small text-muted mt-1">
                 ยอดแนะนำจากระบบ: <span id="systemGuideline" class="fw-bold">0.00</span> บาท (<span id="selectedCount">0</span> รายการ)
               </div>
@@ -211,17 +216,22 @@
             
             <div class="col-md-3">
               <label for="documentNumberPrefix" class="small fw-bold text-dark mb-1">เลขที่ฎีกา</label>
-              <div class="input-group">
-                <input type="text" id="documentNumberPrefix" class="form-control text-center" maxlength="4" required>
-                <span class="input-group-text">/</span>
-                <input type="text" id="documentNumberYear" class="form-control text-center" maxlength="4" required>
-              </div>
-              <input type="hidden" name="document_number" id="documentNumberInput">
+              {% if edit_closing_doc %}
+                <input type="text" class="form-control" value="{{ edit_closing_doc.document_number }}" readonly>
+                <input type="hidden" name="document_number" value="{{ edit_closing_doc.document_number }}">
+              {% else %}
+                <div class="input-group">
+                  <input type="text" id="documentNumberPrefix" class="form-control text-center" maxlength="4" required>
+                  <span class="input-group-text">/</span>
+                  <input type="text" id="documentNumberYear" class="form-control text-center" maxlength="4" required>
+                </div>
+                <input type="hidden" name="document_number" id="documentNumberInput">
+              {% endif %}
             </div>
             
             <div class="col-md-3">
               <label class="small fw-bold text-dark mb-1">วันที่ตั้งฎีกา</label>
-              <input type="text" name="filing_date" class="form-control app-date-picker" placeholder="dd/mm/yyyy" required>
+              <input type="text" name="filing_date" class="form-control app-date-picker" placeholder="dd/mm/yyyy" value="{{ edit_closing_doc.filing_date|thai_date if edit_closing_doc else '' }}" required>
             </div>
             
             <div class="col-md-3 d-grid">
@@ -229,12 +239,14 @@
                 type="button"
                 class="btn btn-success fw-bold py-2"
                 data-popup-trigger="true"
-                data-popup-title="ยืนยันการตั้งฎีกา"
-                data-popup-message="คุณต้องการยืนยันการบันทึกข้อมูลและดำเนินการตั้งฎีกาพร้อมประวัติรายการที่เลือกไว้ใช่หรือไม่?"
-                data-popup-confirm-text="ยืนยันตั้งฎีกา"
+                data-popup-title="{{ 'ยืนยันการแก้ไขฎีกา' if edit_closing_doc else 'ยืนยันการตั้งฎีกา' }}"
+                 data-popup-message="{{ ('บันทึกรายการที่เลือกและเปิดใช้งานฎีกาเลขเดิมอีกครั้ง?' if not edit_closing_doc.is_active else 'ยืนยันบันทึกการแก้ไขข้อมูลในฎีกานี้') if edit_closing_doc else 'คุณต้องการยืนยันการบันทึกข้อมูลและดำเนินการตั้งฎีกาพร้อมประวัติรายการที่เลือกไว้ใช่หรือไม่?' }}"
+                 {% if edit_closing_doc %}data-popup-empty-message="ฎีกานี้มียอดรวม 0.00 บาท และไม่มีข้อมูลเอกสารส่งใช้/ส่งเบิก ยืนยันยกเลิกการใช้ฎีกานี้?"{% endif %}
+                data-popup-confirm-text="{{ 'บันทึกการแก้ไข' if edit_closing_doc else 'ยืนยันตั้งฎีกา' }}"
                 data-popup-confirm-class="btn-success"
-                data-popup-target-form-id="closingActionForm">
-                <i class="bi bi-check-circle-fill me-2"></i>บันทึกและตั้งฎีกา
+                 data-popup-target-form-id="closingActionForm"
+                 onclick="prepareClosingSavePopup(this)">
+                 <i class="bi bi-check-circle-fill me-2"></i>{{ ('บันทึกและเปิดใช้งานฎีกา' if not edit_closing_doc.is_active else 'บันทึกการแก้ไข') if edit_closing_doc else 'บันทึกและตั้งฎีกา' }}
               </button>
             </div>
           </div>
@@ -244,312 +256,94 @@
   </div>
 
   {# ========================================================================= #}
-  {# แท็บที่ 2: หน้าค้นหาและจัดการฎีกาเก่า                                    #}
+  {# แท็บที่ 2: รายการฎีกาและตัวกรองเลขฎีกา                                  #}
   {# ========================================================================= #}
-  <div class="tab-pane fade {% if search_closing_number %}show active{% endif %}" 
+  <div class="tab-pane fade {% if show_closing_list %}show active{% endif %}"
        id="search-closing-pane" 
        role="tabpanel" 
        aria-labelledby="tab-return" 
        tabindex="0">
     
     <div class="card card-body shadow-sm rounded-4 mb-4 bg-white border">
-      <h5 class="fw-bold mb-3 text-secondary"><i class="bi bi-search me-2"></i>เรียกดู / แก้ไขประวัติฎีกาเก่า</h5>
+      <h5 class="fw-bold mb-3 text-secondary"><i class="bi bi-list-ul me-2"></i>รายการฎีกา</h5>
       
       <form method="get" action="{{ url_for('advance_payment.closing_management') }}" class="row g-2">
+        <input type="hidden" name="view" value="documents">
         <div class="col-sm-8 col-md-6">
           <input type="text" name="search_closing_number" class="form-control" 
                  placeholder="พิมพ์หมายเลขฎีกาได้ทั้งแบบเต็มหรือบางส่วน..." value="{{ search_closing_number or '' }}">
         </div>
         <div class="col-sm-4 col-md-3">
-          <button type="submit" class="btn btn-primary w-100"><i class="bi bi-search me-1"></i> เรียกดูข้อมูล</button>
+          <button type="submit" class="btn btn-primary w-100"><i class="bi bi-search me-1"></i> ค้นหา</button>
         </div>
         {% if search_closing_number %}
         <div class="col-sm-12 col-md-3">
-          <a href="{{ url_for('advance_payment.closing_management') }}" class="btn btn-outline-secondary w-100">ล้างการค้นหา</a>
+          <a href="{{ url_for('advance_payment.closing_management', view='documents') }}" class="btn btn-outline-secondary w-100">ล้างการค้นหา</a>
         </div>
         {% endif %}
       </form>
 
-      {% if search_closing_number %}
       <div class="border-top mt-3 pt-3">
         {% if searched_closing_results %}
           <div class="alert alert-info py-2 mb-3">
-            <i class="bi bi-info-circle-fill me-2"></i>พบฎีกาที่ตรงกัน {{ searched_closing_results|length }} รายการ กรุณาเลือกเปิดดูรายละเอียด
+            <i class="bi bi-info-circle-fill me-2"></i>{{ 'พบฎีกาที่ตรงกัน' if search_closing_number else 'รายการฎีกาทั้งหมด' }} {{ closing_total }} รายการ กรุณาเลือกเปิดดูรายละเอียด
           </div>
-          <div class="accordion" id="searchedClosingDocuments">
-          {% for result in searched_closing_results %}
-            {% set searched_doc = result.doc %}
-            <div class="accordion-item border rounded-3 shadow-sm mb-2 overflow-hidden">
-              <h2 class="accordion-header" id="closing-heading-{{ searched_doc.id }}">
-                <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#closing-collapse-{{ searched_doc.id }}" aria-expanded="false" aria-controls="closing-collapse-{{ searched_doc.id }}">
-                  <span class="me-3">ฎีกาเลขที่ {{ searched_doc.document_number }}</span>
-                  <span class="text-muted small">{{ searched_doc.filing_date|thai_date }} | {{ "{:,.2f}".format(searched_doc.total_amount) }} บาท</span>
-                  {% if not searched_doc.is_active %}{{ status_badge('ถูกยกเลิก', none, 'ms-auto me-2', 'CANCELLED') }}{% endif %}
-                </button>
-              </h2>
-              <div id="closing-collapse-{{ searched_doc.id }}" class="accordion-collapse collapse" aria-labelledby="closing-heading-{{ searched_doc.id }}" data-bs-parent="#searchedClosingDocuments">
-                <div class="accordion-body bg-light">
-                  <div class="row g-3 mb-3">
-                    <div class="col-md-4"><span class="text-muted d-block small">หมายเลขฎีกา:</span><strong class="fs-5 text-dark">{{ searched_doc.document_number }}</strong></div>
-                    <div class="col-md-4"><span class="text-muted d-block small">วันที่ตั้งฎีกา:</span><strong class="fs-5 text-dark">{{ searched_doc.filing_date|thai_date }}</strong></div>
-                  </div>
-                  <div class="row g-3 mb-3">
-                    <div class="col-md-4"><span class="text-muted d-block small">ยอดรวมของฎีกา:</span><strong class="fs-5 text-primary">{{ "{:,.2f}".format(searched_doc.total_amount) }} บาท</strong></div>
-                    <div class="col-md-4"><span class="text-muted d-block small">ยอดรวมรายการเงินสดย่อย:</span><strong class="fs-5 text-primary">{{ "{:,.2f}".format(result.petty_cash_total) }} บาท</strong></div>
-                    <div class="col-md-4"><span class="text-muted d-block small">ยอดรวมรายการเงินยืม:</span><strong class="fs-5 text-primary">{{ "{:,.2f}".format(result.loan_total) }} บาท</strong></div>
-                  </div>
-                  <div class="border-top pt-3 d-flex justify-content-end gap-2 align-items-center">
-                    {% if not searched_doc.is_active %}
-                      <div class="alert alert-warning mb-0 py-2 w-100 text-center fw-bold text-dark"><i class="bi bi-exclamation-triangle-fill me-2 text-warning"></i>ฎีกาถูกยกเลิกเรียบร้อยแล้ว</div>
-                    {% elif searched_doc.is_settled %}
-                      <div class="alert alert-success mb-0 py-2 w-100 text-center fw-bold text-dark"><i class="bi bi-check-circle-fill me-2 text-success"></i>ฎีกาถูกล้างลูกหนี้เรียบร้อยแล้ว</div>
-                    {% else %}
-                      <button type="button" class="btn btn-danger fw-bold" data-popup-trigger="true" data-popup-title="ยืนยันการยกเลิกฎีกา" data-popup-message="คุณต้องการยกเลิกฎีกาเฉพาะรายการที่เลือกไว้ในฎีกาหมายเลข {{ searched_doc.document_number }} ใช่หรือไม่?" data-popup-action="{{ url_for('advance_payment.cancel_closing_doc', closing_doc_id=searched_doc.id) }}" data-popup-confirm-text="ยกเลิกรายการที่เลือก" data-popup-confirm-class="btn-danger" onclick="return prepareClosingSelection(this, event)"><i class="bi bi-x-circle-fill me-1"></i>ยกเลิกรายการที่เลือก</button>
-                      <button type="button" class="btn btn-success fw-bold" data-popup-trigger="true" data-popup-title="ยืนยันการล้างลูกหนี้เงินยืม" data-popup-message="ระบุวันที่ล้างลูกหนี้สำหรับรายการที่เลือก" data-popup-action="{{ url_for('advance_payment.bulk_receive_closing_doc', closing_doc_id=searched_doc.id) }}" data-popup-confirm-text="ล้างลูกหนี้รายการที่เลือก" data-popup-confirm-class="btn-success" data-popup-extra-fields-template-id="closingSettlementDateField" onclick="return prepareClosingSelection(this, event)"><i class="bi bi-check-circle-fill me-1"></i>ล้างลูกหนี้รายการที่เลือก</button>
-                      <template id="closingSettlementDateField">
-                        <div class="mt-3">
-                          <label for="closingSettlementDate" class="form-label">วันที่ล้างลูกหนี้</label>
-                          <input id="closingSettlementDate" name="settlement_date" type="date" class="form-control" required>
-                        </div>
-                      </template>
-                    {% endif %}
-                  </div>
-                  {{ last_edit([searched_doc] + searched_doc.links + result.returns + result.parcel_returns + result.petty_cash) }}
-                  <div class="table-responsive shadow-sm rounded-4 mt-3">
-                    <table class="table table-hover align-middle mb-0">
-                      <thead class="table-light">
-                        <tr>
-                          <th scope="col" class="small fw-bold ps-3" style="width: 45px;"><input type="checkbox" class="form-check-input closing-select-all" title="เลือกทั้งหมด" onclick="toggleClosingDocumentSelection(this, event)"></th>
-                          <th scope="col" class="small fw-bold ps-3" style="width: 140px;">ประเภท</th>
-                          <th scope="col" class="small fw-bold">เลขที่เอกสาร / บย.</th>
-                          <th scope="col" class="small fw-bold">รายละเอียด / ผู้ประสานงาน / ผู้เบิก</th>
-                          <th scope="col" class="small fw-bold text-end">ยอดเงิน</th>
-                          <th scope="col" class="small fw-bold text-center">วันที่บันทึกข้อมูล</th>
-                          <th scope="col" class="small fw-bold text-center">สถานะ</th>
-                          <th scope="col" class="small fw-bold text-center">ตรวจสอบ</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {% for ret in result.returns %}
-                          <tr class="table-info-subtle">
-                            <td class="ps-3"><input type="checkbox" name="selected_return_ids[]" value="{{ ret.id }}" class="form-check-input closing-item-checkbox" {% if searched_doc.is_settled or not searched_doc.is_active or ret.id in result.historical_return_ids or ret.status_code == 'SETTLED' %}disabled{% endif %}></td>
-                            <td><span class="badge bg-info-subtle text-info-emphasis border px-2.5 py-1">ส่งใช้เงินยืม</span></td>
-                            <td><div class="fw-bold text-dark">{{ ret.borrowing_ticket.number if ret.borrowing_ticket else '-' }}</div></td>
-                            <td><div class="fw-bold text-dark">{{ ret.borrowing_ticket.borrower_name if ret.borrowing_ticket else '-' }}</div><small class="text-muted">{{ ret.borrowing_ticket.borrowing_ticket_purpose if ret.borrowing_ticket else '-' }}</small></td>
-                            <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(ret.closing_amount) }}</td>
-                            <td class="text-center small">{{ ret.created_at|thai_date if ret.created_at else '-' }}</td>
-                            <td class="text-center">{{ status_badge(ret.status, none, '', ret.status_code) }}{% if not searched_doc.is_active %}<div class="small text-danger">ฎีกาถูกยกเลิก</div>{% elif ret.id in result.historical_return_ids %}<div class="small text-muted">ย้ายออกจากฎีกานี้แล้ว</div>{% endif %}</td>
-                            <td class="text-center">
-                              <a href="{{ url_for('advance_payment.view_return_proof_detail', return_id=ret.id) }}" target="_blank" class="btn btn-sm btn-outline-secondary">
-                                <i class="bi bi-eye"></i>
-                              </a>
-                            </td>
-                          </tr>
-                        {% endfor %}
-                        {% for pr in result.parcel_returns %}
-                          <tr class="table-warning-subtle">
-                            <td class="ps-3"><input type="checkbox" name="selected_parcel_return_ids[]" value="{{ pr.id }}" class="form-check-input closing-item-checkbox" {% if searched_doc.is_settled or not searched_doc.is_active or pr.id in result.historical_parcel_ids or pr.status_code == 'SETTLED' %}disabled{% endif %}></td>
-                            <td>{{ parcel_return_type_badge(pr.type_label, 'px-2.5 py-1') }}</td>
-                            <td>
-                              <div class="fw-bold text-dark">{{ pr.display_ticket_number or '-' }}</div>
-                            </td>
-                            <td><div class="fw-bold text-dark">{{ pr.display_borrower_name or '-' }}</div><small class="text-muted">{{ pr.display_subject_name or '-' }}</small></td>
-                            <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(pr.amount_spent or 0) }}</td>
-                            <td class="text-center small">{{ pr.created_at|thai_date if pr.created_at else '-' }}</td>
-                            <td class="text-center">{{ status_badge(pr.display_status, none, '', pr.status_code) }}{% if not searched_doc.is_active %}<div class="small text-danger">ฎีกาถูกยกเลิก</div>{% elif pr.id in result.historical_parcel_ids %}<div class="small text-muted">ย้ายออกจากฎีกานี้แล้ว</div>{% endif %}</td>
-                            <td class="text-center">
-                              <div class="d-flex gap-1 justify-content-center flex-wrap">
-                              {% if pr.display_ticket_id %}
-                                <a href="{{ url_for('advance_payment.verification_view', ticket_id=pr.display_ticket_id) }}" title="ดูข้อมูลการส่งรายการพัสดุ" class="btn btn-sm btn-outline-secondary">
-                                  <i class="bi bi-eye"></i>
-                                </a>
-                              {% endif %}
-                              {% if pr.fund_request_id %}
-                                <a href="{{ url_for('advance_payment.submit_petty_cash_claim', fund_request_id=pr.fund_request_id) }}" title="ดูข้อมูลใบเบิกเงินสดย่อย" class="btn btn-sm btn-outline-secondary">
-                                  <i class="bi bi-eye"></i>
-                                </a>
-                              {% endif %}
-                              {% if not pr.display_ticket_id and not pr.fund_request_id %}
-                                <span class="text-muted small">-</span>
-                              {% endif %}
-                              </div>
-                            </td>
-                          </tr>
-                        {% endfor %}
-                        {% for petty in result.petty_cash %}
-                          <tr class="table-success-subtle">
-                            <td class="ps-3"><input type="checkbox" name="selected_claim_ids[]" value="{{ petty.id }}" class="form-check-input closing-item-checkbox" {% if searched_doc.is_settled or not searched_doc.is_active or petty.id in result.historical_claim_ids or petty.status_code == 'SETTLED' %}disabled{% endif %}></td>
-                            <td><span class="badge bg-success-subtle text-success-emphasis border px-2.5 py-1">เบิกจ่ายเงินสดย่อย</span></td>
-                            <td>
-                              <div class="fw-bold text-dark">{{ petty.claim_number or (petty.fund_request.ticket_number if petty.fund_request_id and petty.fund_request and petty.fund_request.ticket_number else '-') }}</div>
-                            </td>
-                            <td><div class="fw-bold text-dark">{{ petty.department_name }}</div><small class="text-muted">ผู้เบิก: {{ petty.requester_name or petty.name or '-' }}</small></td>
-                            <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(petty.amount or 0) }}</td>
-                            <td class="text-center small">{{ petty.created_at|thai_date if petty.created_at else '-' }}</td>
-                            <td class="text-center">
-                              {{ status_badge(petty.status, none, '', petty.status_code) }}
-                              {% if not searched_doc.is_active %}<div class="small text-danger">ฎีกาถูกยกเลิก</div>{% elif petty.id in result.historical_claim_ids %}<div class="small text-muted">ย้ายออกจากฎีกานี้แล้ว</div>{% endif %}
-                            </td>
-                            <td class="text-center">
-                              <a href="{{ url_for('advance_payment.petty_cash_claim_detail', claim_id=petty.id) }}" title="ดูข้อมูลการส่งรายการพัสดุ"  class="btn btn-sm btn-outline-secondary">
-                                <i class="bi bi-eye"></i>
-                              </a>
-                            </td>
-                          </tr>
-                        {% endfor %}
-                        {% if not result.returns and not result.parcel_returns and not result.petty_cash %}
-                          <tr><td colspan="6" class="text-center text-muted py-3">ไม่พบรายการเอกสารภายในฎีกานี้</td></tr>
-                        {% endif %}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+          <div class="table-responsive shadow-sm rounded-4">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col" class="small fw-bold text-secondary ps-3">หมายเลขฎีกา</th>
+                  <th scope="col" class="small fw-bold text-secondary text-center">วันที่ตั้งฎีกา</th>
+                  <th scope="col" class="small fw-bold text-secondary text-end">ยอดรวมของฎีกา</th>
+                  <th scope="col" class="small fw-bold text-secondary text-end">ยอดเงินสดย่อย</th>
+                  <th scope="col" class="small fw-bold text-secondary text-end">ยอดเงินยืม</th>
+                  <th scope="col" class="small fw-bold text-secondary text-center">สถานะ</th>
+                  <th scope="col" class="small fw-bold text-secondary text-center pe-3">การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for result in searched_closing_results %}
+                  {% set searched_doc = result.doc %}
+                  <tr>
+                    <td class="ps-3 fw-bold text-nowrap">{{ searched_doc.document_number }}</td>
+                    <td class="text-center text-nowrap">{{ searched_doc.filing_date|thai_date }}</td>
+                    <td class="text-end text-nowrap fw-bold">{{ "{:,.2f}".format(searched_doc.total_amount) }} บาท</td>
+                    <td class="text-end text-nowrap">{{ "{:,.2f}".format(result.petty_cash_total) }} บาท</td>
+                    <td class="text-end text-nowrap">{{ "{:,.2f}".format(result.loan_total) }} บาท</td>
+                    <td class="text-center text-nowrap">
+                      {% if not searched_doc.is_active %}
+                        {{ status_badge('ถูกยกเลิก', none, '', 'CANCELLED') }}
+                      {% elif searched_doc.is_settled %}
+                        {{ status_badge('ล้างลูกหนี้แล้ว', none, '', 'SETTLED') }}
+                      {% else %}
+                        {{ status_badge('ใช้งานอยู่', none, '', 'CLOSING') }}
+                      {% endif %}
+                    </td>
+                    <td class="text-center pe-3">
+                      <a href="{{ url_for('advance_payment.closing_document_detail', closing_doc_id=searched_doc.id, search_closing_number=search_closing_number, page=closing_page) }}" class="btn btn-sm btn-outline-secondary" title="ดูรายละเอียดฎีกา" aria-label="ดูรายละเอียดฎีกา {{ searched_doc.document_number }}"><i class="bi bi-eye"></i></a>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% if closing_total > closing_page_size %}
+            <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="หน้ารายการฎีกา">
+              <span class="small text-muted">หน้า {{ closing_page }} จาก {{ (closing_total + closing_page_size - 1) // closing_page_size }}</span>
+              <div class="d-flex gap-2">
+                {% if closing_page > 1 %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('advance_payment.closing_management', view='documents', search_closing_number=search_closing_number, page=closing_page - 1) }}">ก่อนหน้า</a>{% endif %}
+                {% if closing_page * closing_page_size < closing_total %}<a class="btn btn-outline-secondary btn-sm" href="{{ url_for('advance_payment.closing_management', view='documents', search_closing_number=search_closing_number, page=closing_page + 1) }}">ถัดไป</a>{% endif %}
               </div>
-            </div>
-          {% endfor %}
-          </div>
+            </nav>
+          {% endif %}
         {% else %}
           <div class="alert alert-warning py-2 mb-0">
-            <i class="bi bi-exclamation-triangle-fill me-2"></i> ไม่พบฎีกาในระบบ (ผลการเรียกดูประวัติหมายเลขฎีกา: "{{ search_closing_number }}")
+            <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ 'ไม่พบฎีกาที่ตรงกับ "' ~ search_closing_number ~ '"' if search_closing_number else 'ยังไม่มีฎีกาในระบบ' }}
           </div>
         {% endif %}
       </div>
-      {% endif %}
     </div> 
 
-    {# ส่วนแสดงผลการค้นหาฎีกาเก่า #}
-    {% if search_closing_number and (searched_returns or searched_parcel_returns or searched_petty_cash) %}
-    <section class="mb-4 p-4 border rounded-4 bg-white shadow-sm border-info">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h3 class="h5 fw-bold text-info-emphasis mb-0">
-          <i class="bi bi-search me-2"></i>รายการจากผลการค้นหาฎีกา ({{ search_closing_number }})
-        </h3>
-        <span class="badge bg-info text-dark">ผลการค้นหา</span>
-      </div>
-
-      {{ last_edit(searched_returns + searched_parcel_returns + searched_petty_cash) }}
-      <div class="table-responsive shadow-sm rounded-4">
-        <table class="table table-hover align-middle mb-0">
-          <thead class="table-light">
-            <tr>
-              <th scope="col" class="small fw-bold ps-3" style="width: 140px;">ประเภท</th>
-              <th scope="col" class="small fw-bold">เลขที่เอกสาร / บย.</th>
-              <th scope="col" class="small fw-bold">รายละเอียด / ผู้ประสานงาน / ผู้เบิก</th>
-              <th scope="col" class="small fw-bold text-end">ยอดเงิน</th>
-              <th scope="col" class="small fw-bold text-center">วันที่บันทึกข้อมูล</th>
-              <th scope="col" class="small fw-bold text-center">สถานะ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {# 2.1 รายการส่งใช้เงินยืม จากฎีกาที่ค้นหา #}
-            {% for ret in searched_returns %}
-              <tr class="table-info-subtle">
-                <td class="ps-3">
-                  <span class="badge bg-info-subtle text-info-emphasis border px-2.5 py-1">ส่งใช้เงินยืม</span>
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ ret.borrowing_ticket.number if ret.borrowing_ticket else '-' }}</div>
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ ret.borrowing_ticket.borrower_name if ret.borrowing_ticket else '-' }}</div>
-                  <small class="text-muted">{{ ret.borrowing_ticket.borrowing_ticket_purpose if ret.borrowing_ticket else '-' }}</small>
-                  {% if ret.old_document_number %}
-                    <div class="small text-danger">ประวัติฎีกาเดิม (ยกเลิกหรือย้ายรายการ): {{ ret.old_document_number }}</div>
-                  {% endif %}
-                </td>
-                <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(ret.closing_amount) }}</td>
-                <td class="text-center small">{{ ret.created_at|thai_date if ret.created_at else '-' }}</td>
-                <td class="text-center">
-                  {% if ret.status_code == "SETTLED" %}
-                    {{ status_badge(ret.status, none, '', ret.status_code) }}
-                  {% elif ret.status_code == "CLOSING_REJECTED" %}
-                    {{ status_badge(ret.status, none, '', ret.status_code) }}
-                  {% elif ret.closing_document_id or ret.status_code == "CLOSING" %}
-                    {{ status_badge(ret.status, none, '', ret.status_code) }}
-                  {% else %}
-                    {{ status_badge("ผ่านการตรวจสอบ", none, '', 'APPROVED') }}
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-
-            {# 2.2 รายการส่งคืนพัสดุ จากฎีกาที่ค้นหา #}
-            {% for pr in searched_parcel_returns %}
-              <tr class="table-warning-subtle">
-                <td class="ps-3">
-                  {{ parcel_return_type_badge(pr.type_label, 'px-2.5 py-1') }}
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ pr.display_ticket_number or '-' }}</div>
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ pr.display_borrower_name or '-' }}</div>
-                  <small class="text-muted">{{ pr.display_subject_name or '-' }}</small>
-                  {% if pr.old_document_number %}
-                    <div class="small text-danger">ประวัติฎีกาเดิม (ยกเลิกหรือย้ายรายการ): {{ pr.old_document_number }}</div>
-                  {% endif %}
-                </td>
-                <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(pr.amount_spent or 0) }}</td>
-                <td class="text-center small">{{ pr.created_at|thai_date if pr.created_at else '-' }}</td>
-                <td class="text-center">
-                  {% if pr.status_code == "SETTLED" %}
-                    {{ status_badge(pr.status, none, '', pr.status_code) }}
-                  {% elif pr.status_code == "CASH_TRANSFER_COMPLETED" %}
-                    {{ status_badge(pr.status, none, '', pr.status_code) }}
-                  {% elif pr.status_code == "DOCUMENT_RECEIVED" %}
-                    {{ status_badge(pr.status, none, '', pr.status_code) }}
-                  {% elif pr.status_code == "APPROVED" %}
-                    {{ status_badge(pr.status, none, '', pr.status_code) }}
-                  {% elif pr.status_code == "IN_PROCESS" %}
-                    {{ status_badge("รอรับเอกสารจริง", none, '', 'WAITING_DOCUMENT') }}
-                  {% elif pr.status_code == "PENDING" %}
-                    {{ status_badge(pr.display_status, none, '', pr.status_code) }}
-                  {% elif pr.closing_document_id or pr.status_code == "CLOSING" %}
-                    {{ status_badge("เอกสารตั้งฎีกา", none, '', 'CLOSING') }}
-                  {% else %}
-                    {{ status_badge("ได้รับเอกสารแล้ว", none, '', 'DOCUMENT_RECEIVED') }}
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-
-            {# 2.3 รายการเงินสดย่อย จากฎีกาที่ค้นหา #}
-            {% for petty in searched_petty_cash %}
-              {% set petty_searched_amt = petty.amount or 0 %}
-              <tr class="table-success-subtle">
-                <td class="ps-3">
-                  <span class="badge bg-success-subtle text-success-emphasis border px-2.5 py-1">เบิกจ่ายเงินสดย่อย</span>
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ petty.claim_number or (petty.fund_request.ticket_number if petty.fund_request_id and petty.fund_request and petty.fund_request.ticket_number else '-') }}</div>
-                </td>
-                <td>
-                  <div class="fw-bold text-dark">{{ petty.department_name }}</div>
-                  <small class="text-muted">ผู้เบิก: {{ petty.requester_name or petty.name or '-' }}</small>
-                  {% if petty.old_document_number %}
-                    <div class="small text-danger">ประวัติฎีกาเดิม (ยกเลิกหรือย้ายรายการ): {{ petty.old_document_number }}</div>
-                  {% endif %}
-                </td>
-                <td class="text-end fw-bold text-primary">{{ "{:,.2f}".format(petty_searched_amt) }}</td>
-                <td class="text-center small">{{ petty.created_at|thai_date if petty.created_at else '-' }}</td>
-                <td class="text-center">
-                  {% if petty.status_code == "SETTLED" %}
-                    {{ status_badge(petty.status, none, '', petty.status_code) }}
-                  {% elif petty.status_code == "SETTLED" %}
-                    {{ status_badge(petty.status, none, '', petty.status_code) }}
-                  {% elif petty.closing_document_id %}
-                    {{ status_badge("เอกสารตั้งฎีกา", none, '', 'CLOSING') }}
-                  {% else %}
-                    {{ status_badge("โอนเงินสดย่อยสำเร็จ", none, '', 'CASH_TRANSFER_COMPLETED') }}
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </section>
-    {% endif %}
   </div>
 
 </div>
@@ -588,12 +382,14 @@
       : '';
   }
 
-  [documentNumberPrefix, documentNumberYear].forEach(input => {
-    input.addEventListener('input', syncDocumentNumber);
-    input.addEventListener('change', syncDocumentNumber);
-  });
-  document.getElementById('closingActionForm').addEventListener('submit', syncDocumentNumber);
-  syncDocumentNumber();
+  if (documentNumberPrefix && documentNumberYear && documentNumberInput) {
+    [documentNumberPrefix, documentNumberYear].forEach(input => {
+      input.addEventListener('input', syncDocumentNumber);
+      input.addEventListener('change', syncDocumentNumber);
+    });
+    document.getElementById('closingActionForm').addEventListener('submit', syncDocumentNumber);
+    syncDocumentNumber();
+  }
 
   function formatInputNumberWithComma(element) {
     let value = element.value.replace(/,/g, "").replace(/[^0-9.]/g, "");
@@ -657,34 +453,26 @@
     document.getElementById('totalAmountInput').value = formattedTotal;
   }
 
-  function toggleClosingDocumentSelection(master, event) {
-    event.stopPropagation();
-    const panel = master.closest('.accordion-body');
-    panel.querySelectorAll('.closing-item-checkbox:not(:disabled)').forEach(box => {
-      box.checked = master.checked;
-    });
+  function prepareClosingSavePopup(button) {
+    if (!button.dataset.popupEmptyMessage) return;
+    const form = document.getElementById('closingActionForm');
+    const isEmpty = !form.querySelector('.row-checkbox:checked');
+    if (!button.dataset.popupOriginalMessage) {
+      button.dataset.popupOriginalMessage = button.dataset.popupMessage;
+      button.dataset.popupOriginalTitle = button.dataset.popupTitle;
+      button.dataset.popupOriginalConfirmText = button.dataset.popupConfirmText;
+      button.dataset.popupOriginalConfirmClass = button.dataset.popupConfirmClass;
+    }
+    button.dataset.popupMessage = isEmpty
+      ? button.dataset.popupEmptyMessage
+      : button.dataset.popupOriginalMessage;
+    button.dataset.popupTitle = isEmpty ? 'ยืนยันการยกเลิกฎีกา' : button.dataset.popupOriginalTitle;
+    button.dataset.popupConfirmText = isEmpty ? 'ยกเลิกฎีกา' : button.dataset.popupOriginalConfirmText;
+    button.dataset.popupConfirmClass = isEmpty ? 'btn-danger' : button.dataset.popupOriginalConfirmClass;
+    form.elements.confirm_empty_edit.value = isEmpty ? '1' : '0';
   }
 
-  function prepareClosingSelection(button, event) {
-    const panel = button.closest('.accordion-body');
-    const selected = Array.from(panel.querySelectorAll('.closing-item-checkbox:checked'));
-    if (!selected.length) {
-      event.preventDefault();
-      event.stopPropagation();
-      window.alert('กรุณาเลือกรายการที่ต้องการดำเนินการก่อน');
-      return false;
-    }
-    const popupForm = document.getElementById('appPopupModalForm');
-    popupForm.querySelectorAll('.closing-selection-field').forEach(field => field.remove());
-    selected.forEach(box => {
-      const field = document.createElement('input');
-      field.type = 'hidden';
-      field.name = box.name;
-      field.value = box.value;
-      field.className = 'closing-selection-field';
-      popupForm.appendChild(field);
-    });
-    return true;
-  }
+  {% if edit_closing_doc %}updateSummary();{% endif %}
+
 </script>
 {% endblock %}

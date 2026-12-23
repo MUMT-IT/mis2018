@@ -189,9 +189,13 @@
       } else {
         targetForm.submit();
       }
-      window.setTimeout(() => {
-        modalInstance.hide();
-      }, 0);
+      // AJAX validation reuses this modal for server errors. Keep it open
+      // until the request finishes so an error cannot race the hide animation.
+      if (targetForm.dataset.ajaxValidation !== "true") {
+        window.setTimeout(() => {
+          modalInstance.hide();
+        }, 0);
+      }
     }
   });
 
@@ -539,6 +543,8 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
           }
           form.dispatchEvent(new CustomEvent("app:ajax-success", { detail: payload }));
+          const popup = document.getElementById("appPopupModal");
+          bootstrap.Modal.getInstance(popup)?.hide();
         } else if (response.ok) {
           // Successful POST returns the newly created detail page as HTML.
           document.open();

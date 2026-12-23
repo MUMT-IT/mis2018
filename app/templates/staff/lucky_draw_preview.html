@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+
+{% block title %}ตรวจสอบก่อนจับรางวัล · {{ draw_round.name }}{% endblock %}
+
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-preview-action-panel {
+            background: linear-gradient(135deg, #f5f9ff, #fff7df);
+            border: 1px solid rgba(35, 82, 135, .12);
+            border-radius: 20px;
+            box-shadow: 0 14px 36px rgba(23, 63, 108, .12);
+            margin: 0 auto 1.5rem;
+            max-width: 760px;
+            padding: 2rem 1.25rem;
+            text-align: center;
+        }
+        .lucky-preview-countdown { color: #173f6c; font-size: clamp(2.5rem, 8vw, 4rem); font-weight: 800; line-height: 1.1; }
+        .lucky-preview-draw-button { font-size: 1.35rem; font-weight: 800; height: auto; min-width: 220px; padding: .95rem 2rem; }
+        .lucky-preview-prize-card { border-radius: 14px; height: 100%; overflow: hidden; }
+        .lucky-preview-prize-card.is-slot-spinning {
+            animation: lucky-slot-roll 420ms linear infinite;
+            backface-visibility: visible;
+            transform-style: preserve-3d;
+        }
+        .lucky-preview-prize-card.is-winning-prize {
+            border: 3px solid #f2c94c;
+            box-shadow: 0 0 0 5px rgba(242, 201, 76, .2), 0 14px 35px rgba(28, 73, 122, .2);
+            transform: translateY(-4px) scale(1.02);
+        }
+        .lucky-preview-prize-card.is-not-winning-prize { opacity: .48; }
+        .columns[data-prize-reel] > .column:nth-child(3n + 2) .lucky-preview-prize-card.is-slot-spinning { animation-delay: -140ms; }
+        .columns[data-prize-reel] > .column:nth-child(3n) .lucky-preview-prize-card.is-slot-spinning { animation-delay: -280ms; }
+        .lucky-preview-prize-image {
+            align-items: center;
+            background: linear-gradient(145deg, #f6f9fd, #fff8e5);
+            display: flex;
+            height: 180px;
+            justify-content: center;
+            overflow: hidden;
+            padding: 1rem;
+        }
+        .lucky-preview-prize-image img { height: 100%; object-fit: contain; width: 100%; }
+        .lucky-preview-prize-placeholder { color: #c4cbd4; font-size: 2.5rem; }
+        @keyframes lucky-slot-roll {
+            0% { filter: blur(0); transform: perspective(700px) rotateX(0) translateY(0) scale(.98); }
+            50% { filter: blur(1px); transform: perspective(700px) rotateX(180deg) translateY(-5px) scale(1.02); }
+            100% { filter: blur(0); transform: perspective(700px) rotateX(360deg) translateY(0) scale(.98); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .lucky-preview-prize-card.is-slot-spinning { animation: none; }
+        }
+    </style>
+    {% if admin_preview|default(false) %}
+    <style>
+        .lucky-preview-stage {
+            background: linear-gradient(145deg, #fff, #f1f7ff 58%, #fff8e6);
+            border: 1px solid rgba(33, 84, 140, .12);
+            border-radius: 1.5rem;
+            box-shadow: 0 18px 44px rgba(23, 63, 108, .12);
+            margin: 1.5rem auto 0;
+            max-width: 600px;
+            overflow: hidden;
+            padding: 2rem 1.25rem;
+            position: relative;
+        }
+        .lucky-preview-ticket {
+            align-items: center;
+            background: linear-gradient(145deg, #ffd96a, #f0a91b);
+            border: 5px solid rgba(255,255,255,.8);
+            border-radius: 50%;
+            box-shadow: 0 10px 24px rgba(191, 128, 18, .28);
+            color: #fff;
+            display: inline-flex;
+            font-size: 2.2rem;
+            height: 82px;
+            justify-content: center;
+            width: 82px;
+        }
+        .lucky-preview-ticker {
+            background: linear-gradient(110deg, #fff, #edf5ff, #fff);
+            border: 1px solid rgba(37, 91, 150, .12);
+            border-radius: 16px;
+            box-shadow: inset 0 1px 5px rgba(25, 70, 120, .08);
+            color: #53627a;
+            font-size: 1.2rem;
+            font-weight: 700;
+            margin: 1.25rem auto;
+            max-width: 460px;
+            min-height: 4rem;
+            padding: 1rem;
+        }
+        .lucky-preview-result {
+            background: linear-gradient(110deg, #fff8df, #fff, #fff2c7);
+            border: 2px solid #f3d477;
+            border-radius: 18px;
+            box-shadow: 0 12px 28px rgba(192, 142, 23, .16);
+            color: #174e83;
+            font-size: clamp(1.8rem, 6vw, 3rem);
+            font-weight: 800;
+            margin: 1rem auto;
+            max-width: 520px;
+            overflow-wrap: anywhere;
+            padding: 1rem 1.25rem;
+        }
+        .lucky-preview-revealed { animation: lucky-preview-reveal 850ms cubic-bezier(.2, .85, .25, 1.2) both; }
+        .lucky-preview-stage.is-spinning .lucky-preview-ticket { animation: lucky-preview-ticket-spin .55s linear infinite; }
+        .lucky-preview-stage.is-spinning .lucky-preview-ticker { animation: lucky-preview-flash .18s ease-in-out infinite alternate; color: #174e83; }
+        .lucky-preview-confetti { inset: 0; overflow: hidden; pointer-events: none; position: absolute; }
+        .lucky-preview-confetti i {
+            background: var(--confetti-color); border-radius: 3px; height: 12px; left: 50%; opacity: 0;
+            position: absolute; top: 48%; transform: translate(-50%, -50%); width: 8px;
+        }
+        .lucky-preview-stage.is-revealed .lucky-preview-confetti i { animation: lucky-preview-confetti 1.25s ease-out var(--confetti-delay) both; }
+        .lucky-preview-confetti i:nth-child(1) { --confetti-color: #f4bd36; --confetti-x: -230px; --confetti-y: -125px; --confetti-delay: 0ms; }
+        .lucky-preview-confetti i:nth-child(2) { --confetti-color: #43a3e8; --confetti-x: -165px; --confetti-y: 130px; --confetti-delay: 35ms; }
+        .lucky-preview-confetti i:nth-child(3) { --confetti-color: #e66b8b; --confetti-x: -90px; --confetti-y: -155px; --confetti-delay: 70ms; }
+        .lucky-preview-confetti i:nth-child(4) { --confetti-color: #51b987; --confetti-x: 0px; --confetti-y: 155px; --confetti-delay: 105ms; }
+        .lucky-preview-confetti i:nth-child(5) { --confetti-color: #9166d8; --confetti-x: 90px; --confetti-y: -155px; --confetti-delay: 140ms; }
+        .lucky-preview-confetti i:nth-child(6) { --confetti-color: #f4bd36; --confetti-x: 165px; --confetti-y: 130px; --confetti-delay: 175ms; }
+        .lucky-preview-confetti i:nth-child(7) { --confetti-color: #43a3e8; --confetti-x: 230px; --confetti-y: -110px; --confetti-delay: 210ms; }
+        .lucky-preview-confetti i:nth-child(8) { --confetti-color: #e66b8b; --confetti-x: -245px; --confetti-y: 40px; --confetti-delay: 245ms; }
+        @keyframes lucky-preview-ticket-spin { to { transform: rotate(360deg); } }
+        @keyframes lucky-preview-flash { to { transform: translateY(-3px); background: #fff5d4; } }
+        @keyframes lucky-preview-confetti {
+            0% { opacity: 0; transform: translate(-50%, -50%) rotate(0) scale(.4); }
+            12% { opacity: 1; }
+            100% { opacity: 0; transform: translate(calc(-50% + var(--confetti-x)), var(--confetti-y)) rotate(680deg) scale(1); }
+        }
+        @keyframes lucky-preview-reveal {
+            0% { opacity: 0; transform: scale(.55) rotate(-7deg); }
+            65% { opacity: 1; transform: scale(1.12) rotate(3deg); }
+            100% { opacity: 1; transform: scale(1) rotate(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .lucky-preview-revealed, .lucky-preview-stage.is-spinning .lucky-preview-ticket,
+            .lucky-preview-stage.is-spinning .lucky-preview-ticker,
+            .lucky-preview-stage.is-revealed .lucky-preview-confetti i { animation: none; }
+        }
+    </style>
+    {% endif %}
+{% endblock %}
+
+{% block page_content %}
+    {% include "staff/nav.html" %}
+    <section class="section">
+        <div class="container">
+            <div class="level mb-5">
+                <div>
+                    <p class="heading">Lucky Draw</p>
+                    <h1 class="title is-3">รายการรางวัล</h1>
+                    <p class="subtitle is-6">{{ draw_round.name }}</p>
+                </div>
+                {% if admin_preview|default(false) %}
+                    <a class="button is-light" href="{{ url_for('staff.lucky_draw_admin_round', round_id=draw_round.id) }}">กลับหน้าจัดการรอบ</a>
+                {% else %}
+                    <a class="button is-light" href="{{ url_for('staff.lucky_draw') }}">กลับหน้ารอบรางวัล</a>
+                {% endif %}
+            </div>
+
+            {% if not admin_preview|default(false) %}
+                <div class="lucky-preview-action-panel" data-countdown data-seconds="{{ remaining_seconds }}">
+                    <p class="heading is-size-6 mb-2">เวลาที่เหลือในการจับรางวัล</p>
+                    <p class="lucky-preview-countdown mb-5" data-countdown-display>--:--:--</p>
+                    <a class="button is-primary is-large lucky-preview-draw-button" data-countdown-draw href="{{ url_for('staff.lucky_draw_draw_start', round_id=draw_round.id) }}">จับรางวัล</a>
+                </div>
+            {% endif %}
+
+            <div class="box">
+                {% if admin_preview|default(false) %}
+                    <div class="notification is-info is-light">ตัวอย่างสำหรับผู้ดูแลระบบเท่านั้น ปุ่มทดลองแอนิเมชันไม่จับรางวัลและไม่เปลี่ยนข้อมูล</div>
+                {% endif %}
+                {% if draw_round.participant_instruction %}
+                    <div class="notification is-info is-light" style="white-space: pre-line;">{{ draw_round.participant_instruction }}</div>
+                {% endif %}
+                {% if not admin_preview|default(false) %}
+                    <p class="has-text-grey mb-4">จับได้แล้ว {{ user_draw_count }} จาก {{ draw_round.max_prizes_per_person }} รางวัลในรอบนี้</p>
+                {% endif %}
+                <h2 class="title is-5">รางวัลที่ยังมีสิทธิ์ได้รับ</h2>
+                <div class="columns is-multiline" data-prize-reel>
+                    {% for prize, remaining in available_prizes %}
+                        <div class="column is-half-tablet is-one-third-desktop">
+                            <article class="card lucky-preview-prize-card" data-prize-name="{{ prize.name }}">
+                                <div class="lucky-preview-prize-image">
+                                    {% if prize.image_url %}
+                                        <img src="{{ prize.image_url|drive_image_url }}" alt="{{ prize.name }}" loading="lazy">
+                                    {% else %}
+                                        <span class="icon lucky-preview-prize-placeholder" aria-hidden="true"><i class="fas fa-gift"></i></span>
+                                    {% endif %}
+                                </div>
+                                <div class="card-content">
+                                    <p class="title is-5">{{ prize.name }}</p>
+                                    <p class="subtitle is-6">มูลค่า {{ '{:,.2f}'.format(prize.value) if prize.value is not none else '—' }} บาท</p>
+                                    <span class="tag is-success is-light">เหลือ {{ remaining }} รางวัล</span>
+                                </div>
+                            </article>
+                        </div>
+                    {% else %}
+                        <div class="column is-full has-text-centered has-text-grey py-5">ยังไม่มีรางวัลที่พร้อมให้จับ</div>
+                    {% endfor %}
+                </div>
+                {% if admin_preview|default(false) %}
+                    <div class="notification is-warning is-light">โหมดตัวอย่าง: ไม่มีการบันทึกผลการจับรางวัล</div>
+                {% endif %}
+            </div>
+            {% if admin_preview|default(false) %}
+                <div class="box has-text-centered" data-animation-preview>
+                    <h2 class="title is-5">ทดลองแอนิเมชันจับรางวัล</h2>
+                    <p class="has-text-grey mb-4">แสดงตัวอย่างรางวัลในเบราว์เซอร์เท่านั้น ไม่บันทึกผลการจับ</p>
+                    <button type="button" class="button is-link" data-preview-spin>ทดลองแอนิเมชัน</button>
+                    <div class="lucky-preview-stage" data-preview-stage>
+                        <div class="lucky-preview-confetti" aria-hidden="true">{% for _ in range(8) %}<i></i>{% endfor %}</div>
+                        <span class="icon lucky-preview-ticket" aria-hidden="true"><i class="fas fa-ticket-alt"></i></span>
+                        <p class="lucky-preview-ticker" data-preview-ticker aria-live="polite">กดปุ่มเพื่อทดลอง</p>
+                        <p class="lucky-preview-result mt-2" data-preview-result hidden></p>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+    <script>
+        (() => {
+            const countdown = document.querySelector('[data-countdown]');
+            if (countdown) {
+                let seconds = Number(countdown.dataset.seconds || 0);
+                const display = countdown.querySelector('[data-countdown-display]');
+                const drawLink = document.querySelector('[data-countdown-draw]');
+                let countdownTimer = null;
+                const renderCountdown = () => {
+                    if (seconds <= 0) {
+                        if (countdownTimer) window.clearInterval(countdownTimer);
+                        display.textContent = 'หมดเวลา';
+                        if (drawLink) {
+                            drawLink.classList.add('is-disabled');
+                            drawLink.setAttribute('aria-disabled', 'true');
+                            drawLink.addEventListener('click', (event) => event.preventDefault());
+                        }
+                        return;
+                    }
+                    const hours = Math.floor(seconds / 3600);
+                    const minutes = Math.floor((seconds % 3600) / 60);
+                    const remainder = seconds % 60;
+                    display.textContent = [hours, minutes, remainder].map((part) => String(part).padStart(2, '0')).join(':');
+                    seconds -= 1;
+                };
+                renderCountdown();
+                countdownTimer = window.setInterval(renderCountdown, 1000);
+            }
+
+            const reel = document.querySelector('[data-prize-reel]');
+            const cards = reel ? Array.from(reel.querySelectorAll('[data-prize-name]')) : [];
+            const startSlotRoll = () => {
+                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+                cards.forEach((card) => card.classList.add('is-slot-spinning'));
+                return new Promise((resolve) => window.setTimeout(() => {
+                    cards.forEach((card) => card.classList.remove('is-slot-spinning'));
+                    resolve();
+                }, 2400));
+            };
+            const preview = document.querySelector('[data-animation-preview]');
+            if (!preview) return;
+            const button = preview.querySelector('[data-preview-spin]');
+            const stage = preview.querySelector('[data-preview-stage]');
+            const ticker = preview.querySelector('[data-preview-ticker]');
+            const result = preview.querySelector('[data-preview-result]');
+            const prizes = {{ draw_round.prizes|map(attribute='name')|list|tojson }};
+            const fallback = 'ตัวอย่างรางวัล';
+            button.addEventListener('click', () => {
+                const sample = prizes.length ? prizes[Math.floor(Math.random() * prizes.length)] : fallback;
+                result.hidden = true;
+                result.classList.remove('lucky-preview-revealed');
+                stage.classList.remove('is-revealed');
+                button.disabled = true;
+                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    ticker.textContent = 'ผลตัวอย่าง';
+                    result.textContent = sample;
+                    result.hidden = false;
+                    stage.classList.add('is-revealed');
+                    button.disabled = false;
+                    return;
+                }
+                stage.classList.add('is-spinning');
+                let index = 0;
+                const spin = window.setInterval(() => {
+                    ticker.textContent = prizes.length ? prizes[index % prizes.length] : fallback;
+                    index += 1;
+                }, 100);
+                startSlotRoll().then(() => {
+                    window.clearInterval(spin);
+                    stage.classList.remove('is-spinning');
+                    stage.classList.add('is-revealed');
+                    ticker.textContent = 'ผลตัวอย่าง';
+                    result.textContent = sample;
+                    result.hidden = false;
+                    result.classList.add('lucky-preview-revealed');
+                    button.disabled = false;
+                });
+            });
+        })();
+    </script>
+{% endblock %}

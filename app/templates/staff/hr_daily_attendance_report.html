@@ -31,6 +31,13 @@
         margin: 0.35rem 0 0;
     }
 
+    .daily-attendance-report-updated-at {
+        color: var(--theme-navy-deep);
+        font-size: 1.35rem;
+        font-weight: 800;
+        margin-top: 0.85rem;
+    }
+
     .daily-attendance-report-filters {
         align-items: end;
         display: flex;
@@ -320,6 +327,10 @@
             <h2 class="daily-attendance-report-dashboard-title" id="dailyAttendanceDashboardTitle">
                 ภาพรวม · {{ selected_org.display_name if selected_org else 'ทุกหน่วยงาน' }}
             </h2>
+            <p class="daily-attendance-report-subtitle daily-attendance-report-updated-at">
+                อัปเดตข้อมูลล่าสุด:
+                {% if snapshot_updated_at %}{{ snapshot_updated_at|localdatetime }}{% else %}ยังไม่มีข้อมูลสรุปรายวัน{% endif %}
+            </p>
             <div class="daily-attendance-report-summary">
                 {% for label, value in summary_stats %}
                     <div class="daily-attendance-report-stat">
@@ -358,15 +369,17 @@
                 <thead>
                     <tr>
                         <th>บุคลากร</th>
+                        <th>วันทำงานรวม</th>
                         <th>ลงเวลาปกติ</th>
                         <th>อนุมัติคำขอ</th>
                         <th>บันทึกโดย HR</th>
-                        <th>อื่น ๆ</th>
+                        <th>ลงเวลาประเภทอื่น</th>
                         <th>เข้างานสาย (วัน)</th>
                         <th>ทำงานไม่ครบเวลา (วัน)</th>
                         <th>ไม่พบการลงเวลา</th>
                         <th>ลา (วัน)</th>
                         <th>ทำงานที่บ้าน</th>
+                        <th>สัมมนา</th>
                         <th>วันหยุด</th>
                     </tr>
                 </thead>
@@ -380,6 +393,7 @@
                                     {{ row.name }}
                                 </a>
                             </td>
+                            <td>{{ '{:,}'.format(row.work_days) }}</td>
                             <td>{{ '{:,}'.format(row.normal_checkin) }}</td>
                             <td>{{ '{:,}'.format(row.approved_request) }}</td>
                             <td>{{ '{:,}'.format(row.hr_manual) }}</td>
@@ -394,10 +408,11 @@
                             <td>{{ '{:,}'.format(row.absent) }}</td>
                             <td>{{ '{:g}'.format(row.leave) }}</td>
                             <td>{{ '{:,}'.format(row.work_from_home) }}</td>
+                            <td>{{ '{:,}'.format(row.seminar) }}</td>
                             <td>{{ '{:,}'.format(row.holiday) }}</td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="11">ไม่พบข้อมูล snapshot ตามเงื่อนไขที่เลือก</td></tr>
+                        <tr><td colspan="13">ไม่พบข้อมูล snapshot ตามเงื่อนไขที่เลือก</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -413,6 +428,14 @@
         <p class="daily-attendance-report-subtitle">
             สีจะเข้มขึ้นตามสัดส่วนจำนวนวันในช่วงที่เลือกเทียบกับโควตาต่อรอบของบุคลากรแต่ละคน
         </p>
+        {% if selected_org %}
+        <div class="has-text-centered mt-5">
+            <a class="button is-info is-light"
+               href="{{ url_for('staff.hr_daily_attendance_report', start=start_date.isoformat(), end=end_date.isoformat(), org_id=selected_org.id, staff_type=staff_type, email_preview=1) }}">
+                <i class="fas fa-envelope-open-text" aria-hidden="true"></i>&nbsp;ดูตัวอย่างอีเมลสรุปสำหรับหัวหน้างาน
+            </a>
+        </div>
+        {% endif %}
         {% else %}
             <p class="daily-attendance-report-subtitle">เลือกหน่วยงานและกดแสดงสถิติเพื่อดูรายงาน</p>
         {% endif %}

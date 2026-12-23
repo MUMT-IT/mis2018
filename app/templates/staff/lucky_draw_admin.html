@@ -25,6 +25,20 @@
                         <div class="control">{{ form.name(class="input", maxlength="255", placeholder="เช่น งานปีใหม่ 2569") }}</div>
                         {% for error in form.name.errors %}<p class="help is-danger">{{ error }}</p>{% endfor %}
                     </div>
+                    <div class="columns">
+                        <div class="column">
+                            <div class="field">
+                                {{ form.start_at.label(class="label") }}
+                                <div class="control">{{ form.start_at(class="input", type="datetime-local") }}</div>
+                            </div>
+                        </div>
+                        <div class="column">
+                            <div class="field">
+                                {{ form.end_at.label(class="label") }}
+                                <div class="control">{{ form.end_at(class="input", type="datetime-local") }}</div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="field">{{ form.submit(class="button is-primary") }}</div>
                 </form>
             </div>
@@ -33,23 +47,96 @@
                 <h2 class="title is-5">รอบที่มีอยู่</h2>
                 <div class="table-container">
                     <table class="table is-fullwidth is-hoverable">
-                        <thead><tr><th>ชื่อรอบ</th><th>สถานะ</th><th>จำนวนรางวัล</th><th>ผู้สร้าง</th><th></th></tr></thead>
+                        <thead><tr><th>ชื่อรอบ</th><th>กำหนดเวลา</th><th>สถานะ</th><th>จำนวนรางวัล</th><th>ผู้สร้าง</th><th></th></tr></thead>
                         <tbody>
                             {% for draw_round in rounds %}
                                 <tr>
                                     <td>{{ draw_round.name }}</td>
+                                    <td>{% if draw_round.start_at and draw_round.end_at %}{{ draw_round.start_at.strftime('%d/%m/%Y %H:%M') }} – {{ draw_round.end_at.strftime('%d/%m/%Y %H:%M') }}{% else %}ไม่กำหนด{% endif %}</td>
                                     <td><span class="tag {% if draw_round.status == 'open' %}is-success{% elif draw_round.status == 'closed' %}is-dark{% else %}is-warning{% endif %} is-light">{{ {'draft': 'ฉบับร่าง', 'open': 'เปิดให้จับรางวัล', 'closed': 'ปิดรอบ'}[draw_round.status] }}</span></td>
                                     <td>{{ draw_round.prizes|length }}</td>
                                     <td>{{ draw_round.created_by.fullname if draw_round.created_by else '-' }}</td>
-                                    <td class="has-text-right"><a class="button is-small is-link is-light" href="{{ url_for('staff.lucky_draw_admin_round', round_id=draw_round.id) }}">จัดการ</a></td>
+                                    <td class="has-text-right">
+                                        <button type="button" class="button is-small is-light" data-round-edit data-round-id="{{ draw_round.id }}" data-round-name="{{ draw_round.name }}" data-round-start="{{ draw_round.start_at.strftime('%Y-%m-%dT%H:%M') if draw_round.start_at else '' }}" data-round-end="{{ draw_round.end_at.strftime('%Y-%m-%dT%H:%M') if draw_round.end_at else '' }}">แก้ไขรอบ</button>
+                                        <a class="button is-small is-link is-light" href="{{ url_for('staff.lucky_draw_admin_round', round_id=draw_round.id) }}">จัดการ</a>
+                                    </td>
                                 </tr>
                             {% else %}
-                                <tr><td colspan="5" class="has-text-centered has-text-grey">ยังไม่มีรอบ Lucky Draw</td></tr>
+                                <tr><td colspan="6" class="has-text-centered has-text-grey">ยังไม่มีรอบ Lucky Draw</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
             </div>
+
+            <div class="modal{% if editing_round %} is-active{% endif %}" data-round-edit-modal aria-hidden="{{ 'false' if editing_round else 'true' }}">
+                <div class="modal-background" data-round-modal-close></div>
+                <div class="modal-card">
+                    <header class="modal-card-head">
+                        <p class="modal-card-title">แก้ไขรอบ Lucky Draw</p>
+                        <button class="delete" type="button" aria-label="ปิด" data-round-modal-close></button>
+                    </header>
+                    <form method="post">
+                        {{ form.hidden_tag() }}
+                        <input type="hidden" name="action" value="edit_round">
+                        <input type="hidden" name="round_id" value="{{ editing_round.id if editing_round else '' }}" data-round-id-input>
+                        <section class="modal-card-body">
+                            <div class="field">
+                                <label class="label" for="edit-round-name">ชื่อรอบ</label>
+                                <div class="control"><input class="input" id="edit-round-name" name="name" maxlength="255" required value="{{ request.form.get('name', editing_round.name if editing_round else '') }}" data-round-name-input></div>
+                            </div>
+                            <div class="field">
+                                <label class="label" for="edit-round-start">วันและเวลาเริ่มต้น</label>
+                                <div class="control"><input class="input" id="edit-round-start" name="start_at" type="datetime-local" value="{{ request.form.get('start_at', editing_round.start_at.strftime('%Y-%m-%dT%H:%M') if editing_round and editing_round.start_at else '') }}" data-round-start-input></div>
+                            </div>
+                            <div class="field">
+                                <label class="label" for="edit-round-end">วันและเวลาสิ้นสุด</label>
+                                <div class="control"><input class="input" id="edit-round-end" name="end_at" type="datetime-local" value="{{ request.form.get('end_at', editing_round.end_at.strftime('%Y-%m-%dT%H:%M') if editing_round and editing_round.end_at else '') }}" data-round-end-input></div>
+                            </div>
+                        </section>
+                        <footer class="modal-card-foot">
+                            <button type="submit" class="button is-primary">บันทึก</button>
+                            <button type="button" class="button" data-round-modal-close>ยกเลิก</button>
+                        </footer>
+                    </form>
+                </div>
+            </div>
+
+            <script>
+                (() => {
+                    const modal = document.querySelector('[data-round-edit-modal]');
+                    if (!modal) return;
+                    const fields = {
+                        id: modal.querySelector('[data-round-id-input]'),
+                        name: modal.querySelector('[data-round-name-input]'),
+                        start: modal.querySelector('[data-round-start-input]'),
+                        end: modal.querySelector('[data-round-end-input]'),
+                    };
+                    document.querySelectorAll('[data-round-edit]').forEach((button) => {
+                        button.addEventListener('click', () => {
+                            fields.id.value = button.dataset.roundId;
+                            fields.name.value = button.dataset.roundName;
+                            fields.start.value = button.dataset.roundStart;
+                            fields.end.value = button.dataset.roundEnd;
+                            modal.classList.add('is-active');
+                            modal.setAttribute('aria-hidden', 'false');
+                            fields.name.focus();
+                        });
+                    });
+                    modal.querySelectorAll('[data-round-modal-close]').forEach((button) => {
+                        button.addEventListener('click', () => {
+                            modal.classList.remove('is-active');
+                            modal.setAttribute('aria-hidden', 'true');
+                        });
+                    });
+                    document.addEventListener('keydown', (event) => {
+                        if (event.key === 'Escape' && modal.classList.contains('is-active')) {
+                            modal.classList.remove('is-active');
+                            modal.setAttribute('aria-hidden', 'true');
+                        }
+                    });
+                })();
+            </script>
         </div>
     </section>
 {% endblock %}

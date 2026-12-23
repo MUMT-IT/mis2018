@@ -1,13 +1,13 @@
 # -*- coding:utf-8 -*-
 
 from flask_wtf import FlaskForm
-from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, SelectField, SubmitField
+from wtforms import widgets, FieldList, FormField, FileField, StringField, IntegerField, DecimalField, SelectField, SubmitField, BooleanField, TextAreaField
 from wtforms_alchemy import (model_form_factory, QuerySelectField, QuerySelectMultipleField)
 from .models import (StaffSeminar, StaffSeminarMission, StaffSeminarAttend, StaffSeminarObjective, StaffLeaveApprover
 , StaffAccount, StaffGroupPosition, StaffGroupDetail, StaffGroupAssociation, StaffHeadPosition)
 from ..models import Org
 from app.main import db
-from wtforms.validators import DataRequired, Length, NumberRange
+from wtforms.validators import DataRequired, Length, NumberRange, Optional, URL
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -23,14 +23,24 @@ class StaffSeminarForm(ModelForm):
         model = StaffSeminar
 
 
-def create_seminar_attend_form(current_user):
+def create_seminar_attend_form(current_user, selected_approver_account_id=None):
     def get_seminar_approvers():
         active_approvers = StaffLeaveApprover.query.filter_by(
             staff_account_id=current_user.id,
             is_active=True
         ).all()
         if len(active_approvers) == 2:
-            return [approver for approver in active_approvers if approver.is_middle_level]
+            approvers = [approver for approver in active_approvers if approver.is_middle_level]
+            if selected_approver_account_id and not any(
+                    approver.approver_account_id == selected_approver_account_id
+                    for approver in approvers):
+                selected_approver = next((
+                    approver for approver in active_approvers
+                    if approver.approver_account_id == selected_approver_account_id
+                ), None)
+                if selected_approver:
+                    approvers.append(selected_approver)
+            return approvers
         return active_approvers
 
     class StaffSeminarAttendForm(ModelForm):
@@ -109,11 +119,15 @@ class HeadPositionForm(ModelForm):
 
 class StaffLuckyDrawRoundForm(FlaskForm):
     name = StringField('ชื่อรอบ', validators=[DataRequired(), Length(max=255)])
+    start_at = StringField('วันและเวลาเริ่มต้น', validators=[Optional(), Length(max=16)])
+    end_at = StringField('วันและเวลาสิ้นสุด', validators=[Optional(), Length(max=16)])
     submit = SubmitField('สร้างรอบ')
 
 
 class StaffLuckyDrawPrizeForm(FlaskForm):
     name = StringField('ชื่อรางวัล', validators=[DataRequired(), Length(max=255)])
+    value = DecimalField('มูลค่า (บาท)', validators=[Optional(), NumberRange(min=0)], places=2)
+    image_url = StringField('URL รูปภาพ', validators=[Optional(), Length(max=2048), URL()])
     quantity = IntegerField('จำนวนรางวัล', validators=[DataRequired(), NumberRange(min=1)])
     submit = SubmitField('เพิ่มรางวัล')
 
@@ -125,3 +139,32 @@ class StaffLuckyDrawStatusForm(FlaskForm):
         validators=[DataRequired()],
     )
     submit = SubmitField('บันทึกสถานะ')
+
+
+class StaffLuckyDrawSettingsForm(FlaskForm):
+    max_prizes_per_person = IntegerField(
+        'จำนวนรางวัลสูงสุดต่อคน',
+        validators=[DataRequired(), NumberRange(min=1)],
+    )
+    draw_mechanism = SelectField(
+        'กลไกการสุ่มรางวัล',
+        choices=[
+            ('random', 'สุ่มปกติ'),
+            ('medal_weighted', 'ถ่วงน้ำหนักตามเหรียญเช็กอิน'),
+        ],
+        validators=[DataRequired()],
+    )
+    notify_participants_by_line = BooleanField('แจ้งผลการจับรางวัลทาง LINE ให้ผู้ได้รับรางวัล')
+    line_message_template = TextAreaField(
+        'ข้อความ LINE',
+        validators=[DataRequired(), Length(max=5000)],
+    )
+    submit = SubmitField('บันทึกการตั้งค่า')
+
+
+class StaffLuckyDrawInstructionForm(FlaskForm):
+    participant_instruction = TextAreaField(
+        'คำแนะนำสำหรับผู้เข้าร่วม',
+        validators=[Optional(), Length(max=5000)],
+    )
+    submit = SubmitField('บันทึกคำแนะนำ')

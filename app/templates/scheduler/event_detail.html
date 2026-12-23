@@ -470,6 +470,28 @@
                     <div class="event-detail-panel">
                         <h2 class="title is-4 event-detail-section-title">ผู้เข้าร่วม</h2>
                         {% if event.participants %}
+                            {% if current_user == event.creator and not event.cancelled_at %}
+                                <form method="post"
+                                      action="{{ url_for('room.resend_participant_email', event_id=event.id) }}"
+                                      hx-post="{{ url_for('room.resend_participant_email', event_id=event.id) }}"
+                                      hx-target="#resend-email-result"
+                                      hx-swap="innerHTML"
+                                      class="mb-4">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button id="resend-email-button" type="submit" class="button is-link is-light htmx-indicator">
+                                        <span class="icon resend-email-icon"><i class="fas fa-envelope"></i></span>
+                                        <span class="resend-email-label">Resend email</span>
+                                        <span class="icon resend-email-spinner"><i class="fas fa-spinner fa-spin"></i></span>
+                                    </button>
+                                </form>
+                                <style>
+                                    #resend-email-button.htmx-indicator { opacity: 1; }
+                                    #resend-email-button.htmx-request .resend-email-icon,
+                                    #resend-email-button:not(.htmx-request) .resend-email-spinner { display: none; }
+                                    #resend-email-button.htmx-request { cursor: wait; }
+                                </style>
+                                <div id="resend-email-result" role="status" aria-live="polite"></div>
+                            {% endif %}
                             <div class="event-participant-list">
                                 {% for participant in event.participants %}
                                     <div class="event-participant-item">

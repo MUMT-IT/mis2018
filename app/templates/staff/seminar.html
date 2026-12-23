@@ -1,83 +1,131 @@
 {% extends "base.html" %}
 {% include "staff/nav.html" %}
+{% block head %}
+{{ super() }}
+<style>
+    .seminar-menu { max-width: 1080px; margin: 0 auto; color: #1e293b; }
+    .seminar-menu .menu-header { position: relative; overflow: hidden; padding: 2rem; margin-bottom: 2rem; background: #fff; border: 1px solid #e2e8f0; border-radius: 24px; box-shadow: 0 2px 8px rgba(15, 23, 42, .04); }
+    .seminar-menu .menu-header:after { position: absolute; top: -90px; right: -65px; width: 250px; height: 250px; border-radius: 50%; background: #eff6ff; content: ""; opacity: .8; }
+    .seminar-menu .menu-header-content { position: relative; z-index: 1; }
+    .seminar-menu .menu-eyebrow { display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .75rem; margin-bottom: .75rem; border-radius: 999px; background: #eff6ff; color: #2563eb; font-size: .78rem; font-weight: 600; }
+    .seminar-menu .menu-header h1 { margin: 0; color: #1e293b; font-size: clamp(1.6rem, 4vw, 2rem); font-weight: 700; }
+    .seminar-menu .menu-header p { max-width: 740px; margin: .5rem 0 0; color: #64748b; font-size: .92rem; }
+    .seminar-menu .menu-section { margin-top: 2rem; }
+    .seminar-menu .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; padding: 0 .25rem; }
+    .seminar-menu .heading-title { display: flex; align-items: center; gap: .7rem; color: #1e293b; font-size: 1.1rem; font-weight: 700; }
+    .seminar-menu .heading-marker { width: 7px; height: 24px; border-radius: 999px; background: #2563eb; }
+    .seminar-menu .operations .heading-marker { background: #f59e0b; }
+    .seminar-menu .heading-note { color: #94a3b8; font-size: .78rem; }
+    .seminar-menu .search-grid, .seminar-menu .operations-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    .seminar-menu .menu-card { display: flex; min-height: 215px; flex-direction: column; justify-content: space-between; padding: 1.35rem; border: 1px solid #e2e8f0; border-radius: 18px; background: #fff; box-shadow: 0 2px 8px rgba(15, 23, 42, .03); transition: transform .2s, box-shadow .2s, border-color .2s; }
+    .seminar-menu .menu-card:hover { transform: translateY(-3px); border-color: #93c5fd; box-shadow: 0 12px 24px -8px rgba(37, 99, 235, .12); }
+    .seminar-menu .card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+    .seminar-menu .menu-icon { display: inline-flex; width: 46px; height: 46px; flex: 0 0 46px; align-items: center; justify-content: center; border-radius: 15px; background: #eff6ff; color: #2563eb; font-size: 1.2rem; }
+    .seminar-menu .menu-icon.indigo { background: #eef2ff; color: #4f46e5; }
+    .seminar-menu .menu-icon.green { background: #ecfdf5; color: #059669; }
+    .seminar-menu .menu-icon.sky { background: #f0f9ff; color: #0284c7; }
+    .seminar-menu .menu-icon.violet { background: #f5f3ff; color: #7c3aed; }
+    .seminar-menu .menu-icon.amber { background: #fffbeb; color: #d97706; }
+    .seminar-menu .card-badge { padding: .3rem .6rem; border-radius: 8px; background: #eff6ff; color: #2563eb; font-size: .7rem; font-weight: 600; white-space: nowrap; }
+    .seminar-menu .card-badge.indigo { background: #eef2ff; color: #4f46e5; }
+    .seminar-menu .card-badge.green { background: #ecfdf5; color: #059669; }
+    .seminar-menu .menu-card h3 { margin: 0; color: #1e293b; font-size: 1rem; font-weight: 700; }
+    .seminar-menu .menu-card p { margin: .4rem 0 0; color: #64748b; font-size: .82rem; line-height: 1.55; }
+    .seminar-menu .card-link { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-top: .8rem; margin-top: 1.1rem; border-top: 1px solid #f1f5f9; color: #2563eb; font-size: .78rem; font-weight: 600; }
+    .seminar-menu .operations .card-link { color: #b45309; }
+    .seminar-menu .operations-grid .menu-card { min-height: 125px; flex-direction: row; align-items: center; gap: 1rem; }
+    .seminar-menu .operation-description { min-width: 0; flex: 1; }
+    .seminar-menu .operation-description p { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .seminar-menu .operation-arrow { color: #cbd5e1; }
+    .seminar-menu .menu-footer { display: flex; justify-content: space-between; gap: 1rem; padding-top: 1rem; margin-top: 2.5rem; border-top: 1px solid #e2e8f0; color: #94a3b8; font-size: .76rem; }
+    @media (max-width: 850px) {
+        .seminar-menu .search-grid, .seminar-menu .operations-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+        .seminar-menu .menu-header { padding: 1.4rem; }
+        .seminar-menu .search-grid, .seminar-menu .operations-grid { grid-template-columns: 1fr; }
+        .seminar-menu .section-heading { align-items: flex-start; }
+        .seminar-menu .heading-note { display: none; }
+        .seminar-menu .menu-footer { flex-direction: column; text-align: center; }
+    }
+</style>
+{% endblock %}
 {% block page_content %}
-<section class="section" xmlns="http://www.w3.org/1999/html">
-    <h1 class="title">ข้อมูลอบรม</h1>
-    <div class="columns">
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_pre_register_records') }}">
-                        <span class="icon is-large"><i class="far fa-map fa-4x"></i></span><br><br>
-                        <span class="is-size-4">ลงทะเบียนล่วงหน้า</span>
-                    </a>
-                </div>
+<section class="section">
+    <main class="container seminar-menu">
+        <header class="menu-header">
+            <div class="menu-header-content">
+                <span class="menu-eyebrow"><i class="fas fa-briefcase"></i>สำหรับเจ้าหน้าที่ฝ่ายบุคคล (HR)</span>
+                <h1>ข้อมูลอบรม</h1>
+                <p>เลือกเมนูเพื่อค้นหาประวัติการฝึกอบรม ตรวจสอบค่าใช้จ่าย จัดการหลักสูตร และบันทึกผลการอนุมัติ</p>
             </div>
-        </div>
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.create_seminar') }}">
-                            <span class="icon is-large"><i class="fas fa-calendar-plus fa-4x"></i></span><br><br>
-                            <span class="is-size-4">สร้างข้อมูลอบรม</span>
-                    </a>
-                </div>
+        </header>
+
+        <section class="menu-section" aria-labelledby="seminar-search-heading">
+            <div class="section-heading">
+                <div class="heading-title"><span class="heading-marker"></span><h2 id="seminar-search-heading">ค้นหาและตรวจสอบข้อมูลอบรม</h2></div>
+                <span class="heading-note">เลือกรูปแบบการเรียกดูข้อมูลที่ต้องการ</span>
             </div>
-        </div>
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_records') }}">
-                        <span class="icon is-large"><i class="far fa-clipboard fa-4x"></i></span><br><br>
-                        <span class="is-size-4">รายการอบรม</span>
-                    </a>
-                </div>
+            <div class="search-grid">
+                <a href="{{ url_for('staff.seminar_attend_search_result') }}" class="menu-card">
+                    <div>
+                        <div class="card-top"><span class="menu-icon"><i class="fas fa-user"></i></span><span class="card-badge">รายบุคคล</span></div>
+                        <h3>ค้นหาประวัติอบรมรายบุคคล</h3>
+                        <p>ตรวจสอบแยกประเภทอบรม สัมมนา และประวัติย้อนหลังของบุคลากร</p>
+                    </div>
+                    <div class="card-link"><span>เปิดหน้าค้นหา</span><i class="fas fa-arrow-right"></i></div>
+                </a>
+
+                <a href="{{ url_for('staff.seminar_records') }}" class="menu-card">
+                    <div>
+                        <div class="card-top"><span class="menu-icon indigo"><i class="fas fa-clipboard-list"></i></span><span class="card-badge indigo">ตามรายการอบรม</span></div>
+                        <h3>รายการอบรม</h3>
+                        <p>ดูรายการอบรม และรายละเอียดการจัดกิจกรรม</p>
+                    </div>
+                    <div class="card-link" style="color:#4f46e5"><span>ดูรายการหลักสูตร</span><i class="fas fa-arrow-right"></i></div>
+                </a>
+
+                <a href="{{ url_for('staff.seminar_yearly_budgets') }}" class="menu-card">
+                    <div>
+                        <div class="card-top"><span class="menu-icon green"><i class="fas fa-coins"></i></span><span class="card-badge green">งบประมาณ</span></div>
+                        <h3>ค่าใช้จ่ายรายบุคคล</h3>
+                        <p>ตรวจสอบยอดเบิกจ่าย วงเงินคงเหลือ งบประมาณพัฒนาบุคลากร</p>
+                    </div>
+                    <div class="card-link" style="color:#059669"><span>ตรวจสอบค่าใช้จ่าย</span><i class="fas fa-arrow-right"></i></div>
+                </a>
             </div>
-        </div>
-    </div>
-    <div class="columns">
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_attend_search_result') }}">
-                        <span class="icon is-large"><i class="far fa-search fa-4x"></i></span><br><br>
-                        <span class="is-size-4">ค้นหาประวัติอบรมรายบุคคล</span>
-                    </a>
-                </div>
+        </section>
+
+        <section class="menu-section operations" aria-labelledby="seminar-operations-heading">
+            <div class="section-heading">
+                <div class="heading-title"><span class="heading-marker"></span><h2 id="seminar-operations-heading">สร้างรายการและจัดการการอนุมัติ</h2></div>
+                <span class="heading-note">บันทึกข้อมูลใหม่และจัดการการอบรม</span>
             </div>
-        </div>
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_yearly_budgets') }}">
-                        <span class="icon is-large"><i class="far fa-dollar fa-4x"></i></span><br><br>
-                        <span class="is-size-4">ค่าใช้รายบุคคล</span>
-                    </a>
-                </div>
+            <div class="operations-grid">
+                <a href="{{ url_for('staff.create_seminar') }}" class="menu-card">
+                    <span class="menu-icon sky"><i class="fas fa-calendar-plus"></i></span>
+                    <span class="operation-description"><h3>สร้างข้อมูลอบรม</h3><p>เพิ่มกิจกรรมใหม่ วันเวลา และรายละเอียดการอบรม</p></span>
+                    <i class="fas fa-chevron-right operation-arrow"></i>
+                </a>
+                <a href="{{ url_for('staff.seminar_pre_register_records') }}" class="menu-card">
+                    <span class="menu-icon violet"><i class="fas fa-map-marked-alt"></i></span>
+                    <span class="operation-description"><h3>ลงทะเบียนล่วงหน้า</h3><p>จัดการรายชื่อผู้ลงทะเบียนและแผนการอบรมล่วงหน้า</p></span>
+                    <i class="fas fa-chevron-right operation-arrow"></i>
+                </a>
+                <a href="{{ url_for('staff.seminar_approval_records') }}" class="menu-card">
+                    <span class="menu-icon amber"><i class="fas fa-check-circle"></i></span>
+                    <span class="operation-description"><h3>เพิ่มการอนุมัติอบรม</h3><p>บันทึกผลการอนุมัติคำขอเข้าร่วมอบรมของบุคลากร</p></span>
+                    <i class="fas fa-chevron-right operation-arrow"></i>
+                </a>
             </div>
-        </div>
-    </div>
-    <div class="columns">
-        <div class="column">
-            <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_approval_records') }}">
-                        <span class="icon is-large"><i class="far fa-circle fa-4x"></i></span><br><br>
-                        <span class="is-size-4">เพิ่มการอนุมัติอบรม</span>
-                    </a>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="columns">
-        <div class="column">
-            <a class="button is-info is-light" href="{{ url_for('staff.for_hr') }}">
-                     <span class="icon">
-                        <i class="fas fa-arrow-left"></i>
-                    </span>
-                <span>กลับ</span>
+        </section>
+
+        <footer class="menu-footer">
+            <span>ระบบบริหารจัดการข้อมูลการฝึกอบรมบุคลากร</span>
+            <a href="{{ url_for('staff.for_hr') }}" class="has-text-grey">
+                <i class="fas fa-arrow-left"></i> กลับหน้าบุคลากรฝ่ายบุคคล
             </a>
-        </div>
-    </div>
+        </footer>
+    </main>
 </section>
 {% endblock %}

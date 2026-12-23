@@ -243,7 +243,7 @@
             }
 
             slots.forEach((slot) => {
-                const option = new Option(slot.label, slot.id);
+                const option = new Option(`${slot.label} (ID ${slot.id})`, slot.id);
                 if (initialTimeSlotId && String(slot.id) === String(initialTimeSlotId)) {
                     option.selected = true;
                 }

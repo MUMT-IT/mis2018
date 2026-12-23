@@ -3,265 +3,164 @@
 {% block head %}
 {{ super() }}
 <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.10.24/css/jquery.dataTables.css">
+<style>
+    .seminar-dashboard { max-width: 1040px; margin: 0 auto; color: #1e293b; }
+    .seminar-dashboard .dashboard-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+    .seminar-dashboard .budget-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+    .seminar-dashboard .budget-card, .seminar-dashboard .dashboard-header,
+    .seminar-dashboard .progress-card, .seminar-dashboard .history-card,
+    .seminar-dashboard .role-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 2px 8px rgba(15, 23, 42, .04); }
+    .seminar-dashboard .dashboard-header { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; padding: 1.5rem; margin-bottom: 1.25rem; }
+    .seminar-dashboard .dashboard-header h1 { margin: 0; color: #1e293b; font-size: 1.5rem; font-weight: 700; }
+    .seminar-dashboard .dashboard-header p { margin: .4rem 0 0; color: #64748b; font-size: .95rem; }
+    .seminar-dashboard .budget-card { padding: 1.25rem; }
+    .seminar-dashboard .budget-card.used { border-color: #fde68a; }
+    .seminar-dashboard .budget-card.remaining { border-color: #a7f3d0; }
+    .seminar-dashboard .budget-label { color: #64748b; font-size: .9rem; }
+    .seminar-dashboard .budget-value { margin-top: .65rem; color: #475569; font-size: clamp(1.6rem, 4vw, 2.2rem); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+    .seminar-dashboard .used .budget-value { color: #f59e0b; }
+    .seminar-dashboard .remaining .budget-value { color: #10b981; }
+    .seminar-dashboard .budget-note { display: block; margin-top: .35rem; color: #94a3b8; font-size: .78rem; }
+    .seminar-dashboard .progress-card { margin-top: 1rem; padding: 1rem 1.25rem; }
+    .seminar-dashboard .progress-labels { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .6rem; color: #64748b; font-size: .82rem; }
+    .seminar-dashboard .progress-track { height: 10px; overflow: hidden; border-radius: 999px; background: #f1f5f9; }
+    .seminar-dashboard .progress-value { height: 100%; border-radius: inherit; background: #fbbf24; transition: width .3s ease; }
+    .seminar-dashboard .history-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.25rem; }
+    .seminar-dashboard .history-card { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 112px; padding: 1.25rem; transition: border-color .2s, box-shadow .2s, transform .2s; }
+    .seminar-dashboard .history-card:hover { transform: translateY(-2px); border-color: #93c5fd; box-shadow: 0 8px 20px rgba(37, 99, 235, .08); }
+    .seminar-dashboard .history-card a { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; color: inherit; }
+    .seminar-dashboard .history-card a:hover { color: inherit; }
+    .seminar-dashboard .history-icon { display: flex; align-items: center; justify-content: center; flex: 0 0 46px; width: 46px; height: 46px; border-radius: 14px; background: #eff6ff; color: #2563eb; font-size: 1.2rem; }
+    .seminar-dashboard .history-title { color: #2563eb; font-size: 1.05rem; font-weight: 600; }
+    .seminar-dashboard .history-description { margin-top: .25rem; color: #64748b; font-size: .8rem; }
+    .seminar-dashboard .history-arrow { color: #94a3b8; }
+    .seminar-dashboard .role-section { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #e2e8f0; }
+    .seminar-dashboard .role-heading { margin-bottom: 1rem; color: #94a3b8; text-align: center; font-size: .8rem; font-weight: 600; }
+    .seminar-dashboard .role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; max-width: 760px; margin: 0 auto; }
+    .seminar-dashboard .role-card { padding: 1rem; text-align: center; }
+    .seminar-dashboard .role-card.manager { background: #fff1f2; border-color: #fecdd3; }
+    .seminar-dashboard .role-card.secretary { background: #f0f9ff; border-color: #bae6fd; }
+    .seminar-dashboard .role-title { margin-bottom: .75rem; font-size: .83rem; font-weight: 600; }
+    .seminar-dashboard .role-card.manager .role-title { color: #e11d48; }
+    .seminar-dashboard .role-card.secretary .role-title { color: #0284c7; }
+    .seminar-dashboard .dashboard-footer { margin: 2rem 0 0; color: #94a3b8; text-align: center; font-size: .78rem; }
+    @media (max-width: 700px) {
+        .seminar-dashboard .budget-grid { grid-template-columns: 1fr; }
+        .seminar-dashboard .history-grid, .seminar-dashboard .role-grid { grid-template-columns: 1fr; }
+        .seminar-dashboard .dashboard-header { align-items: flex-start; flex-direction: column; }
+    }
+</style>
 {% endblock %}
 {% block page_content %}
+{% set budget_total = yearly_budget.budget or 0 %}
+{% set budget_used = yearly_budget.total_used or 0 %}
+{% set budget_remaining = yearly_budget.remaining or 0 %}
+{% set used_percent = ((budget_used / budget_total * 100)|round|int) if budget_total else 0 %}
 <section class="section">
-    <div class="container">
+    <div class="container seminar-dashboard">
         {% include "messages.html" %}
         <div id="current-idp-modal-container"></div>
-        <div class="columns is-centered">
-            <div class="column is-3">
-                <div class="">
-                <span class="subtitle has-text-grey">
-                    วงเงิน(ปีงบปัจจุบัน) <br></span>
-                <span class="is-size-1 has-text-grey">
-                        {{ "{:,.2f}".format(yearly_budget.budget) }}
-                </span>
-                </div>
-            </div>
-            <div class="column is-3">
-                <div class="">
-                    <span class="subtitle has-text-grey">
-                    ยอดที่ใช้<br>
-                    </span>
-                    <span class="is-size-1 has-text-warning">{{ "{:,.2f}".format(yearly_budget.total_used) }}</span>
-                </div>
-            </div>
-            <div class="column is-3">
-                <div class="">
-                    <span class="subtitle has-text-grey">
-                    คงเหลือ<br>
-                    </span>
-                    <span class="is-size-1 has-text-success">{{ "{:,.2f}".format(yearly_budget.remaining) }}</span>
-                </div>
-            </div>
+
+        <div class="dashboard-top">
+            <a href="{{ url_for('staff.index') }}" class="button is-light is-rounded">
+                <span class="icon"><i class="fas fa-arrow-left"></i></span>
+                <span>กลับหน้าบุคลากร</span>
+            </a>
+            <span class="tag is-light is-rounded"><i class="far fa-calendar-alt mr-2"></i>ปีงบประมาณปัจจุบัน</span>
         </div>
-        <div class="columns">
-            <div class="column">
-                <div class="container has-text-centered">
-                    <div class="box">
-                        <span class="is-size-3">
-                            <a hx-get="{{ url_for('staff.current_seminar_attends', staff_account_id=current_user.id) }}"
-                               hx-target="#current-idp-modal-container" hx-swap="innerHTML">
-                                <span>ประวัติการเข้าร่วมปีงบปัจจุบัน</span>
-                                <span class="icon">
-                                    <i class="fa-solid fa-expand-arrows-alt"></i>
-                                </span>
-                            </a>
-                        </span>
-                    </div>
-                </div>
+
+        <header class="dashboard-header">
+            <div>
+                <h1>สรุปวงเงินและประวัติการอบรม/กิจกรรม</h1>
+                <p>ตรวจสอบยอดงบประมาณและจัดการข้อมูลการเข้าร่วมกิจกรรม</p>
             </div>
-            <div class="column">
-               <div class="container has-text-centered">
-                <div class="box">
-                    <a href="{{ url_for('staff.seminar_attends_each_person_details', staff_account_id=current_user.id) }}">
-                       <span class="is-size-3">
-                            ประวัติการเข้าร่วมทั้งหมด
-                            <span class="icon">
-                                <i class="fa-solid fa-external-link"></i>
-                            </span>
-                       </span>
-                    </a>
-                </div>
-               </div>
-            </div>
-        </div>
-        {#<div class="columns">
-            <div class="column has-text-left">
-                <h1 class="title">ประวัติการเข้าร่วม</h1>
-            </div>
-        </div>
-        <div class="columns">
-            <div class="column">
-                <table class="table is-striped" id="seminarAttendTable">
-                    <thead>
-                    <th>ประเภทกิจกรรม</th>
-                    <th>ชื่อกิจกรรม</th>
-                    <th>วันที่เริ่มต้นเข้าร่วม</th>
-                    <th>วันที่สิ้นสุด</th>
-                    <th>บทบาท</th>
-                    <th>ค่าลงทะเบียน</th>
-                    <th>online</th>
-                    </thead>
-                    <tbody>
-                    {% for record in seminar_list|sort(attribute='start_datetime') %}
-                    <tr>
-                        <td>
-                            {{ record.seminar.topic_type }}
-                        </td>
-                        <td>
-                            <a href="{{ url_for('staff.show_seminar_info_each_person', record_id=record.id) }}">
-                                {{ record.seminar.topic }}
-                            </a>
-                        </td>
-                        <td>
-                            {{ record.start_datetime|localdatetime }}
-                        </td>
-                        <td>
-                            {{ record.end_datetime|localdatetime }}
-                        </td>
-                        <td>
-                            {{ record.role }}
-                        </td>
-                        <td>
-                            {{ record.budget }}
-                        </td>
-                        <td>
-                            {{ record.attend_online }}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>#}
-        <hr>
-        {#<div class="columns">
-            <div class="column">
-                <div class="notification is-info is-light">
-                    <span>
-                        ขั้นตอนการขอไปอบรม<br>
-                    </span>
-                    <span>
-                        1. ค้นหารายชื่ออบรมที่ต้องการ(หากไม่พบ กด
-                        <a href="" class="button is-small is-rounded is-warning is-light">
-                            <span class="icon">
-                                <i class="fas fa-plus"></i>
-                            </span>
-                            <span>เพิ่มกิจกรรม</span>
-                        </a>)
-                        <br>
-                    </span>
-                    <span>
-                        2.กด<span class="icon is-small"><i class="fas fa-user-plus"></i></span>กิจกรรมที่ต้องการ <br>
-                    </span>
-                    <span>
-                        3. กด
-                    <a href=""
-                       class="button is-small is-light is-success">
-                                <span class="icon">
-                                    <i class="fas fa-user-plus"></i>
-                                </span>
-                        <span>เข้าร่วมกิจกรรมนี้</span>
-                    </a>
-                    </span>
-                    <br>
-                    <span>
-                        4.พิมพ์แบบฟอร์มเพื่อดำเนินการขออนุญาตต่อไป<br>
-                    </span>
-                </div>
-            </div>
-        </div>
-        <div class="columns">
-            <div class="column has-text-left">
-                <h1 class="title">กิจกรรมที่จะเกิดขึ้น</h1>
-                <p class="subtitle is-size-6 has-text-grey">เลือกกิจกรรมที่มีอยู่ หรือเพิ่มกิจกรรมใหม่ได้ที่ปุ่มด้านขวา</p>
-            </div>
-        </div>
-        <div class="columns">
-            <div class="column">
-                <table class="table is-striped" id="seminarTable">
-                    <thead>
-                    <th>ประเภทกิจกรรม</th>
-                    <th>ชื่อกิจกรรม</th>
-                    <th>วันที่เริ่มต้น</th>
-                    <th>วันที่สิ้นสุด</th>
-                    <th>หน่วยงานที่จัด</th>
-                    <th>ค่าใช้จ่าย</th>
-                    <th>เอกสารโครงการ</th>
-                    <th></th>
-                    </thead>
-                    <tbody>
-                    {% for records in seminar_records|sort(attribute='start_datetime') %}
-                    <tr>
-                        <td>
-                           {{ records.topic_type }}
-                        </td>
-                        <td>
-                            <a href="{{ url_for('staff.seminar_attend_info', seminar_id=records.id) }}">
-                                {{ records.topic }}
-                                <span class="icon">
-                                    <i class="fas fa-user-plus"></i>
-                                </span>
-                            </a>
-                        </td>
-                        <td>
-                            {{ records.start_datetime|localdatetime }}
-                        </td>
-                        <td>
-                            {{ records.end_datetime|localdatetime }}
-                        </td>
-                        <td>
-                             {% if records.organize_by %}{{ records.organize_by }}{% endif %}
-                        </td>
-                        <td>{% if records.budget %}{{ "{:,.2f}".format(records.budget) }}{% endif %}</td>
-                        <td>
-                            {% if records.upload_file_url %}
-                            <a href="{{ records.upload_file_url }}">คลิกเพื่อดู</a>
-                            {% endif %}
-                        </td>
-                        <td>
-                            <a href="{{ url_for('staff.seminar_create_record', seminar_id=records.id) }}">ขออนุมัติ</a>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>#}
-        <div class="column has-text-centered is-medium">
-            <a href="{{ url_for('staff.create_seminar') }}" class="button is-rounded is-warning is-medium">
-                <span class="icon">
-                    <i class="fas fa-plus"></i>
-                </span>
+            <a href="{{ url_for('staff.create_seminar') }}" class="button is-warning is-medium is-rounded">
+                <span class="icon"><i class="fas fa-plus-circle"></i></span>
                 <span>เพิ่มกิจกรรม</span>
             </a>
-        </div>
-        {% if approver %}
-        <hr>
-        <h1 class="has-text-danger has-text-centered">สำหรับหัวหน้าส่วนงาน/ผู้บริหาร</h1>
-        <div class="columns">
-            <div class="column">
-                <div class="has-text-centered">
-                    <a href="{{ url_for('staff.show_seminar_proposal_info') }}"
-                       class="button is-danger is-light">
-                        <span class="icon">
-                           <i class="fas fa-users"></i>
+        </header>
+
+        <section aria-label="สรุปงบประมาณ">
+            <div class="budget-grid">
+                <article class="budget-card">
+                    <div class="budget-label"><i class="fas fa-wallet mr-2"></i>วงเงิน (ปีงบปัจจุบัน)</div>
+                    <div class="budget-value">{{ "{:,.2f}".format(budget_total) }}</div>
+                    <span class="budget-note">บาท · งบประมาณที่ได้รับจัดสรร</span>
+                </article>
+                <article class="budget-card used">
+                    <div class="budget-label"><i class="fas fa-chart-line mr-2"></i>ยอดที่ใช้ไป</div>
+                    <div class="budget-value">{{ "{:,.2f}".format(budget_used) }}</div>
+                    <span class="budget-note">บาท · คิดเป็น {{ used_percent }}% ของวงเงินทั้งหมด</span>
+                </article>
+                <article class="budget-card remaining">
+                    <div class="budget-label"><i class="fas fa-piggy-bank mr-2"></i>งบประมาณคงเหลือ</div>
+                    <div class="budget-value">{{ "{:,.2f}".format(budget_remaining) }}</div>
+                    <span class="budget-note">บาท · พร้อมใช้งาน</span>
+                </article>
+            </div>
+            <div class="progress-card">
+                <div class="progress-labels">
+                    <span>สัดส่วนการใช้งบประมาณ</span>
+                    <span>{{ "{:,.2f}".format(budget_used) }} / {{ "{:,.2f}".format(budget_total) }} บาท</span>
+                </div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ [used_percent, 100]|min }}">
+                    <div class="progress-value" style="width: {{ [used_percent, 100]|min }}%"></div>
+                </div>
+            </div>
+        </section>
+
+        <section aria-label="ดูประวัติการเข้าร่วม" class="history-grid">
+            <article class="history-card">
+                <a hx-get="{{ url_for('staff.current_seminar_attends', staff_account_id=current_user.id) }}"
+                   hx-target="#current-idp-modal-container" hx-swap="innerHTML">
+                    <span class="is-flex is-align-items-center" style="gap: 1rem">
+                        <span class="history-icon"><i class="fas fa-expand-arrows-alt"></i></span>
+                        <span>
+                            <span class="history-title is-block">ประวัติการเข้าร่วมปีงบปัจจุบัน</span>
+                            <span class="history-description is-block">ดูรายการกิจกรรมที่เข้าร่วมในปีงบประมาณนี้</span>
                         </span>
+                    </span>
+                    <i class="fas fa-chevron-right history-arrow"></i>
+                </a>
+            </article>
+            <article class="history-card">
+                <a href="{{ url_for('staff.seminar_attends_each_person_details', staff_account_id=current_user.id) }}">
+                    <span class="is-flex is-align-items-center" style="gap: 1rem">
+                        <span class="history-icon"><i class="fas fa-external-link-alt"></i></span>
+                        <span>
+                            <span class="history-title is-block">ประวัติการเข้าร่วมทั้งหมด</span>
+                            <span class="history-description is-block">เรียกดูข้อมูลย้อนหลังทุกปีงบประมาณ</span>
+                        </span>
+                    </span>
+                    <i class="fas fa-chevron-right history-arrow"></i>
+                </a>
+            </article>
+        </section>
+
+        {% if approver or secretary_permission.can() %}
+        <section aria-label="เมนูสำหรับผู้ดูแลและผู้บริหาร" class="role-section">
+            <div class="role-grid">
+                {% if approver %}
+                <article class="role-card manager">
+                    <div class="role-title"><i class="fas fa-shield-alt mr-1"></i>สำหรับหัวหน้าส่วนงาน / ผู้บริหาร</div>
+                    <a href="{{ url_for('staff.show_seminar_proposal_info') }}" class="button is-danger is-light is-fullwidth">
+                        <span class="icon"><i class="fas fa-users"></i></span>
                         <span>ข้อมูลขออนุมัติของบุคลากรในสังกัด</span>
                     </a>
-                </div>
-            </div>
-        </div>
-        {% endif %}
-        {% if secretary_permission.can() %}
-        <h1 class="has-text-info has-text-centered">สำหรับธุรการ</h1>
-        <div class="columns">
-            <div class="column">
-                <div class="has-text-centered">
-                <a href="{{ url_for('staff.seminar_batch_history') }}" class="button is-info is-light">
-                    <span class="icon">
-                        <i class="fas fa-clock-rotate-left"></i>
-                    </span>
-                    <span>ดูประวัติการบันทึกของธุรการ</span>
-                </a>
-                </div>
-            </div>
-        </div>
-        {% endif %}
-        <div class="columns">
-            <div class="column">
-                <div class="buttons is-centered">
-                    <a href="{{ url_for('staff.index') }}" class="button is-light">
-                    <span class="icon">
-                        <i class="fas fa-arrow-left"></i>
-                    </span>
-                        <span>กลับหน้าบุคลากร</span>
+                </article>
+                {% endif %}
+                {% if secretary_permission.can() %}
+                <article class="role-card secretary">
+                    <div class="role-title"><i class="fas fa-folder-open mr-1"></i>สำหรับธุรการ</div>
+                    <a href="{{ url_for('staff.seminar_batch_history') }}" class="button is-info is-light is-fullwidth">
+                        <span class="icon"><i class="fas fa-history"></i></span>
+                        <span>ดูประวัติการบันทึกของธุรการ</span>
                     </a>
-                </div>
+                </article>
+                {% endif %}
             </div>
-        </div>
+        </section>
+        {% endif %}
     </div>
 </section>
 {% endblock %}

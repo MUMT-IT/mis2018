@@ -2,6 +2,36 @@
 
 {% block title %}Lucky Draw{% endblock %}
 
+{% block head %}
+    {{ super() }}
+    <style>
+        .lucky-draw-won-prizes {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .65rem;
+            margin-top: .75rem;
+        }
+        .lucky-draw-won-prize {
+            background: #eff8ff;
+            border: 1px solid #b8dcf5;
+            border-radius: 12px;
+            box-shadow: 0 2px 6px rgba(35, 85, 130, .08);
+            color: #175985;
+            font-size: 1.25rem;
+            font-weight: 700;
+            line-height: 1.4;
+            padding: .8rem 1.1rem;
+        }
+        .lucky-draw-won-prize-value {
+            color: #5f7181;
+            display: block;
+            font-size: .85rem;
+            font-weight: 400;
+            margin-top: .2rem;
+        }
+    </style>
+{% endblock %}
+
 {% block page_content %}
     {% include "staff/nav.html" %}
     <section class="section">
@@ -13,14 +43,54 @@
                     <p class="subtitle is-6">หน้ากิจกรรม Lucky Draw</p>
                 </div>
                 <div class="buttons">
-                    {% if can_manage_lucky_draw %}<a class="button is-link is-light" href="{{ url_for('staff.lucky_draw_admin') }}">จัดการรอบ Lucky Draw</a>{% endif %}
                     <a class="button is-light" href="{{ url_for('staff.index') }}">กลับหน้าบุคลากร</a>
                 </div>
             </div>
-            <div class="box has-text-centered py-6">
-                <span class="icon is-large has-text-warning mb-3"><i class="fas fa-ticket-alt fa-2x"></i></span>
-                <p class="title is-5">Lucky Draw</p>
-                <p class="has-text-grey">พื้นที่สำหรับกิจกรรมจับรางวัล</p>
+            <div class="box">
+                <h2 class="title is-5">รอบที่คุณมีสิทธิ์จับรางวัล</h2>
+                {% for draw_round in eligible_rounds %}
+                    <article class="media py-4" {% if not loop.first %}style="border-top: 1px solid #ededed"{% endif %}>
+                        <figure class="media-left">
+                            <span class="icon is-large has-text-warning"><i class="fas fa-ticket-alt fa-2x"></i></span>
+                        </figure>
+                        <div class="media-content">
+                            <p class="title is-5 mb-2">{{ draw_round.name }}</p>
+                            {% if draw_round.start_at and draw_round.end_at %}
+                                <p class="has-text-grey">{{ draw_round.start_at.strftime('%d/%m/%Y %H:%M') }} – {{ draw_round.end_at.strftime('%d/%m/%Y %H:%M') }}</p>
+                            {% else %}
+                                <p class="has-text-grey">ไม่กำหนดวันและเวลา</p>
+                            {% endif %}
+                            <p class="has-text-grey mt-2">จับได้แล้ว {{ (user_draw_counts|default({})).get(draw_round.id, 0) }} จาก {{ draw_round.max_prizes_per_person }} รางวัล</p>
+                            {% set round_draws = (user_draws|default({})).get(draw_round.id, []) %}
+                            {% if round_draws %}
+                                <div class="lucky-draw-won-prizes" aria-label="รางวัลที่จับได้แล้ว">
+                                    {% for entry in round_draws %}
+                                        <div class="lucky-draw-won-prize">
+                                            {{ entry.prize.name }}
+                                            {% if entry.prize.value is not none %}
+                                                <span class="lucky-draw-won-prize-value">มูลค่า {{ "{:,.2f}".format(entry.prize.value) }}</span>
+                                            {% endif %}
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="media-right">
+                            {% if (user_draw_counts|default({})).get(draw_round.id, 0) >= draw_round.max_prizes_per_person %}
+                                <button type="button" class="button is-primary" disabled aria-disabled="true">จับรางวัล</button>
+                            {% elif (rounds_with_available_prizes|default({})).get(draw_round.id, true) %}
+                                <a class="button is-primary" href="{{ url_for('staff.lucky_draw_preview', round_id=draw_round.id) }}">จับรางวัล</a>
+                            {% else %}
+                                <span class="tag is-light">รางวัลถูกจับครบแล้ว</span>
+                            {% endif %}
+                        </div>
+                    </article>
+                {% else %}
+                    <div class="has-text-centered py-6">
+                        <span class="icon is-large has-text-grey-light mb-3"><i class="fas fa-ticket-alt fa-2x"></i></span>
+                        <p class="has-text-grey">ขณะนี้ไม่มีรอบที่เปิดและคุณมีสิทธิ์เข้าร่วม</p>
+                    </div>
+                {% endfor %}
             </div>
         </div>
     </section>

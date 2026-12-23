@@ -118,6 +118,16 @@
                   </div>
                 </div>
               </div>
+              <div class="mb-3">
+                <label for="estimate_proof_file" class="form-label fw-bold">หลักฐานประกอบการประมาณยอดเงิน (เช่น ใบเสนอราคา)</label>
+                <input type="file" name="estimate_proof_file" id="estimate_proof_file" class="form-control" accept=".pdf,.jpg,.jpeg,.png,.heic,.heif">
+                {% if is_editing and editing_request.estimate_proof_reference %}
+                  <div class="form-text">ไฟล์ปัจจุบัน:
+                    <a href="{{ editing_request.estimate_proof_reference|advance_payment_file_url }}" target="_blank" rel="noopener">{{ editing_request.estimate_proof_filename or 'ดูหลักฐานประกอบ' }}</a>
+                    (ไม่เลือกไฟล์ใหม่เพื่อคงไฟล์เดิม)
+                  </div>
+                {% endif %}
+              </div>
             </div>
 
             <!-- ช่องข้อมูลเฉพาะของ แบบฟอร์ม 31 -->

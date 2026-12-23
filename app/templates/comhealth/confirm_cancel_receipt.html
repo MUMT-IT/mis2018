@@ -7,7 +7,7 @@
             <div class="column is-8 is-offset-2">
                 <div class="message is-warning">
                     <div class="message-header">
-                        <h3 class="title">ท่านแน่ใจที่จะยกเลิกใบเสร็จเลขที่ {{ receipt.id }}?</h3>
+                        <h3 class="title">ท่านแน่ใจที่จะยกเลิกใบเสร็จเลขที่ {{ receipt.code }}?</h3>
                     </div>
                     <div class="message-body">
                         <h3 class="subtitle">กรุณาระบุเหตุผลในการยกเลิก</h3>
@@ -15,14 +15,18 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <div class="field">
                                 <div class="control">
-                                    <textarea class="textarea" name="comment"></textarea>
+                                    <textarea class="textarea" name="comment">{{ request.form.get('comment', '') }}</textarea>
                                 </div>
                             </div>
                             <h3 class="subtitle">Passphrase</h3>
                             <div class="field">
                                  <div class="control">
-                                    <input type="password" name="password" required class="input is-danger">
+                                    <input type="password" name="password" required class="input{% if passphrase_error %} is-danger{% endif %}"
+                                           {% if passphrase_error %}autofocus aria-invalid="true" aria-describedby="passphrase-error"{% endif %}>
                                  </div>
+                                 {% if passphrase_error %}
+                                     <p id="passphrase-error" class="help is-danger" role="alert">{{ passphrase_error }}</p>
+                                 {% endif %}
                             </div>
                             <div class="field">
                                 <div class="control">

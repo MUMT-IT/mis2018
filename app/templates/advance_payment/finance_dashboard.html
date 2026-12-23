@@ -102,6 +102,7 @@
               <tr>
                 <th>เลขที่เอกสาร / บย.</th>
                 <th>ชื่อผู้ประสานงาน / ผู้เบิก</th>
+                <th>สังกัด</th>
                 <th>ประเภทรายการ</th>
                 <th class="text-end">จำนวนเงิน</th>
                 <th class="text-center">วันที่สร้างรายการ</th>
@@ -127,6 +128,7 @@
                       data-createdate="{{ borrowing_ticket.created_at.strftime('%Y-%m-%d') if borrowing_ticket.created_at else '' }}">
                     <td><strong>{{ borrowing_ticket.number if borrowing_ticket.number else "-" }}</strong></td>
                     <td>{{ borrowing_ticket.borrower_name }}</td>
+                    <td>{{ borrowing_ticket.borrower_user.personal_info.org.name if borrowing_ticket.borrower_user and borrowing_ticket.borrower_user.personal_info and borrowing_ticket.borrower_user.personal_info.org else '-' }}</td>
                     <td>
                       <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1">
                         <i class="bi bi-file-earmark-text me-1"></i>สัญญาเงินยืม
@@ -160,7 +162,8 @@
                       data-amount="{{ return_item.amount_spent|float if return_item.amount_spent else 0 }}"
                       data-createdate="{{ return_item.created_at.strftime('%Y-%m-%d') if return_item.created_at else '' }}">
                     <td><strong>{{ return_item.borrowing_ticket.number if return_item.borrowing_ticket and return_item.borrowing_ticket.number else "-" }}</strong></td>
-                      <td>{{ return_item.borrowing_ticket.borrower_name if return_item.borrowing_ticket else "-" }}</td>
+                    <td>{{ return_item.borrowing_ticket.borrower_name if return_item.borrowing_ticket else "-" }}</td>
+                    <td>{{ return_item.borrowing_ticket.borrower_user.personal_info.org.name if return_item.borrowing_ticket and return_item.borrowing_ticket.borrower_user and return_item.borrowing_ticket.borrower_user.personal_info and return_item.borrowing_ticket.borrower_user.personal_info.org else '-' }}</td>
                     <td>
                       <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2.5 py-1">
                         <i class="bi bi-arrow-return-left me-1"></i>ส่งใช้เงินยืม
@@ -196,6 +199,7 @@
                         data-createdate="{{ parcel.created_at.strftime('%Y-%m-%d') if parcel.created_at else '' }}">
                       <td><strong>{{ parcel.display_ticket_number if parcel.display_ticket_number is defined else "-" }}</strong></td>
                       <td>{{ parcel.display_borrower_name if parcel.display_borrower_name is defined else "-" }}</td>
+                      <td>{{ parcel.borrowing_ticket.borrower_user.personal_info.org.name if parcel.borrowing_ticket and parcel.borrowing_ticket.borrower_user and parcel.borrowing_ticket.borrower_user.personal_info and parcel.borrowing_ticket.borrower_user.personal_info.org else (parcel.fund_request.petty_cash_setting.org.name if parcel.fund_request and parcel.fund_request.petty_cash_setting and parcel.fund_request.petty_cash_setting.org else '-') }}</td>
                       <td>
                         {{ parcel_return_type_badge(parcel.type_label, 'px-2.5 py-1') }}
                       </td>
@@ -239,6 +243,7 @@
                         data-createdate="{{ claim.created_at.strftime('%Y-%m-%d') if claim.created_at else '' }}">
                       <td><strong>{{ claim.claim_number if claim.claim_number else "-" }}</strong></td>
                       <td>{{ claim.requester_name or '-' }}</td>
+                      <td>{{ claim.setting.org.name if claim.setting and claim.setting.org else '-' }}</td>
                       <td>
                         <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle px-2.5 py-1">
                           <i class="bi bi-receipt-cutoff me-1"></i>ขอเบิกเงินสดย่อย

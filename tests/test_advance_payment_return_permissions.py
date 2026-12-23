@@ -192,5 +192,67 @@ class ReturnDetailPermissionTests(unittest.TestCase):
             export(23)
 
 
+class CanSubmitReturnDetailTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = ast.parse(
+            (ROOT / "app/advance_payment/views.py").read_text(encoding="utf-8-sig")
+        )
+        helper = next(
+            node for node in source.body
+            if isinstance(node, ast.FunctionDef)
+            and node.name == "_can_submit_return_detail"
+        )
+        cls.context = {"Org": object}
+        exec(compile(ast.Module(body=[helper], type_ignores=[]), "views.py", "exec"), cls.context)
+        cls.check = staticmethod(cls.context["_can_submit_return_detail"])
+
+    def test_cash_advance_manager_can_access_ticket_from_child_org(self):
+        parent_org = SimpleNamespace(id=10, parent_id=None)
+        child_org = SimpleNamespace(id=20, parent_id=10)
+        manager = SimpleNamespace(
+            id=1,
+            personal_info=SimpleNamespace(org_id=10, org=parent_org),
+        )
+        borrower = SimpleNamespace(
+            id=2,
+            personal_info=SimpleNamespace(org_id=20, org=child_org),
+        )
+        session = SimpleNamespace(
+            get=lambda model, org_id: {10: parent_org, 20: child_org}.get(org_id)
+        )
+        self.context.update({
+            "_get_user_by_id": lambda user_id: {1: manager, 2: borrower}.get(user_id),
+            "_get_staff_org": lambda user: user.personal_info.org,
+            "_cash_advance_accounts_for_manager": lambda user: [
+                SimpleNamespace(org_id=10)
+            ] if user.id == 1 else [],
+            "db": SimpleNamespace(session=session),
+        })
+
+        self.assertTrue(self.check(1, SimpleNamespace(creator_id=3, borrower_id=2)))
+
+    def test_unassigned_staff_from_parent_org_cannot_access_child_ticket(self):
+        parent_org = SimpleNamespace(id=10, parent_id=None)
+        child_org = SimpleNamespace(id=20, parent_id=10)
+        manager = SimpleNamespace(
+            id=1,
+            personal_info=SimpleNamespace(org_id=10, org=parent_org),
+        )
+        borrower = SimpleNamespace(
+            id=2,
+            personal_info=SimpleNamespace(org_id=20, org=child_org),
+        )
+        self.context.update({
+            "_get_user_by_id": lambda user_id: {1: manager, 2: borrower}.get(user_id),
+            "_get_staff_org": lambda user: user.personal_info.org,
+            "_cash_advance_accounts_for_manager": lambda user: [],
+            "db": SimpleNamespace(session=SimpleNamespace(
+                get=lambda model, org_id: {10: parent_org, 20: child_org}.get(org_id)
+            )),
+        })
+
+        self.assertFalse(self.check(1, SimpleNamespace(creator_id=3, borrower_id=2)))
+
 if __name__ == "__main__":
     unittest.main()

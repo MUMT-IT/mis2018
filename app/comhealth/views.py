@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import csv
+import base64
 import datetime as dt_module
 import hashlib
 import io
@@ -9,17 +10,24 @@ import re
 import secrets
 import tempfile
 import time
+import threading
+import unicodedata
+import uuid
 import zipfile
+import xlsxwriter
+from xlsxwriter.utility import cell_autofit_width
 from functools import lru_cache
 from types import SimpleNamespace
 from collections import OrderedDict, defaultdict
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
-from urllib.parse import urljoin
+from urllib.parse import urljoin, quote
 
 import pandas as pd
 import requests
 import pytz
+import jwt
 from bahttext import bahttext
 from flask import (render_template, flash, redirect,
                    url_for, session, request, send_file, stream_with_context,
@@ -27,6 +35,7 @@ from flask import (render_template, flash, redirect,
 from flask_admin import BaseView, expose
 from flask_cors import cross_origin
 from flask_login import login_required, current_user
+from flask_principal import Permission
 from flask_mail import Message
 from flask_wtf.csrf import generate_csrf
 from itsdangerous.url_safe import URLSafeTimedSerializer as TimedJSONWebSignatureSerializer
@@ -43,7 +52,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (SimpleDocTemplate, Table, Image,
                                 Spacer, Paragraph, TableStyle, PageBreak, KeepTogether)
-from sqlalchemy import or_, case
+from sqlalchemy import or_, case, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import and_
@@ -71,9 +81,10 @@ from .video_admin import (
     visible_health_risk_issues,
 )
 from .models import *
-from ..e_sign_api import e_sign
+from ..e_sign_api import CertificateLoadError, e_sign, load_certificate_signer
 
 bangkok = pytz.timezone('Asia/Bangkok')
+comhealth_finance_permission = Permission(('finance', None, None))
 
 ALLOWED_EXTENSIONS = ['xlsx', 'xls']
 
@@ -221,6 +232,7 @@ def _inject_comhealth_admin_flags():
     return {
         'comhealth_admin_tools_visible': current_user.is_authenticated and admin_permission.can(),
         'comhealth_admin_menu_visible': current_user.is_authenticated and comhealth_admin_permission.can(),
+        'comhealth_finance_visible': current_user.is_authenticated and comhealth_finance_permission.can(),
         'comhealth_approve_lab_visible': current_user.is_authenticated and approve_lab_permission.can(),
     }
 
@@ -230,6 +242,222 @@ def _inject_comhealth_admin_flags():
 @comhealth_admin_permission.require(http_exception=403)
 def admin_menu():
     return render_template('comhealth/admin/comhealth_admin_menu.html')
+
+
+@comhealth.route('/admin/<any(profiles,groups):kind>/<int:item_id>/name', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def rename_test_set(kind, item_id):
+    model = ComHealthTestProfile if kind == 'profiles' else ComHealthTestGroup
+    item = model.query.get_or_404(item_id)
+    name = request.form.get('name', item.name or '').strip()
+    endpoint = 'comhealth.test_profile' if kind == 'profiles' else 'comhealth.test_group_index'
+    params = {'profile_id': item.id} if kind == 'profiles' else {'group_id': item.id}
+    if not name or len(name) > 64:
+        flash('กรุณาระบุชื่อความยาวไม่เกิน 64 ตัวอักษร', 'warning')
+    else:
+        item.name = name
+        if 'desc' in request.form:
+            item.desc = request.form.get('desc', '').strip() or None
+        db.session.commit()
+        flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+    return redirect(url_for(endpoint, **params))
+
+
+@comhealth.route('/admin/employment-types', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_employment_types():
+    message = ''
+    if request.method == 'POST':
+        try:
+            # Serialize code changes and creation of the fallback type.
+            db.session.execute(text('LOCK TABLE comhealth_customer_employment_types IN SHARE ROW EXCLUSIVE MODE'))
+            action = request.form.get('action')
+            employment_type = None
+            if action in ('update', 'delete'):
+                employment_type = ComHealthCustomerEmploymentType.query.filter_by(
+                    id=request.form.get('id', type=int)
+                ).with_for_update().first()
+                if employment_type is None:
+                    raise ValueError('ไม่พบประเภทการจ้าง กรุณาโหลดข้อมูลใหม่')
+            if action == 'delete':
+                if employment_type.emptype_id == '00':
+                    raise ValueError('ไม่สามารถลบประเภทการจ้างรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                fallback = ComHealthCustomerEmploymentType.query.filter_by(emptype_id='00').order_by(
+                    ComHealthCustomerEmploymentType.id
+                ).with_for_update().first()
+                if fallback is None:
+                    fallback = ComHealthCustomerEmploymentType(emptype_id='00', name='ไม่ระบุ')
+                    db.session.add(fallback)
+                    db.session.flush()
+                moved = ComHealthCustomer.query.filter_by(emptype_id=employment_type.id).update(
+                    {ComHealthCustomer.emptype_id: fallback.id}, synchronize_session=False
+                )
+                db.session.delete(employment_type)
+                message = 'ลบเรียบร้อยแล้ว ย้ายผู้รับบริการ {} รายไปยังประเภทการจ้างรหัส 00'.format(moved)
+            elif action in ('create', 'update'):
+                code = request.form.get('emptype_id', '').strip()
+                name = request.form.get('name', '').strip()
+                if not code or not name:
+                    raise ValueError('กรุณาระบุรหัสและชื่อประเภทการจ้าง')
+                if employment_type and employment_type.emptype_id == '00' and code != '00':
+                    raise ValueError('ไม่สามารถเปลี่ยนรหัส 00 ซึ่งใช้รองรับข้อมูลเดิม')
+                duplicate = ComHealthCustomerEmploymentType.query.filter_by(emptype_id=code)
+                if employment_type:
+                    duplicate = duplicate.filter(ComHealthCustomerEmploymentType.id != employment_type.id)
+                if duplicate.first():
+                    raise ValueError('รหัสประเภทการจ้างนี้มีอยู่แล้ว')
+                if employment_type is None:
+                    employment_type = ComHealthCustomerEmploymentType()
+                employment_type.emptype_id = code
+                employment_type.name = name
+                employment_type.finance_comment = request.form.get('finance_comment', '').strip() or None
+                db.session.add(employment_type)
+                message = 'บันทึกประเภทการจ้างเรียบร้อยแล้ว'
+            else:
+                raise ValueError('คำขอไม่ถูกต้อง')
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify(message=str(error)), 400
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาลองใหม่'), 409
+    types = ComHealthCustomerEmploymentType.query.order_by(
+        ComHealthCustomerEmploymentType.name, ComHealthCustomerEmploymentType.id
+    ).all()
+    rows = [{'id': item.id, 'emptype_id': item.emptype_id, 'name': item.name,
+             'finance_comment': item.finance_comment or ''}
+            for item in types]
+    if request.method == 'POST':
+        return jsonify(message=message, rows=rows)
+    return render_template('comhealth/admin/employment_types.html', rows=rows)
+
+
+@comhealth.route('/admin/containers', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_containers():
+    if request.method == 'POST':
+        action = request.form.get('action')
+        ajax_edit = request.headers.get('X-Requested-With') == 'XMLHttpRequest' and action in ('update', 'assign')
+        try:
+            if action == 'assign':
+                test = ComHealthTest.query.filter_by(id=request.form.get('test_id', type=int)).with_for_update().first_or_404()
+                selected_id = request.form.get('container_id', '')
+                container = None
+                if selected_id:
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                test.container = container
+            elif action in ('create', 'update', 'delete'):
+                container = ComHealthContainer()
+                if action != 'create':
+                    container = ComHealthContainer.query.filter_by(
+                        id=request.form.get('container_id', type=int)
+                    ).with_for_update().first_or_404()
+                if action == 'delete':
+                    if ComHealthTest.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้ยังผูกกับ Test', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    if ComHealthSpecimensCheckinRecord.query.filter_by(container_id=container.id).first():
+                        flash('ลบไม่ได้ Container นี้มีประวัติรับตัวอย่าง', 'warning')
+                        return redirect(url_for('comhealth.admin_containers'))
+                    db.session.delete(container)
+                else:
+                    name = request.form.get('name', '').strip()
+                    detail = request.form.get('detail', '').strip()
+                    volume = Decimal(request.form.get('volume', '').strip() or '0')
+                    if not name or len(name) > 64 or len(detail) > 64:
+                        raise ValueError('กรุณาระบุชื่อ Container และกรอกชื่อกับรายละเอียดเพิ่มเติมไม่เกิน 64 ตัวอักษร')
+                    if not volume.is_finite() or volume < 0:
+                        raise ValueError('กรุณาระบุปริมาตรเป็นตัวเลขตั้งแต่ 0 ขึ้นไป')
+                    container.name = name
+                    container.detail = detail or None
+                    container.desc = request.form.get('desc', '').strip() or None
+                    container.volume = volume
+                    container.group = request.form.get('group', '').strip() or None
+                    db.session.add(container)
+            else:
+                return jsonify(message='คำขอไม่ถูกต้อง'), 400
+            db.session.commit()
+            if ajax_edit:
+                counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                              .group_by(ComHealthTest.container_id).all())
+                return jsonify(message='บันทึกข้อมูลเรียบร้อยแล้ว',
+                               counts={str(key): value for key, value in counts.items() if key is not None},
+                               container={'id': container.id, 'name': container.name,
+                                          'detail': container.detail or ''} if container else None)
+            flash('บันทึกข้อมูลเรียบร้อยแล้ว', 'success')
+        except (ValueError, InvalidOperation) as error:
+            db.session.rollback()
+            message = str(error) if isinstance(error, ValueError) else 'กรุณาระบุปริมาตรให้ถูกต้อง'
+            if ajax_edit:
+                return jsonify(message=message), 400
+            flash(message, 'danger')
+        except IntegrityError:
+            db.session.rollback()
+            if ajax_edit:
+                return jsonify(message='บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลง กรุณาตรวจสอบอีกครั้ง'), 409
+            flash('บันทึกไม่สำเร็จ ข้อมูลมีการเปลี่ยนแปลงหรือยังมีรายการอ้างอิง กรุณาตรวจสอบอีกครั้ง', 'danger')
+        return redirect(url_for('comhealth.admin_containers'))
+    containers = ComHealthContainer.query.order_by(ComHealthContainer.name, ComHealthContainer.id).all()
+    tests = ComHealthTest.query.order_by(ComHealthTest.code, ComHealthTest.id).all()
+    test_counts = dict(db.session.query(ComHealthTest.container_id, db.func.count(ComHealthTest.id))
+                       .group_by(ComHealthTest.container_id).all())
+    history_counts = dict(db.session.query(ComHealthSpecimensCheckinRecord.container_id,
+                                           db.func.count(ComHealthSpecimensCheckinRecord.id))
+                          .group_by(ComHealthSpecimensCheckinRecord.container_id).all())
+    return render_template('comhealth/admin/containers.html', containers=containers, tests=tests,
+                           test_counts=test_counts, history_counts=history_counts)
+
+
+def _test_order_version(tests):
+    values = sorted((test.id, test.display_order, test.code, test.name) for test in tests)
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+@comhealth.app_template_filter('sorttest_display_order')
+def sort_test_items_by_display_order(items):
+    return sorted(items, key=lambda item: (
+        item.test.display_order == 0, item.test.display_order,
+        item.test.code or '', item.test.id, item.id
+    ))
+
+
+@comhealth.app_template_filter('sort_comhealth_by_name')
+def sort_comhealth_by_name(items):
+    return sorted(items, key=lambda item: ((item.name or '').casefold(), item.id))
+
+
+@comhealth.route('/admin/test-order', methods=['GET', 'POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def admin_test_order():
+    if request.method == 'POST':
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        ids = payload.get('ids')
+        if not isinstance(ids, list) or any(type(value) is not int for value in ids):
+            return jsonify(message='ข้อมูลลำดับไม่ถูกต้อง'), 400
+        tests = ComHealthTest.query.order_by(ComHealthTest.id).with_for_update().all()
+        if len(ids) != len(tests) or set(ids) != {test.id for test in tests}:
+            return jsonify(message='รายการ Test เปลี่ยนแปลง กรุณาโหลดหน้าใหม่ก่อนจัดลำดับ'), 409
+        if payload.get('version') != _test_order_version(tests):
+            return jsonify(message='ข้อมูลถูกแก้ไขระหว่างจัดลำดับ กรุณาโหลดหน้าใหม่'), 409
+        positions = {test_id: (index + 1) * 10 for index, test_id in enumerate(ids)}
+        for test in tests:
+            test.display_order = positions[test.id]
+        db.session.commit()
+        return jsonify(message='บันทึกลำดับเรียบร้อยแล้ว', version=_test_order_version(tests))
+    tests = ComHealthTest.query.order_by(
+        case((ComHealthTest.display_order == 0, 1), else_=0),
+        ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+    ).all()
+    return render_template('comhealth/admin/test_order.html', tests=tests, version=_test_order_version(tests))
 
 
 @comhealth.route('/admin/customers')
@@ -766,6 +994,44 @@ def approved_labno():
         customer_age=customer_age,
         service_date_display=service_date_display,
     )
+
+
+@comhealth.route('/api/temporary-result-api-test', methods=['POST'])
+@login_required
+@comhealth_admin_permission.require(http_exception=403)
+def temporary_result_api_test():
+    # Temporary local-only diagnostic; remove after testing.
+    if not current_app.debug or request.remote_addr not in ('127.0.0.1', '::1'):
+        return {'error': 'Not found'}, 404
+    payload = request.get_json(silent=True) or {}
+    service_no = str(payload.get('serviceNo') or '').strip()
+    email = str(payload.get('email') or '').strip()
+    key = payload.get('test')
+    if not re.fullmatch(r'\d{1,32}', service_no) or not re.fullmatch(r'[^\s/@]+@[^\s/@]+', email) or len(email) > 255:
+        return {'error': 'Invalid service number or email'}, 400
+    paths = {
+        'employee': f'/Employees/email/{quote(email, safe="")}',
+        'health_report': f'/HealthReports/approved/{service_no}',
+        'conditions': '/Conditions',
+        'interpretations': '/ConditionInterprets',
+    }
+    if not isinstance(key, str) or key not in paths:
+        return {'error': 'Invalid test'}, 400
+    started = time.perf_counter()
+    try:
+        response = _online_results_api_request('GET', paths[key])
+        result = {'status': response.status_code, 'ok': response.ok,
+                  'elapsedMs': round((time.perf_counter() - started) * 1000)}
+        return result
+    except requests.exceptions.SSLError:
+        error = 'ตรวจสอบ SSL certificate ไม่สำเร็จ'
+    except requests.exceptions.Timeout:
+        error = 'หมดเวลารอ API'
+    except Exception:
+        current_app.logger.exception('Temporary result API test failed')
+        error = 'เรียก API ไม่สำเร็จ ตรวจสอบ server log'
+    return {'status': None, 'ok': False, 'error': error,
+            'elapsedMs': round((time.perf_counter() - started) * 1000)}
 
 
 @comhealth.route('/api/services-by-service-prefix-customer')
@@ -1345,6 +1611,266 @@ def email_registration_general_public():
     return render_template('comhealth/email_registration_general_public.html')
 
 
+@comhealth.route('/thaid/callback', methods=['GET'])
+def thaid_callback():
+    """Receive the browser redirect from MUIT JWT's ThaiD client flow."""
+    return render_template('comhealth/thaid_callback.html')
+
+
+@comhealth.route('/email-registration/customers/<int:customer_id>/thaid-login')
+@login_required
+def thaid_login_start(customer_id):
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
+    if not gui_auth_key:
+        flash('MUIT ThaiD authentication is not configured on this server.', 'warning')
+        return redirect(url_for('comhealth.email_registration_general_public'))
+
+    # MUIT JWT documents correlationId as a UUID and echoes it in the callback.
+    correlation_id = str(uuid.uuid4())
+    now = dt_module.datetime.now(dt_module.timezone.utc)
+    auth_request = ComHealthThaiDAuthRequest(
+        correlation_id=correlation_id,
+        customer_id=customer.id,
+        expires_at=now + dt_module.timedelta(minutes=10),
+    )
+    db.session.add(auth_request)
+    db.session.commit()
+    correlation_fingerprint = hashlib.sha256(correlation_id.encode('utf-8')).hexdigest()[:12]
+    current_app.logger.warning(
+        'Started MUIT ThaiD auth request id=%s correlation_fingerprint=%s.',
+        auth_request.id,
+        correlation_fingerprint,
+    )
+
+    auth_url = 'https://jwt.mahidol.ac.th/thaid/v1/authen/{}'.format(quote(gui_auth_key, safe=''))
+    return redirect(auth_url + '?correlationId=' + quote(correlation_id, safe=''))
+
+
+@comhealth.route('/thaid/callback/complete', methods=['POST'])
+@login_required
+def thaid_callback_complete():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        current_app.logger.warning('MUIT ThaiD callback received an invalid JSON payload.')
+        return {'ok': False, 'message': 'ThaiD callback payload is invalid. Please restart the login.'}, 400
+
+    refresh_token = payload.get('token')
+    correlation_id = payload.get('correlationId')
+    refresh_token = refresh_token.strip() if isinstance(refresh_token, str) else ''
+    correlation_id = correlation_id.strip() if isinstance(correlation_id, str) else ''
+    if not refresh_token or len(refresh_token) > 8192 or not correlation_id:
+        current_app.logger.warning(
+            'MUIT ThaiD callback missing required fields (token_present=%s, correlation_present=%s, token_size_ok=%s).',
+            bool(refresh_token), bool(correlation_id), len(refresh_token) <= 8192,
+        )
+        return {
+            'ok': False,
+            'message': 'ThaiD did not return a usable token or correlation ID. Please restart the login.',
+        }, 400
+
+    now = dt_module.datetime.now(dt_module.timezone.utc)
+    auth_request = ComHealthThaiDAuthRequest.query.filter_by(
+        correlation_id=correlation_id,
+    ).first()
+    if not auth_request:
+        correlation_fingerprint = hashlib.sha256(correlation_id.encode('utf-8')).hexdigest()[:12]
+        current_app.logger.warning(
+            'MUIT ThaiD callback correlation was not found in persistent auth requests '
+            '(correlation_fingerprint=%s).',
+            correlation_fingerprint,
+        )
+        return {
+            'ok': False,
+            'message': 'ThaiD login request was not found. Please start ThaiD Login again.',
+        }, 400
+
+    customer_id = auth_request.customer_id
+    consumed = ComHealthThaiDAuthRequest.query.filter(
+        ComHealthThaiDAuthRequest.id == auth_request.id,
+        ComHealthThaiDAuthRequest.used_at.is_(None),
+        ComHealthThaiDAuthRequest.expires_at > now,
+    ).update(
+        {'used_at': now},
+        synchronize_session=False,
+    )
+    if consumed != 1:
+        db.session.rollback()
+        return {
+            'ok': False,
+            'message': 'ThaiD login request expired or has already been used. Please start again.',
+        }, 400
+    db.session.commit()
+
+    gui_auth_key = (os.getenv('MUIT_JWT_GUI_AUTH_KEY') or '').strip()
+    if not gui_auth_key:
+        return {
+            'ok': False,
+            'message': 'MUIT JWT authentication key is not configured.',
+        }, 503
+
+    package = base64.b64encode(
+        '{}.{}'.format(refresh_token, gui_auth_key).encode('utf-8')
+    ).decode('ascii')
+    try:
+        access_response = requests.get(
+            'https://jwt.mahidol.ac.th/v2/access',
+            headers={'package': package},
+            timeout=15,
+        )
+        access_response.raise_for_status()
+        access_data = access_response.json()
+        current_app.logger.warning(
+            'MUIT /v2/access response received (status=%s, content_type=%s, response_type=%s, response_keys=%s).',
+            access_response.status_code,
+            access_response.headers.get('Content-Type', 'unknown'),
+            type(access_data).__name__,
+            sorted(access_data.keys()) if isinstance(access_data, dict) else None,
+        )
+        claims = None
+        access_token = None
+        if isinstance(access_data, dict):
+            access_token = next(
+                (access_data.get(key) for key in ('tokenAccess', 'access_token', 'accessToken', 'token')
+                 if isinstance(access_data.get(key), str) and access_data.get(key)),
+                None,
+            )
+            profile_candidates = [access_data]
+            profile_candidates.extend(
+                access_data[key]
+                for key in ('user', 'profile', 'claims', 'data', 'userInfo', 'user_info')
+                if isinstance(access_data.get(key), dict)
+            )
+            claims = next(
+                (profile for profile in profile_candidates
+                 if re.fullmatch(r'\d{13}', str(profile.get('PID') or profile.get('pid') or '').strip())),
+                None,
+            )
+            if claims and claims.get('Service') not in (None, 'ThaID', 'ADFS:ThaID'):
+                raise ValueError('MUIT JWT response was not issued for ThaiD authentication')
+        elif isinstance(access_data, str):
+            access_token = access_data
+
+        if claims is None:
+            if not isinstance(access_token, str) or not access_token:
+                raise ValueError('MUIT JWT did not return an access token or PID profile')
+
+            header = jwt.get_unverified_header(access_token)
+            unverified_claims = jwt.decode(
+                access_token,
+                options={'verify_signature': False, 'verify_aud': False},
+            )
+            unverified_uid = str(unverified_claims.get('UID') or unverified_claims.get('uid') or '').strip()
+            unverified_pid = str(unverified_claims.get('PID') or unverified_claims.get('pid') or '').strip()
+            decoded_uid_for_log = None
+            try:
+                decoded_uid_for_log = base64.b64decode(unverified_uid, validate=True).decode('utf-8').strip()
+            except (ValueError, UnicodeDecodeError):
+                pass
+            uid_tail_candidate = decoded_uid_for_log[-13:][::-1] if decoded_uid_for_log else ''
+            masked_uid = (
+                '{}{}{}'.format(unverified_uid[:2], '*' * max(len(unverified_uid) - 4, 1), unverified_uid[-2:])
+                if len(unverified_uid) > 4 else ('*' * len(unverified_uid) if unverified_uid else None)
+            )
+            masked_decoded_uid = (
+                '{}{}{}'.format(
+                    decoded_uid_for_log[:2],
+                    '*' * max(len(decoded_uid_for_log) - 4, 1),
+                    decoded_uid_for_log[-2:],
+                )
+                if decoded_uid_for_log and len(decoded_uid_for_log) > 4
+                else ('*' * len(decoded_uid_for_log) if decoded_uid_for_log else None)
+            )
+            current_app.logger.warning(
+                'MUIT access-token payload diagnostic (signature_not_checked=true, algorithm=%s, claim_names=%s, service=%s, '
+                'access_type=%s, staff=%s, uid_masked=%s, uid_length=%s, uid_is_numeric=%s, '
+                'decoded_uid_masked=%s, decoded_uid_length=%s, tail_candidate_is_13_digits=%s, '
+                'uid_is_13_digits=%s, pid_is_13_digits=%s, email_count=%s).',
+                header.get('alg'),
+                sorted(unverified_claims.keys()),
+                unverified_claims.get('Service'),
+                unverified_claims.get('AccessType'),
+                unverified_claims.get('Staff'),
+                masked_uid,
+                len(unverified_uid),
+                unverified_uid.isdigit(),
+                masked_decoded_uid,
+                len(decoded_uid_for_log) if decoded_uid_for_log is not None else None,
+                bool(re.fullmatch(r'\d{13}', uid_tail_candidate)),
+                bool(re.fullmatch(r'\d{13}', unverified_uid)),
+                bool(re.fullmatch(r'\d{13}', unverified_pid)),
+                len(unverified_claims.get('Email', [])) if isinstance(unverified_claims.get('Email'), list) else None,
+            )
+            algorithm = header.get('alg')
+            if algorithm not in ('ES512', 'RS512'):
+                raise ValueError('Unexpected MUIT JWT signing algorithm')
+            claims = unverified_claims
+            if claims.get('Service') not in ('ThaID', 'ADFS:ThaID'):
+                raise ValueError('MUIT JWT token was not issued for ThaiD authentication')
+    except Exception:
+        current_app.logger.exception('MUIT ThaiD authentication callback failed.')
+        return {'ok': False, 'message': 'ThaiD authentication could not be verified.'}, 502
+
+    pid = str(claims.get('PID') or claims.get('pid') or '').strip()
+    if not re.fullmatch(r'\d{13}', pid):
+        uid = str(claims.get('UID') or claims.get('uid') or '').strip()
+        if uid:
+            try:
+                decoded_uid = base64.b64decode(uid, validate=True).decode('utf-8').strip()
+                reversed_uid_tail = decoded_uid[-13:][::-1]
+                if re.fullmatch(r'\d{13}', reversed_uid_tail):
+                    pid = reversed_uid_tail
+            except (ValueError, UnicodeDecodeError):
+                pass
+    if not re.fullmatch(r'\d{13}', pid):
+        return {
+            'ok': False,
+            'message': 'MUIT access token did not provide a PID claim or UID that decodes to 13 digits.',
+        }, 422
+
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    existing = ComHealthCustomer.query.filter(
+        ComHealthCustomer.pid == pid,
+        ComHealthCustomer.id != customer.id,
+    ).first()
+    if existing:
+        return {'ok': False, 'message': 'This PID is already linked to another customer.'}, 409
+    if customer.pid and customer.pid != pid:
+        return {'ok': False, 'message': 'This customer already has a different PID linked.'}, 409
+
+    customer.pid = pid
+    customer.verified_at = datetime.now(dt_module.timezone.utc)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return {'ok': False, 'message': 'Could not save the PID for this customer.'}, 409
+    return {'ok': True, 'message': 'ThaiD identity linked to the customer.'}
+
+
+@comhealth.route('/email-registration/customers/<int:customer_id>/thaid-revoke', methods=['POST'])
+@login_required
+def thaid_revoke_customer(customer_id):
+    """Clear the shared verification status while preserving the customer's PID."""
+    customer = ComHealthCustomer.query.get_or_404(customer_id)
+    mode = request.args.get('mode', 'public')
+    if not customer.verified_at:
+        return 'This client is not currently verified.', 409
+
+    customer.verified_at = None
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return 'Could not clear verification status.', 409
+
+    return render_template(
+        'comhealth/partials/email_registration_customer_row.html',
+        customer=customer,
+        mode=mode,
+    )
+
+
 @comhealth.route('/online-results/general-public', methods=('GET', 'POST'))
 def online_results_general_public():
     """Request a short-lived email link for public online results access."""
@@ -1775,6 +2301,7 @@ def send_email_registration_verification(customer_id):
         'customer_id': customer.id,
         'email': email,
         'email_hash': email_hash,
+        'verification_source': 'admin_qr_registration',
     })
     verify_url = url_for(
         'comhealth.verify_email_registration_email',
@@ -1861,6 +2388,8 @@ def verify_email_registration_email():
             customer = ComHealthCustomer.query.get(customer_id)
             if customer and email_hash == expected_hash:
                 customer.email = email
+                if token_data.get('verification_source') == 'admin_qr_registration':
+                    customer.verified_at = datetime.now(dt_module.timezone.utc)
                 db.session.add(customer)
                 db.session.commit()
                 status = 'success'
@@ -1882,6 +2411,7 @@ def verify_email_registration_email():
 
 @comhealth.route('/services/finance')
 @login_required
+@comhealth_finance_permission.require(http_exception=403)
 def finance_index():
     services = ComHealthService.query.all()
     services_data = []
@@ -2018,7 +2548,7 @@ def _paid_amount_for_record(record):
     ])
 
 
-def _comhealth_export_records_query(service_id):
+def _comhealth_export_records_query(service_id, checked_in_only=False):
     return (
         ComHealthRecord.query
         .execution_options(stream_results=True)
@@ -2030,12 +2560,12 @@ def _comhealth_export_records_query(service_id):
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.test),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.profile),
             selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.group),
-            selectinload(ComHealthRecord.receipts),
+            selectinload(ComHealthRecord.receipts).selectinload(ComHealthReceipt.invoices),
         )
         .filter(
             ComHealthRecord.service_id == service_id,
-            ComHealthRecord.labno.isnot(None),
-            ComHealthRecord.labno != ''
+            ComHealthRecord.checkin_datetime.isnot(None) if checked_in_only else ComHealthRecord.labno.isnot(None),
+            True if checked_in_only else ComHealthRecord.labno != ''
         )
         .order_by(ComHealthRecord.labno.asc(), ComHealthRecord.id.asc())
     )
@@ -2231,6 +2761,31 @@ def export_finance_test_items(service_id, schedule_date_thaiform):
 @login_required
 def export_finance_test_items_from_form(service_id):
     return export_finance_test_items(service_id, 'all')
+
+
+@comhealth.route('/services/<int:service_id>/finance/billing.xlsx', methods=['POST'])
+@login_required
+def export_billing_workbook(service_id):
+    from .billing_export import build_billing_workbook
+    service = ComHealthService.query.get_or_404(service_id)
+    records = list(_comhealth_export_records_query(service_id, checked_in_only=True))
+    prices = None
+    if service.prices_frozen_at:
+        prices = {entry.test_item_id: entry.unit_price for entry in service.frozen_test_prices}
+        missing = {item.id for record in records for item in record.ordered_tests if item.test and item.id not in prices}
+        if missing:
+            flash('ไม่สามารถ Export ได้ เนื่องจากไม่มีราคาที่ตรึงไว้สำหรับรายการตรวจ ID: {}'.format(', '.join(map(str, sorted(missing)))), 'danger')
+            return redirect(url_for('comhealth.finance_summary', service_id=service_id))
+    def receipt_link(record):
+        receipts = [receipt for receipt in record.receipts if receipt.code and not receipt.cancelled]
+        if len(receipts) == 1:
+            return url_for('comhealth.show_receipt_pdf', receipt_id=receipts[0].id, _external=True)
+        if receipts:
+            return url_for('comhealth.list_all_receipts', record_id=record.id, _external=True)
+        return None
+    output = build_billing_workbook(service, records, prices, _customer_citizen_id, _receipt_codes_for_record, receipt_link)
+    return send_file(output, download_name='comhealth_billing_{}.xlsx'.format(service_id),
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True)
 
 @comhealth.route('/services/<int:service_id>/finance/summary',methods=('GET', 'POST'))
 @login_required
@@ -2774,7 +3329,7 @@ def edit_record(record_id):
     all_order_profile = set([item.profile for item in record.ordered_tests if item.profile])
     all_order_group = set([item.group for item in record.ordered_tests if item.group])
     dic_con = {}
-    for item in record.ordered_tests:
+    for item in sort_test_items_by_display_order(record.ordered_tests):
         dic_con[item.test.name] = item.test.container.id
     return render_template('comhealth/record_summary.html',
                            record=record,
@@ -3008,11 +3563,18 @@ def cancel_checkin_record(record_id):
 
 @comhealth.route('/tests')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def test_index():
     profiles = ComHealthTestProfile.query.all()
     pf_schema = ComHealthTestProfileSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.profile_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.profile_id.isnot(None))
+                  .group_by(ComHealthTestItem.profile_id).all())
+    data = pf_schema.dump(profiles)
+    for profile in data:
+        profile['test_count'] = counts.get(profile['id'], 0)
     return render_template('comhealth/test_profile.html',
-                           profiles=pf_schema.dump(profiles))
+                           profiles=data)
 
 
 @comhealth.route('/test/groups')
@@ -3025,8 +3587,14 @@ def test_group_index(group_id=None):
 
     groups = ComHealthTestGroup.query.all()
     gr_schema = ComHealthTestGroupSchema(many=True)
+    counts = dict(db.session.query(ComHealthTestItem.group_id, db.func.count(ComHealthTestItem.id))
+                  .filter(ComHealthTestItem.group_id.isnot(None))
+                  .group_by(ComHealthTestItem.group_id).all())
+    data = gr_schema.dump(groups)
+    for group in data:
+        group['test_count'] = counts.get(group['id'], 0)
     return render_template('comhealth/test_group.html',
-                           groups=gr_schema.dump(groups))
+                           groups=data)
 
 
 @comhealth.route('/test/profiles/new', methods=['GET', 'POST'])
@@ -3189,7 +3757,10 @@ def group_test_menu(group_id=None):
     :return:
     '''
     if group_id:
-        tests = ComHealthTest.query.all()
+        tests = ComHealthTest.query.order_by(
+            case((ComHealthTest.display_order == 0, 1), else_=0),
+            ComHealthTest.display_order, ComHealthTest.code, ComHealthTest.id
+        ).all()
         t_schema = ComHealthTestSchema(many=True)
         form = TestListForm()
         group = ComHealthTestGroup.query.get(group_id)
@@ -3450,27 +4021,12 @@ def delete_service_group(service_id=None, group_id=None):
 
 
 def _get_service_specimen_containers(service_id):
-    containers = {}
-    profile_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(profile_service_assoc_table,
-              profile_service_assoc_table.c.profile_id == ComHealthTestItem.profile_id) \
-        .filter(profile_service_assoc_table.c.service_id == service_id) \
-        .all()
-    group_containers = db.session.query(ComHealthContainer) \
-        .join(ComHealthTest, ComHealthTest.container_id == ComHealthContainer.id) \
-        .join(ComHealthTestItem, ComHealthTestItem.test_id == ComHealthTest.id) \
-        .join(group_service_assoc_table,
-              group_service_assoc_table.c.group_id == ComHealthTestItem.group_id) \
-        .filter(group_service_assoc_table.c.service_id == service_id) \
-        .all()
-
-    for container in profile_containers + group_containers:
-        if container:
-            containers[container.id] = container
-
-    return sorted(containers.values(), key=lambda container: container.name or '')
+    return db.session.query(ComHealthContainer).select_from(ComHealthRecord) \
+        .join(ComHealthRecord.ordered_tests) \
+        .join(ComHealthTestItem.test) \
+        .join(ComHealthContainer, ComHealthTest.container_id == ComHealthContainer.id) \
+        .filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '') \
+        .distinct().order_by(ComHealthContainer.name, ComHealthContainer.id).all()
 
 
 @comhealth.route('/services/<int:service_id>/specimens-summary')
@@ -3480,10 +4036,31 @@ def summarize_specimens(service_id):
 
     columns = [{'data': 'labno', 'searchable': True}]
     headers = _get_service_specimen_containers(service_id)
+    checkin = ComHealthSpecimensCheckinRecord
+    required = db.session.query(
+        ComHealthRecord.id.label('record_id'),
+        ComHealthTest.container_id.label('container_id'),
+    ).select_from(ComHealthRecord).join(ComHealthRecord.ordered_tests).join(
+        ComHealthTestItem.test
+    ).filter(ComHealthRecord.service_id == service_id, ComHealthRecord.labno != '').distinct().subquery()
+    received = db.session.query(checkin.record_id, checkin.container_id).join(
+        ComHealthRecord, ComHealthRecord.id == checkin.record_id
+    ).filter(ComHealthRecord.service_id == service_id, checkin.checkin_datetime.isnot(None)).distinct().subquery()
+    counts = db.session.query(
+        required.c.container_id,
+        db.func.count(required.c.record_id),
+        db.func.count(received.c.record_id),
+    ).outerjoin(
+        received, and_(received.c.record_id == required.c.record_id,
+                       received.c.container_id == required.c.container_id)
+    ).group_by(
+        required.c.container_id
+    ).all()
     for ct in headers:
-        columns.append({'data': str(ct.id)})
+        columns.append({'data': str(ct.id), 'defaultContent': ''})
 
     return render_template('comhealth/specimens_checklist.html',
+                           container_counts={ct_id: (required, received) for ct_id, required, received in counts},
                            summary_date=datetime.now(tz=bangkok),
                            columns=columns,
                            headers=headers,
@@ -3506,31 +4083,130 @@ def get_specimens_summary_data(service_id):
     search = request.values.get('search[value]')
     if search:
         query = query.filter(ComHealthRecord.labno.like('%{}%'.format(search)))
-    filtered_count = query.count()
+    filtered_count = query.count() if search else total_count
 
     containers = _get_service_specimen_containers(service_id)
     records = query.options(
         selectinload(ComHealthRecord.ordered_tests)
-        .joinedload(ComHealthTestItem.test)
-        .joinedload(ComHealthTest.container)
+        .joinedload(ComHealthTestItem.test),
+        selectinload(ComHealthRecord.container_checkins)
     ).order_by(ComHealthRecord.labno).offset(start).limit(length)
 
     data = []
     for rec in records:
         if rec.labno:
             d = {'labno': rec.labno}
+            required_ids = {item.test.container_id for item in rec.ordered_tests if item.test}
+            received_ids = {entry.container_id for entry in rec.container_checkins
+                            if entry.checkin_datetime is not None}
             for ct in containers:
-                if ct.name in rec.container_set:
-                    d[
-                        str(ct.id)] = '''<td><span class="icon"><i class="fa-solid fa-circle-check has-text-success"></i></span></td>'''
-                else:
-                    d[str(ct.id)] = None
+                if ct.id not in required_ids:
+                    d[str(ct.id)] = ''
+                    continue
+                color, label = ('has-text-success', 'ส่งแล้ว') if ct.id in received_ids else ('has-text-grey', 'ยังไม่ส่ง')
+                d[str(ct.id)] = (f'<span class="icon {color}" role="img" aria-label="{label}" title="{label}">'
+                                 '<i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>')
             data.append(d)
     return jsonify({'data': data,
                     'recordsFiltered': filtered_count,
                     'recordsTotal': total_count,
                     'draw': request.values.get('draw', type=int),
                     })
+
+
+@comhealth.route('/services/<int:service_id>/specimens-summary.xlsx')
+@login_required
+def export_specimens_summary(service_id):
+    service = ComHealthService.query.get_or_404(service_id)
+    containers = _get_service_specimen_containers(service_id)
+    records = ComHealthRecord.query.filter(
+        ComHealthRecord.service_id == service_id,
+        ComHealthRecord.labno != ''
+    ).options(
+        selectinload(ComHealthRecord.ordered_tests).joinedload(ComHealthTestItem.test),
+        selectinload(ComHealthRecord.container_checkins)
+    ).order_by(ComHealthRecord.labno).all()
+
+    output = BytesIO()
+    workbook = xlsxwriter.Workbook(output, {'in_memory': True, 'strings_to_formulas': False,
+                                            'strings_to_urls': False})
+    sheet = workbook.add_worksheet('Specimens')
+    heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5', 'text_wrap': True,
+                                   'align': 'center', 'valign': 'vcenter', 'border': 1})
+    vertical_heading = workbook.add_format({'bold': True, 'bg_color': '#E8EEF5',
+                                            'rotation': 90, 'align': 'center',
+                                            'valign': 'vcenter', 'border': 1})
+    cell_style = {'border': 1, 'align': 'center', 'valign': 'vcenter'}
+    cell_format = workbook.add_format(cell_style)
+    received_format = workbook.add_format({**cell_style, 'font_color': '#18864B'})
+    pending_format = workbook.add_format({**cell_style, 'font_color': '#000000'})
+    pending_code_format = workbook.add_format({**cell_style, 'font_color': '#000000', 'text_wrap': True})
+    received_code_format = workbook.add_format({**cell_style, 'font_color': '#18864B', 'text_wrap': True})
+    status_container_ids = {7, 3, 1, 2, 11, 12}
+    last_col = max(1, len(containers))
+    title_format = workbook.add_format({'bold': True, 'text_wrap': True})
+    legend_format = workbook.add_format({'text_wrap': True})
+    sheet.merge_range(0, 0, 0, last_col, 'Location ' + str(service.location or ''), title_format)
+    sheet.set_row(0, 30)
+    service_date = service.date.strftime('%d/%m/%Y') if service.date else ''
+    sheet.merge_range(1, 0, 1, last_col, 'Service Date ' + service_date, title_format)
+    sheet.merge_range(2, 0, 2, last_col,
+                      '✓ ส่งแล้ว    ○ ยังไม่ส่ง    ช่องว่าง = ไม่มีรายการตรวจที่ใช้ Container นี้',
+                      legend_format)
+    sheet.set_row(2, 30)
+    header_row = 3
+    sheet.write_string(header_row, 0, 'Lab No.', heading)
+    widths = [cell_autofit_width('Lab No.')] + [0] * len(containers)
+    header_height = max((
+        cell_autofit_width(''.join(
+            char for char in (container.name or '').strip()
+            if unicodedata.category(char) not in ('Mn', 'Me')
+        )) for container in containers
+    ), default=0)
+    sheet.set_row(header_row, min(max(header_height * 0.75 + 18, 35), 409))
+    for col, container in enumerate(containers, 1):
+        sheet.write_string(header_row, col, container.name or '', vertical_heading)
+    for row, record in enumerate(records, header_row + 1):
+        short_labno = record.labno[-4:]
+        sheet.write_string(row, 0, short_labno, cell_format)
+        widths[0] = max(widths[0], cell_autofit_width(short_labno))
+        required = {item.test.container_id for item in record.ordered_tests if item.test}
+        received = {entry.container_id for entry in record.container_checkins if entry.checkin_datetime}
+        codes = defaultdict(set)
+        for item in record.ordered_tests:
+            if item.test and item.test.code:
+                codes[item.test.container_id].add(item.test.code)
+        for col, container in enumerate(containers, 1):
+            if container.id in required:
+                is_received = container.id in received
+                symbol = '✓' if is_received else '○'
+                if container.id not in status_container_ids:
+                    text = '\n'.join(symbol + ' ' + code for code in sorted(codes[container.id])) or symbol
+                    sheet.write_string(row, col, text,
+                                       received_code_format if is_received else pending_code_format)
+                else:
+                    text = symbol
+                    sheet.write_string(row, col, text,
+                                       received_format if is_received else pending_format)
+                widths[col] = max(widths[col], max(cell_autofit_width(line) for line in text.split('\n')))
+            else:
+                sheet.write_blank(row, col, None, cell_format)
+    for col, width in enumerate(widths):
+        sheet.set_column_pixels(col, col, min(max(width + 8, 35), 120))
+    sheet.freeze_panes(header_row + 1, 1)
+    sheet.autofilter(header_row, 0, header_row + len(records), len(containers))
+    sheet.set_paper(9)
+    sheet.set_landscape()
+    sheet.set_margins(0.25, 0.25, 0.3, 0.3)
+    sheet.fit_to_pages(1, 0)
+    sheet.repeat_rows(0, header_row)
+    sheet.print_area(0, 0, header_row + len(records), last_col)
+    sheet.print_black_and_white()
+    sheet.set_footer('หน้า &P / &N')
+    workbook.close()
+    output.seek(0)
+    return send_file(output, download_name=f'specimens_{service_id}.xlsx', as_attachment=True,
+                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 
 
 @comhealth.route('/services/<int:service_id>/containers/<int:container_id>/check_multi_container', methods=['POST'])
@@ -3608,13 +4284,41 @@ def list_tests_in_container(service_id, container_id):
                     tests[rec].append(test_item.test.code)
         records = sorted(tests.keys(), key=lambda x: x.labno)
         for rec1 in records:
-            if rec1.get_container_checkin(container.id):
+            if any(checkin.container_id == container.id and checkin.checkin_datetime
+                   for checkin in rec1.container_checkins):
                 checkincount += 1
     else:
         flash('The service no longer exists.', 'danger')
     return render_template('comhealth/container_tests.html',
                            records=records, tests=tests,
                            service=service, container=container, labnocount=len(records), checkincount=checkincount)
+
+
+@comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/status', methods=['POST'])
+@login_required
+def set_container_status(service_id, record_id, container_id):
+    record = ComHealthRecord.query.filter_by(id=record_id, service_id=service_id).with_for_update().first_or_404()
+    if not record.checkin_datetime or not any(
+        item.test and item.test.container_id == container_id for item in record.ordered_tests
+    ):
+        return jsonify({'message': 'ไม่พบรายการตรวจที่ใช้ Container นี้'}), 400
+    status = request.form.get('received')
+    if status not in ('yes', 'no'):
+        return jsonify({'message': 'สถานะไม่ถูกต้อง'}), 400
+    entries = ComHealthSpecimensCheckinRecord.query.filter_by(
+        record_id=record.id, container_id=container_id
+    ).all()
+    checked_at = None
+    if status == 'yes':
+        checked_at = datetime.now(tz=bangkok)
+        entry = entries.pop(0) if entries else ComHealthSpecimensCheckinRecord(record.id, container_id, checked_at)
+        entry.checkin_datetime = checked_at
+        db.session.add(entry)
+    for entry in entries:
+        db.session.delete(entry)
+    db.session.commit()
+    return jsonify({'received': status == 'yes',
+                    'checked_at': checked_at.strftime('%d/%m/%Y %H:%M:%S') if checked_at else ''})
 
 
 @comhealth.route('/services/<int:service_id>/records/<int:record_id>/containers/<int:container_id>/check')
@@ -3701,6 +4405,7 @@ def scan_container(service_id, container_id):
 
 @comhealth.route('/organizations')
 @login_required
+@comhealth_admin_permission.require(http_exception=403)
 def list_orgs():
     org_schema = ComHealthOrgSchema(many=True)
     orgs = ComHealthOrg.query.all()
@@ -3943,11 +4648,26 @@ def export_csv_page(service_id):
 # TODO: export the price of tests
 
 @comhealth.route('/services/<int:service_id>/to-csv', methods=['POST'])
+@comhealth.route('/services/<int:service_id>/checkin-results', methods=['GET', 'POST'], endpoint='checkin_results')
 @login_required
 def export_csv(service_id):
     # TODO: add employment types (number)
     # TODO: add organization + dept + unit
     service = ComHealthService.query.get_or_404(service_id)
+    web_results = request.endpoint == 'comhealth.checkin_results'
+    checkin_dates = []
+    if web_results:
+        local_date = db.func.date(db.func.timezone('Asia/Bangkok', ComHealthRecord.checkin_datetime))
+        checkin_dates = [row[0] for row in db.session.query(local_date).filter(
+            ComHealthRecord.service_id == service_id,
+            ComHealthRecord.labno.isnot(None),
+            ComHealthRecord.labno != '',
+            ComHealthRecord.checkin_datetime.isnot(None)
+        ).distinct().order_by(local_date.desc()).all()]
+    if web_results and request.method == 'GET':
+        return render_template('comhealth/checkin_results.html', service=service, rows=None,
+                               checkin_dates=checkin_dates,
+                               selected_date=checkin_dates[0].isoformat() if checkin_dates else '')
     export_date = request.form.get('export_date', '').strip()
     selected_date = None
     if export_date:
@@ -3959,7 +4679,14 @@ def export_csv(service_id):
                 continue
         if selected_date is None:
             flash('รูปแบบวันที่ไม่ถูกต้อง', 'warning')
-            return redirect(url_for('comhealth.export_csv_page', service_id=service_id))
+            return redirect(url_for('comhealth.checkin_results' if web_results else 'comhealth.export_csv_page',
+                                    service_id=service_id))
+    if web_results and selected_date is None:
+        flash('กรุณาเลือกวันที่', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
+    if web_results and selected_date not in checkin_dates:
+        flash('ไม่พบข้อมูล check-in ในวันที่เลือก', 'warning')
+        return redirect(url_for('comhealth.checkin_results', service_id=service_id))
 
     def _to_bangkok(dt):
         if not dt:
@@ -4055,6 +4782,38 @@ def export_csv(service_id):
             u'{}'.format(reason),
             u'{}'.format(local_checkin.strftime('%Y-%m-%d %H:%M:%S') if local_checkin else ''),
         ]
+
+    if web_results:
+        test_column = headers.index('tests')
+        web_headers = [headers[0], 'Profile', 'Group'] + headers[1:test_column] + headers[test_column + 1:]
+        rows = []
+        for record in query.yield_per(1000):
+            row = _serialize_row(record)
+            row[1] = record.customer.hn or '' if record.customer else ''
+            ordered_items = sorted(
+                (item for item in record.ordered_tests if item.test),
+                key=lambda item: (item.test.display_order == 0, item.test.display_order,
+                                  item.test.code or '', item.test.id, item.id)
+            )
+            profile_codes = ','.join(item.test.code for item in ordered_items
+                                     if item.profile_id is not None and item.test and item.test.code)
+            group_codes = ','.join(item.test.code for item in ordered_items
+                                   if item.group_id is not None and item.test and item.test.code)
+            row = [row[0], profile_codes, group_codes] + row[1:test_column] + row[test_column + 1:]
+            rows.append(row)
+        if request.form.get('output') == 'csv':
+            buffer = io.StringIO()
+            buffer.write('\ufeff')
+            writer = csv.writer(buffer, lineterminator='\n')
+            writer.writerow(web_headers)
+            writer.writerows(rows)
+            filename = 'checkin_results_{}_{}.csv'.format(service_id, selected_date.strftime('%Y%m%d'))
+            response = current_app.response_class(buffer.getvalue(), mimetype='text/csv; charset=utf-8')
+            response.headers['Content-Disposition'] = 'attachment; filename="{}"'.format(filename)
+            return response
+        return render_template('comhealth/checkin_results.html', service=service,
+                               headers=web_headers, rows=rows, checkin_dates=checkin_dates,
+                               selected_date=selected_date.isoformat())
 
     def _stream_csv():
         rows_per_chunk = 500
@@ -4685,23 +5444,29 @@ def confirm_cancel_receipt(receipt_id):
 @login_required
 def cancel_receipt(receipt_id):
     receipt = ComHealthReceipt.query.get(receipt_id)
-    if receipt.pdf_file:
-        buffer = generate_receipt_pdf(receipt, sign=True, cancel=True)
-        try:
-            sign_pdf = e_sign(buffer, request.form.get('password'),
+    password = request.form.get('password')
+
+    def show_error(message):
+        return render_template('comhealth/confirm_cancel_receipt.html', receipt=receipt,
+                               passphrase_error=message)
+
+    if not password:
+        return show_error('กรอก Passphrase ไม่ถูกต้อง')
+    try:
+        if receipt.pdf_file:
+            buffer = generate_receipt_pdf(receipt, sign=True, cancel=True)
+            sign_pdf = e_sign(buffer, password,
                               include_image=False,
                               sig_field_name='cancel', message=f'ยกเลิก {receipt.code}')
-        except (ValueError, AttributeError) as e:
-            raise e
-            flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-        else:
             receipt.pdf_file = sign_pdf.read()
-            sign_pdf.seek(0)
-            receipt.cancelled = True
-            receipt.cancel_comment = request.form.get('comment')
-    else:
-        receipt.cancelled = True
-        receipt.cancel_comment = request.form.get('comment')
+        else:
+            load_certificate_signer(password)
+    except CertificateLoadError:
+        return show_error('กรอก Passphrase ไม่ถูกต้อง')
+    except (ValueError, AttributeError):
+        return show_error('ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบใบรับรอง')
+    receipt.cancelled = True
+    receipt.cancel_comment = request.form.get('comment')
     db.session.add(receipt)
     db.session.commit()
     return redirect(url_for('comhealth.list_all_receipts',
@@ -5376,32 +6141,23 @@ def export_receipt_pdf(receipt_id):
             return resp
     elif request.method == 'POST':
         password = request.form.get('password')
+        if not password:
+            return 'กรอก Passphrase ไม่ถูกต้อง'
         receipt = ComHealthReceipt.query.get(receipt_id)
-        if receipt.pdf_file is None:
-            buffer = generate_receipt_pdf(receipt, sign=True)
-            try:
-                sign_pdf = e_sign(buffer, password, include_image=False, sig_field_name='original')
-            except (ValueError, AttributeError):
-                flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-            else:
-                receipt.pdf_file = sign_pdf.read()
-                sign_pdf.seek(0)
-                db.session.add(receipt)
-                db.session.commit()
-        else:
-            buffer = generate_receipt_pdf(receipt, sign=True)
-            try:
-                sign_pdf = e_sign(buffer, password,
-                                  include_image=False,
-                                  sig_field_name='copy')
-            except (ValueError, AttributeError):
-                flash("ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบรหัสผ่าน", "danger")
-            else:
-                receipt.pdf_file = sign_pdf.read()
-                receipt.copy_number += 1
-                sign_pdf.seek(0)
-                db.session.add(receipt)
-                db.session.commit()
+        is_copy = receipt.pdf_file is not None
+        buffer = generate_receipt_pdf(receipt, sign=True)
+        try:
+            sign_pdf = e_sign(buffer, password, include_image=False,
+                              sig_field_name='copy' if is_copy else 'original')
+        except CertificateLoadError:
+            return 'กรอก Passphrase ไม่ถูกต้อง'
+        except (ValueError, AttributeError):
+            return 'ไม่สามารถลงนามดิจิทัลได้ โปรดตรวจสอบใบรับรอง'
+        receipt.pdf_file = sign_pdf.read()
+        if is_copy:
+            receipt.copy_number += 1
+        db.session.add(receipt)
+        db.session.commit()
         response = make_response()
         response.headers['HX-Refresh'] = 'true'
         return response
@@ -5538,26 +6294,24 @@ def cmslis_email(email):
         if email.strip().lower() != session_email:
             return '<tr><td colspan="2" class="has-text-centered">Unauthorized</td></tr>', 403
 
-    response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
+    try:
+        response = _online_results_api_request(
+            'GET', f'/Employees/email/{quote(email, safe="")}/services'
+        )
+        if response.status_code == 404:
+            return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get('services'), list):
+            raise ValueError('Unexpected employee services response')
+    except (requests.RequestException, ValueError):
+        current_app.logger.exception('Unable to load online result service history')
+        return '<tr><td colspan="2" class="has-text-centered has-text-danger">ไม่สามารถโหลดประวัติการตรวจได้ กรุณาลองใหม่อีกครั้ง</td></tr>'
 
-    if response_employee.status_code != 200:
-        return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
-
-    employee = response_employee.json()
-
-    employee_dob = employee.get("birthDate")
-
-    cmscode = employee.get("cmsCode")
-    if not cmscode:
-        return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
-
-
-    # service วันที่ตรวจ
-    response_services = _online_results_api_request('GET', f'/Employees/{cmscode}/services')
-    services = response_services.json()
+    employee_dob = payload.get('birthDate')
 
     html = ""
-    data = services.get("data", [])
+    data = payload['services']
 
     if not data:
         return '<tr><td colspan="2" class="has-text-centered">ไม่พบข้อมูล</td></tr>'
@@ -5573,7 +6327,7 @@ def cmslis_email(email):
         #อายุตามวันที่ตรวจ
         birth_date = parse_cmslis_birth_date(employee_dob)
         if birth_date:
-            service_date = datetime.strptime(servicedate, "%Y-%m-%dT%H:%M:%S").date()
+            service_date = dt.date()
             age = service_date.year - birth_date.year - (
                     (service_date.month, service_date.day) < (birth_date.month, birth_date.day)
             )
@@ -5689,10 +6443,14 @@ def customer_result(serviceNo, email, servicedate, age=None):
     age_for_api = age if age and str(age).isdigit() else 0
     age_display = age if age and str(age).isdigit() else '-'
     ui = get_health_risk_copy(current_lang)
+    employee_context = TimedJSONWebSignatureSerializer(
+        current_app.config['SECRET_KEY'], salt='comhealth-result-employee-context'
+    ).dumps({'serviceNo': str(serviceNo), 'email': email.lower(), 'sex': employee.get('sex')})
 
     return render_template(
         'comhealth/result.html',
         employee=employee,
+        employee_context=employee_context,
         employee_email=email,
         servicedate_thai=servicedate_thai,
         servicedate_iso=servicedate,
@@ -5813,41 +6571,79 @@ def health_risk_result(serviceNo, email, servicedate, age=None):
     )
 
 
-@lru_cache(maxsize=128)
+_health_report_lock = threading.Lock()
+_health_report_cache = {}
+
+
+def _approved_health_report(service_no):
+    """Share a short-lived approved report across simultaneous page requests."""
+    cache_key = str(service_no)
+    with _health_report_lock:
+        now = time.monotonic()
+        cached = _health_report_cache.get(cache_key)
+        if cached and cached[0] > now:
+            return cached[1]
+        response = _online_results_api_request('GET', f'/HealthReports/approved/{cache_key}')
+        response.raise_for_status()
+        report = response.json()
+        if not isinstance(report, dict) or not isinstance(report.get('labs'), list):
+            raise ValueError('Unexpected approved health report format')
+        if str(report.get('serviceNo', '')) != cache_key:
+            raise ValueError('Approved health report service number mismatch')
+        labs = []
+        for item in report['labs']:
+            if not isinstance(item, dict):
+                raise ValueError('Unexpected approved lab result format')
+            row = dict(item)
+            if row.get('isApproved') is False:
+                row['testResult'] = 'Pending approval'
+                row['previousResult1'] = None
+                row['previousResult2'] = None
+            labs.append(row)
+        physical = dict(report.get('physicalExam') or {})
+        systolic, diastolic = physical.get('systolic'), physical.get('diastolic')
+        if systolic is not None and diastolic is not None and '/' not in str(systolic):
+            physical['systolic'] = f'{systolic}/{diastolic}'
+        xray = dict(report.get('xray') or {})
+        if xray.get('isApproved') is False:
+            xray.update(status='Pending approval', chest='Pending approval')
+        elif not xray:
+            xray['status'] = 404
+        elif not xray.get('status'):
+            xray['status'] = xray.get('chest') or '-'
+        normalized = {'labs': labs, 'physical': physical, 'xray': xray}
+        _health_report_cache.clear()
+        _health_report_cache[cache_key] = (time.monotonic() + 2, normalized)
+        return normalized
+
+
 def _load_health_risk_bundle(serviceNo, email, servicedate, age, current_lang):
-    response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
-    employee = response_employee.json()
+    employee = None
+    employee_context = request.args.get('employee_context')
+    if employee_context:
+        try:
+            context = TimedJSONWebSignatureSerializer(
+                current_app.config['SECRET_KEY'], salt='comhealth-result-employee-context'
+            ).loads(employee_context, max_age=1800)
+            if context.get('serviceNo') == str(serviceNo) and context.get('email') == email.lower():
+                employee = {'sex': context.get('sex')}
+        except Exception:
+            current_app.logger.warning('Invalid online result employee context')
+    if employee is None:
+        response_employee = _online_results_api_request('GET', f'/Employees/email/{email}')
+        employee = response_employee.json()
 
     age_for_api = age if age and str(age).isdigit() else 0
 
-    try:
-        response_lab = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab_payload = response_lab.json()
-    except Exception:
-        lab_payload = {"data": []}
-
-    try:
-        response_physical = _online_results_api_request('GET', f'/physical-approved/{serviceNo}')
-        physical = response_physical.json()
-    except Exception:
+    health_report = _approved_health_report(serviceNo)
+    physical = health_report['physical']
+    if physical.get('isApproved') is False:
         physical = {}
-
-    try:
-        response_waist = _online_results_api_request('GET', f'/Questionares/waistline/{serviceNo}')
-        waistline_payload = response_waist.json()
-    except Exception:
-        waistline_payload = {}
-
-    physical = {
-        **physical,
-        "waistline": waistline_payload.get("waistline", ""),
-    }
-
-    lab_rows = lab_payload if isinstance(lab_payload, list) else lab_payload.get("data", [])
+    lab_rows = health_report['labs']
     report = build_health_risk_report(
         rows=lab_rows,
         physical=physical,
-        question=waistline_payload,
+        question={'waistline': physical.get('waistline')},
         age=age_for_api,
         gender=employee.get("sex"),
         lang=current_lang,
@@ -5938,8 +6734,7 @@ def employee_physical(serviceNo):
         return access_response
     'phyical น้ำหนัก ส่วนสูง'
     try:
-        reponse_physical = _online_results_api_request('GET', f'/physical-approved/{serviceNo}')
-        physical = reponse_physical.json()
+        physical = _approved_health_report(serviceNo)['physical']
     except:
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
@@ -5974,18 +6769,12 @@ def employee_physical(serviceNo):
             f'<span id="bp_inp" hx-swap-oob="true">{pending_html}</span>'
         )
 
-    try:
-        reponse_waist = _online_results_api_request('GET', f'/Questionares/waistline/{serviceNo}')
-        question = reponse_waist.json()
-    except:
-        return '<tr><td colspan="4">Error loading data</td></tr>'
-
     weight = physical.get("weight","")
     height = physical.get("height","")
     heartrate = physical.get("heartRate","")
     systolic = physical.get("systolic","")
     comment = physical.get("comment","")
-    waistline = physical.get("waistline") or question.get("waistline", "")
+    waistline = physical.get("waistline", "")
     if not waistline:
         waistline = '-'
 
@@ -6062,9 +6851,10 @@ def employee_lab(serviceNo, age, gender):
         return access_response
 
     try:
-        response = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab = response.json()
-    except:
+        health_report = _approved_health_report(serviceNo)
+        lab = health_report['labs']
+    except Exception:
+        current_app.logger.exception('Unable to load approved lab results for serviceNo=%s', serviceNo)
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
     html = ""
@@ -6128,7 +6918,7 @@ def employee_lab(serviceNo, age, gender):
                 previous_date2=format_service_no_date(row.get("previousServiceNo2")),
                 current_lang=current_lang,
             )
-    html += xray_result(serviceNo, current_lang)
+    html += _render_xray_result(health_report['xray'], current_lang)
     html += f'<div id="loader-overlay" class="hidden" hx-swap-oob="true"></div>'
 
     return html
@@ -6141,11 +6931,7 @@ def employee_lab_interpretation(serviceNo, age, gender):
         return access_response
     current_lang = (request.args.get('lang', 'th') or 'th').lower()
     try:
-        response = _online_results_api_request(
-            'GET',
-            f'/Labs/service/test-details-approved/{serviceNo}',
-        )
-        lab = response.json()
+        lab = _approved_health_report(serviceNo)['labs']
     except Exception:
         current_app.logger.exception(
             'Unable to load lab interpretation for serviceNo=%s', serviceNo
@@ -6500,8 +7286,7 @@ def testspecial(serviceNo, gender, age):
     if access_response:
         return access_response
     try:
-        response = _online_results_api_request('GET', f'/Labs/service/test-details-approved/{serviceNo}')
-        lab = response.json()
+        lab = _approved_health_report(serviceNo)['labs']
     except:
         return '<tr><td colspan="4">Error loading data</td></tr>'
 
@@ -6574,14 +7359,17 @@ def xray_result(serviceNo, current_lang=None):
     access_response = _require_online_results_access()
     if access_response:
         return access_response
-    reponse_xray = _online_results_api_request('GET', f'/xray-approved/{serviceNo}')
-    xray =  reponse_xray.json()
+    xray = _approved_health_report(serviceNo)['xray']
+    if current_lang is None:
+        current_lang = (request.args.get('lang', 'th') or 'th').lower()
+    return _render_xray_result(xray, current_lang)
+
+
+def _render_xray_result(xray, current_lang):
     status = xray.get("status")
     chest = xray.get("chest")
     isnormal = xray.get("normal")
 
-    if current_lang is None:
-        current_lang = (request.args.get('lang', 'th') or 'th').lower()
     status_is_pending = str(status or '').strip().lower() == 'pending approval'
     chest_is_pending = str(chest or '').strip().lower() == 'pending approval'
     if status == 404:

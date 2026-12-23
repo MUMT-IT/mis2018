@@ -994,6 +994,11 @@
                   <i class="bi bi-people-fill me-2"></i> ตั้งค่าผู้จัดการบัญชีเงินยืม
                 </a>
               </li>
+              <li class="nav-item">
+                <a href="{{ url_for('advance_payment.petty_cash_settings') }}#tab-current-budget" class="nav-link nav-subitem {% if request.endpoint == 'advance_payment.petty_cash_settings' %}active{% endif %}">
+                  <i class="bi bi-people-fill me-2"></i> ตั้งค่าผู้จัดการบัญชีเงินสดย่อย
+                </a>
+              </li>
             {% endif %}
 
             {% if session.get('advance_payment_system') == 'petty_cash' %}
@@ -1158,6 +1163,14 @@
           {% block content %}{% endblock %}
         </div>
       </main>
+      {% if config['DEBUG'] %}
+        <div class="container-fluid px-4 pb-4">
+          <div class="alert alert-warning mb-0" role="status">
+            <strong>DEBUG MODE</strong>
+            <span class="ms-2"><strong>Template file:</strong> {{ self._TemplateReference__context.name }}</span>
+          </div>
+        </div>
+      {% endif %}
     </div>
 
     <div class="modal fade text-start" id="appPopupModal" tabindex="-1" aria-labelledby="appPopupModalTitle" aria-describedby="appPopupModalMessage" aria-hidden="true">

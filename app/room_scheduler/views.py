@@ -1257,6 +1257,66 @@ def show_event_detail(event_id=None):
         return 'No event ID specified.'
 
 
+@room.route('/events/resend-participant-email/<int:event_id>', methods=['POST'])
+@login_required
+def resend_participant_email(event_id):
+    event = RoomEvent.query.get_or_404(event_id)
+    is_htmx = request.headers.get('HX-Request') == 'true'
+
+    def respond(message, category='success', status=200):
+        if is_htmx:
+            response = make_response(
+                render_template('scheduler/partials/resend_email_result.html', message=message, category=category),
+                status,
+            )
+            return response
+        flash(message, category)
+        return redirect(url_for('room.show_event_detail', event_id=event.id))
+
+    if event.creator != current_user:
+        if is_htmx:
+            return respond('You are not allowed to resend this email.', 'danger', 403)
+        abort(403)
+
+    if not event.participants:
+        return respond('รายการนี้ยังไม่มีรายชื่อผู้เข้าร่วม', 'warning', 400)
+
+    if event.cancelled_at:
+        return respond('ไม่สามารถส่งอีเมลสำหรับรายการที่ยกเลิกแล้ว', 'warning', 400)
+
+    participant_emails = [
+        f'{participant.email}@mahidol.ac.th'
+        for participant in event.participants
+        if getattr(participant, 'email', None)
+    ]
+    if not participant_emails:
+        return respond('ไม่พบอีเมลของผู้เข้าร่วมที่สามารถส่งได้', 'warning', 400)
+
+    start = event.start if event.start.tzinfo else localtz.localize(event.start)
+    end = event.end if event.end.tzinfo else localtz.localize(event.end)
+    category = event.category.category if event.category else ''
+    title = f'แจ้งนัดหมาย{category}'
+    message = f'ท่านได้รับเชิญให้เข้าร่วม {event.title}'
+    message += f' เวลา {start.astimezone(localtz).strftime("%d/%m/%Y %H:%M")} - {end.astimezone(localtz).strftime("%d/%m/%Y %H:%M")}'
+    message += f' ณ ห้อง {_room_names(_event_rooms(event))} {event.room.location}'
+    message += '\n\nขอความอนุเคราะห์เข้าร่วมในวันและเวลาดังกล่าว'
+
+    try:
+        if current_app.debug:
+            print(message)
+        else:
+            send_mail(
+                participant_emails,
+                title,
+                message,
+                attachments=_build_room_event_attachment(event),
+            )
+    except Exception:
+        current_app.logger.exception('Failed to resend participant email for event %s', event.id)
+        return respond('ส่งอีเมลไม่สำเร็จ กรุณาลองอีกครั้ง', 'danger', 500)
+    return respond('ส่งอีเมลแจ้งผู้เข้าร่วมอีกครั้งเรียบร้อยแล้ว')
+
+
 def _participant_meeting_title(event):
     meeting_title = (event.title or '').strip()
     if 'ประชุม' not in meeting_title:
@@ -1780,6 +1840,17 @@ def edit_detail(event_id):
     old_booking = event.booking
     old_start = arrow.get(event.start, 'Asia/Bangkok').datetime
     old_end = arrow.get(event.end, 'Asia/Bangkok').datetime
+    old_food_request = (
+        event.is_refreshment,
+        event.refreshment,
+        event.snack,
+        event.lunch,
+        event.refreshment_detail,
+        event.cost_center_id,
+        event.iocode_id,
+        event.product_code_id,
+    )
+    old_additional_needs = event.note
     old_repeat_end = arrow.get(event.repeat_end, 'Asia/Bangkok').date() if event.repeat_end else None
     repeat_end = arrow.get(event.repeat_end, 'Asia/Bangkok').date() if event.repeat_end else None
     complaints = ComplaintRecord.query.filter(ComplaintRecord.topic.has(ComplaintTopic.code.in_(['room', 'runied'])),
@@ -1808,6 +1879,18 @@ def edit_detail(event_id):
         event.end = event_end
         event.updated_at = arrow.now('Asia/Bangkok').datetime
         event.updated_by = current_user.id
+        schedule_changed = event_start != old_start or event_end != old_end
+        food_request_changed = old_food_request != (
+            event.is_refreshment,
+            event.refreshment,
+            event.snack,
+            event.lunch,
+            event.refreshment_detail,
+            event.cost_center_id,
+            event.iocode_id,
+            event.product_code_id,
+        )
+        additional_needs_changed = event.note != old_additional_needs
         if not form.is_refreshment.data:
             event.refreshment = 0
             event.refreshment_detail = None
@@ -1860,7 +1943,7 @@ def edit_detail(event_id):
         else:
             db.session.commit()
 
-        if event.participants and event.notify_participants:
+        if schedule_changed and event.participants and event.notify_participants:
             participant_emails = [f'{account.email}@mahidol.ac.th' for account in event.participants]
             title = f'แจ้งแก้ไขการนัดหมาย{event.category}'
             message = f'ท่านได้รับเชิญให้เข้าร่วม {event.title}'
@@ -1901,6 +1984,15 @@ def edit_detail(event_id):
                         sent_ids.add(coord.id)
                     except LineBotApiError:
                         pass
+
+            if food_request_changed or additional_needs_changed:
+                coordinator_emails = list(dict.fromkeys(
+                    f'{coord.email}@mahidol.ac.th'
+                    for coord in coordinators
+                    if coord and coord.email
+                ))
+                if coordinator_emails:
+                    send_mail(coordinator_emails, f'แจ้งแก้ไขรายละเอียดการจองห้อง {event.title}', msg)
         else:
             print(msg, event.room.coordinator)
 

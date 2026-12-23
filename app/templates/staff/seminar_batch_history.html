@@ -16,9 +16,32 @@
                 </a>
             </div>
         </div>
+        <form method="get" class="box">
+            <div class="columns is-vcentered is-multiline">
+                <div class="column is-one-quarter">
+                    <label class="label" for="fiscal-year">ปีงบประมาณ</label>
+                    <div class="select is-fullwidth">
+                        <select id="fiscal-year" name="fiscal_year">
+                            {% for year in fiscal_year_options %}
+                                <option value="{{ year }}" {% if year == fiscal_year %}selected{% endif %}>
+                                    {{ year + 543 }}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="column is-full-mobile is-narrow-tablet">
+                    <label class="label is-hidden-mobile">&nbsp;</label>
+                    <button type="submit" class="button is-info">
+                        <span class="icon"><i class="fas fa-search"></i></span>
+                        <span>ค้นหา</span>
+                    </button>
+                </div>
+            </div>
+        </form>
         <div class="columns">
             <div class="column">
-                <table class="table is-fullwidth is-striped is-hoverable">
+                <table class="table is-fullwidth is-striped is-hoverable" id="myseminarTable">
                     <thead>
                     <tr>
                         <th>วันที่บันทึก</th>
@@ -50,6 +73,48 @@
                 </table>
             </div>
         </div>
+        <div class="column">
+            <h1 class="title">ประวัติการบันทึกของบุคลากรในหน่วยงานทั้งหมด</h1>
+        </div>
+        <div class="columns">
+            <div class="column">
+                <table class="table is-fullwidth is-striped is-hoverable" id="allseminarTable">
+                    <thead>
+                    <tr>
+                        <th>บุคลากร</th>
+                        <th>กิจกรรม</th>
+                        <th>วันที่เข้าร่วม</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    {% for seminar_attend in all_seminar %}
+                        <tr>
+                            <td>{{ seminar_attend.staff.personal_info }}</td>
+                            <td>{{ seminar_attend.seminar.topic }}</td>
+                            <td>{{ seminar_attend.seminar.start_datetime|localdatetime }}</td>
+                            <td>
+                                <a class="button is-small is-info is-light"
+                                   href="{{ url_for('staff.show_seminar_info_each_person', record_id=seminar_attend.id, prevent_edit=True) }}">
+                                    ดูเอกสาร
+                                </a>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
     </div>
+
 </section>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+    $(document).ready(function(){
+        $('#myseminarTable').DataTable();
+        $('#allseminarTable').DataTable();
+    });
+</script>
 {% endblock %}

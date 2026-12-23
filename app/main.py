@@ -1,6 +1,7 @@
 import uuid
 import calendar
 import time
+import re
 from collections import defaultdict
 
 import click
@@ -2241,6 +2242,10 @@ app.register_blueprint(shorturl_blueprint)
 from app.staff.commands import register_commands as register_staff_commands
 
 register_staff_commands(app)
+
+from app.procurement.commands import register_commands as register_procurement_commands
+
+register_procurement_commands(app)
 from app.room_scheduler.commands import register_commands as register_room_scheduler_commands
 
 register_room_scheduler_commands(app)
@@ -2967,6 +2972,17 @@ def filter_upcoming_polls(polls):
     return [poll for poll in polls
             if poll.start_vote >= arrow.now('Asia/Bangkok').datetime or poll.close_vote > arrow.now(
             'Asia/Bangkok').datetime]
+
+
+@app.template_filter('drive_image_url')
+def drive_image_url(url):
+    """Convert a Google Drive file viewer URL into its embeddable thumbnail URL."""
+    if not url:
+        return url
+    match = re.match(r'^https?://drive\.google\.com/file/d/([^/?#]+)(?:/|$)', url.strip())
+    if not match:
+        return url
+    return f'https://drive.google.com/thumbnail?id={match.group(1)}&sz=w1000'
 
 
 @app.template_filter('upcoming_meeting_events')

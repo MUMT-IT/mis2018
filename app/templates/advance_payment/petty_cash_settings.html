@@ -593,7 +593,9 @@
       button.addEventListener('click', () => setActiveTab(button.dataset.settingsTab));
     });
 
-    setActiveTab('pending-claims');
+    setActiveTab(
+      window.location.hash === '#tab-current-budget' ? 'current-budget' : 'pending-claims'
+    );
 
     document.querySelectorAll('.account-number-input').forEach((inputElem) => {
       syncBankAccountInfo(inputElem);

@@ -3,57 +3,97 @@
 {% block head %}
     {{ super() }}
     <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <style>
+        .seminar-budget-page { max-width: 1200px; margin: 0 auto; }
+        .seminar-budget-header { overflow: hidden; padding: 0; border: 1px solid #e2e8f0; border-radius: 18px; box-shadow: 0 2px 8px rgba(15, 23, 42, .04); }
+        .seminar-budget-accent { height: 4px; background: linear-gradient(90deg, #2563eb, #10b981, #14b8a6); }
+        .seminar-budget-header-content { padding: 1.25rem 1.5rem 1rem; }
+        .seminar-budget-heading-row { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; }
+        .seminar-budget-title { margin: .55rem 0 .2rem !important; color: #1e293b; }
+        .seminar-budget-subtitle { margin: 0 !important; color: #64748b; font-size: .9rem; }
+        .seminar-budget-filters { padding: 1rem 1.5rem; border-top: 1px solid #e2e8f0; background: linear-gradient(90deg, #f8fafc, #f0fdf4); }
+        .seminar-budget-filters .columns { margin-top: 0; margin-bottom: 0; }
+        .seminar-budget-filters .column { padding-top: .5rem; padding-bottom: .5rem; }
+        .seminar-budget-filters .label { color: #475569; font-size: .8rem; }
+        .seminar-budget-filters .select, .seminar-budget-filters .select select { width: 100%; }
+        @media (max-width: 768px) {
+            .seminar-budget-heading-row { align-items: flex-start; flex-direction: column; }
+            .seminar-budget-header-content, .seminar-budget-filters { padding-right: 1rem; padding-left: 1rem; }
+        }
+    </style>
 {% endblock %}
 {% block page_content %}
 <section class="section">
-    <div class="container">
-        <h1 class="title">วงเงินอบรมรายบุคคล</h1>
-        <p class="subtitle">ข้อมูลจะแสดงเฉพาะบุคลากรที่ได้มีการสร้างขออนุมัติอบรม โดยแยกตามบุคลากรและปีงบประมาณ</p>
+    <div class="container seminar-budget-page">
         {% include "messages.html" %}
-        <form method="get" class="box">
-            <div class="columns is-multiline">
-                <div class="column is-one-third">
-                    <label class="label" for="fiscal-year">ปีงบประมาณ</label>
-                    <div class="select is-fullwidth">
-                        <select id="fiscal-year" name="fiscal_year">
-                            {% for year in fiscal_year_options %}
-                                <option value="{{ year }}" {% if year == fiscal_year %}selected{% endif %}>
-                                    {{ year + 543 }}
-                                </option>
-                            {% endfor %}
-                        </select>
+        <section class="box seminar-budget-header">
+            <div class="seminar-budget-accent"></div>
+            <div class="seminar-budget-header-content">
+                <div class="seminar-budget-heading-row">
+                    <div>
+                        <span class="tag is-info is-light is-rounded"><i class="fas fa-chart-pie mr-2"></i>สรุปงบประมาณการอบรม</span>
+                        <h1 class="title is-4 seminar-budget-title">วงเงินอบรมรายบุคคล</h1>
+                        <p class="seminar-budget-subtitle">ข้อมูลบุคลากรที่มีรายการขออนุมัติอบรม แยกตามปีงบประมาณและสังกัด</p>
                     </div>
-                </div>
-                <div class="column is-one-third">
-                    <label class="label" for="org">สังกัด</label>
-                    <div class="select is-fullwidth">
-                        <select id="org" name="org">
-                            <option value="">ทุกสังกัด</option>
-                            {% for org in orgs %}
-                                <option value="{{ org.id }}" {% if org.id == selected_org_id %}selected{% endif %}>
-                                    {{ org.name }}
-                                </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                </div>
-                <div class="column is-one-third">
-                    <label class="label" for="name">ชื่อบุคลากร</label>
-                    <div class="control">
-                        <select class="js-staff-select" id="staff" name="staff" style="width:100%">
-                            <option value="">บุคลากรทุกคน</option>
-                            {% if selected_staff %}
-                                <option value="{{ selected_staff.id }}" selected>{{ selected_staff.fullname }}</option>
-                            {% endif %}
-                        </select>
-                    </div>
-                </div>
-                <div class="column is-full">
-                    <button class="button is-info" type="submit">ค้นหา</button>
-                    <a class="button is-light" href="{{ url_for('staff.seminar_yearly_budgets') }}">ล้างตัวกรอง</a>
+                    <form method="post" action="{{ url_for('staff.recalculate_all_seminar_budgets') }}"
+                          onsubmit="return confirm('ยืนยันคำนวณวงเงินปีงบประมาณ {{ fiscal_year + 543 }} ใหม่สำหรับบุคลากรที่ยังปฏิบัติงานทุกคนหรือไม่?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="fiscal_year" value="{{ fiscal_year }}">
+                        <input type="hidden" name="org" value="{{ selected_org_id or '' }}">
+                        <input type="hidden" name="staff" value="{{ selected_staff_id or '' }}">
+                        <button type="submit" class="button is-warning">
+                            <span class="icon"><i class="fas fa-recycle"></i></span>
+                            <span>คำนวณวงเงินทุกคน · {{ fiscal_year + 543 }}</span>
+                        </button>
+                    </form>
                 </div>
             </div>
-        </form>
+            <form method="get" class="seminar-budget-filters">
+                <div class="columns is-multiline is-vcentered">
+                    <div class="column is-one-quarter">
+                        <label class="label" for="fiscal-year">ปีงบประมาณ</label>
+                        <div class="select">
+                            <select id="fiscal-year" name="fiscal_year">
+                                {% for year in fiscal_year_options %}
+                                    <option value="{{ year }}" {% if year == fiscal_year %}selected{% endif %}>{{ year + 543 }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="column is-one-quarter">
+                        <label class="label" for="org">สังกัด</label>
+                        <div class="select">
+                            <select id="org" name="org">
+                                <option value="">ทุกสังกัด</option>
+                                {% for org in orgs %}
+                                    <option value="{{ org.id }}" {% if org.id == selected_org_id %}selected{% endif %}>{{ org.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="column is-one-quarter">
+                        <label class="label" for="staff">ชื่อบุคลากร</label>
+                        <div class="control">
+                            <select class="js-staff-select" id="staff" name="staff" style="width:100%">
+                                <option value="">บุคลากรทุกคน</option>
+                                {% if selected_staff %}
+                                    <option value="{{ selected_staff.id }}" selected>{{ selected_staff.fullname }}</option>
+                                {% endif %}
+                            </select>
+                        </div>
+                    </div>
+                    <div class="column is-one-quarter">
+                        <label class="label is-hidden-mobile">&nbsp;</label>
+                        <div class="buttons mb-0">
+                            <button class="button is-info" type="submit">
+                                <span class="icon"><i class="fas fa-search"></i></span><span>ค้นหา</span>
+                            </button>
+                            <a class="button is-light" href="{{ url_for('staff.seminar_yearly_budgets') }}">ล้างตัวกรอง</a>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </section>
 
         <div class="table-container">
             <table class="table is-striped is-fullwidth" id="seminarYearlyBudgetTable">
