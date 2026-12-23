@@ -144,12 +144,33 @@
             min-width: 0;
         }
 
+        .meeting-required-select-control {
+            min-width: 0;
+            position: relative;
+        }
+
         .meeting-refreshment-fields select.js-example-basic-single,
         .meeting-refreshment-fields .select2-container {
             box-sizing: border-box;
             max-width: 100%;
             min-width: 0;
             width: 100% !important;
+        }
+
+        .meeting-required-select-control > select.select2-hidden-accessible[required] {
+            clip: auto !important;
+            clip-path: none !important;
+            height: 100% !important;
+            left: 0 !important;
+            margin: 0 !important;
+            opacity: 0 !important;
+            overflow: hidden !important;
+            padding: 0 !important;
+            pointer-events: none !important;
+            position: absolute !important;
+            top: 0 !important;
+            width: 100% !important;
+            white-space: nowrap !important;
         }
 
         .meeting-form .select2-container .select2-selection--single {
@@ -707,9 +728,9 @@
                 if (quantity) quantity.required = isRequired
                 if (snack) snack.required = Boolean(isRequired && lunch && !snack.checked && !lunch.checked)
                 if (lunch) lunch.required = false
-                if (costCenter) costCenter.required = isRequired
-                if (ioCode) ioCode.required = isRequired
-                if (productCode) productCode.required = isRequired
+                if (costCenter) costCenter.required = Boolean(isRequired)
+                if (ioCode) ioCode.required = Boolean(isRequired)
+                if (productCode) productCode.required = Boolean(isRequired)
             }
 
             function syncRefreshmentFields(checkbox) {
@@ -732,6 +753,12 @@
                 const roomEvent = this.closest('#room_events > div')
                 if (roomEvent) updateRefreshmentRequirements(roomEvent)
             })
+            $('#room_events').on('change', 'select[name$="-cost_center"], select[name$="-iocode"], select[name$="-product_code"]', function () {
+                const roomEvent = this.closest('#room_events > div')
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
+            })
+
+
             $('#room_events input[name$="-is_refreshment"]').each(function () {
                 syncRefreshmentFields(this)
             })
