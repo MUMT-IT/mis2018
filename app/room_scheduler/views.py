@@ -2625,11 +2625,13 @@ def check_room_availability():
     else:
         overlaps = None
     if overlaps:
-        temp = '<span class="tag is-warning">{} {}-{} {}</span>'
+        temp = '<span class="tag is-warning">{} วันที่ {} {} - {} {} {}</span>'
         template = '<span class="tag is-danger">ห้องไม่ว่าง</span>'
         template += '<span id="overlaps" hx-swap-oob="true" class="tags">'
         template += ''.join([temp.format(booked_room.number,
+                                         localtz.localize(evt.datetime.lower).strftime('%d/%m/%Y'),
                                          localtz.localize(evt.datetime.lower).strftime('%H:%M'),
+                                         localtz.localize(evt.datetime.upper).strftime('%d/%m/%Y'),
                                          localtz.localize(evt.datetime.upper).strftime('%H:%M'),
                                          evt.title) for booked_room, evt in overlaps])
         template += '</span>'
