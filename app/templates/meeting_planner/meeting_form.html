@@ -23,11 +23,12 @@
             margin-bottom: 1.25rem;
             padding: 1.45rem 1.7rem;
             position: relative;
+            overflow: hidden;
         }
 
         .meeting-form-hero::before {
             background: #caa84a;
-            border-radius: 22px 0 0 22px;
+            border-radius: 0;
             content: "";
             inset: 0 auto 0 0;
             position: absolute;
@@ -134,6 +135,43 @@
 
         .meeting-form .select2-container {
             width: 100% !important;
+        }
+
+        .meeting-refreshment-fields .columns {
+            flex-wrap: wrap;
+        }
+
+        .meeting-refreshment-fields .column {
+            min-width: 0;
+        }
+
+        .meeting-required-select-control {
+            min-width: 0;
+            position: relative;
+        }
+
+        .meeting-refreshment-fields select.js-example-basic-single,
+        .meeting-refreshment-fields .select2-container {
+            box-sizing: border-box;
+            max-width: 100%;
+            min-width: 0;
+            width: 100% !important;
+        }
+
+        .meeting-required-select-control > select.select2-hidden-accessible[required] {
+            clip: auto !important;
+            clip-path: none !important;
+            height: 100% !important;
+            left: 0 !important;
+            margin: 0 !important;
+            opacity: 0 !important;
+            overflow: hidden !important;
+            padding: 0 !important;
+            pointer-events: none !important;
+            position: absolute !important;
+            top: 0 !important;
+            width: 100% !important;
+            white-space: nowrap !important;
         }
 
         .meeting-form .select2-container .select2-selection--single {
@@ -364,21 +402,7 @@
                 </div>
                 <div class="meeting-form-card__body meeting-repeater-list" id="room_events">
                     {% for event_form in form.meeting_events %}
-                        <div id="{{ event_form.name }}">
-                            <div class="field">
-                                {{ event_form.room.label(class='label') }}
-                                <div class="control">
-                                    {{ event_form.room(class='js-example-basic-single') }}
-                                </div>
-                                <span class="help" id="{{ 'availability-' + event_form.room.name }}" aria-live="polite"></span>
-                            </div>
-                            <div class="field">
-                                {{ event_form.request.label(class='label') }}
-                                <div class="control">
-                                    {{ event_form.request(class='input') }}
-                                </div>
-                            </div>
-                        </div>
+                        {% include 'meeting_planner/meeting_room_event.html' %}
                     {% endfor %}
                 </div>
                 <div class="meeting-repeater-actions">
@@ -554,7 +578,7 @@
             });
             $('input[name="start"]').change(function () {
                 $('input[name="end"]').data('daterangepicker').setStartDate(moment($(this).val()).add(1, 'hours'))
-                $('.js-example-basic-single').each(function () {
+                $('.meeting-room-select').each(function () {
                     $(this).trigger('select2:select')
                 })
             })
@@ -565,16 +589,17 @@
                     alert('กรุณาตรวจสอบวันและเวลาเริ่มและสิ้นสุดอีกครั้ง')
                     $('input[name="end"]').data('daterangepicker').setStartDate(startDateTime.add(1, 'hours'))
                 } else {
-                    $('.js-example-basic-single').each(function () {
+                    $('.meeting-room-select').each(function () {
                         $(this).trigger('select2:select')
                     })
                 }
             })
             let initializeSelect = function () {
-                $('.js-example-basic-single').each(function () {
+                $('.meeting-room-select').each(function () {
                     $(this).select2()
                     $(this).on('select2:select', function (e) {
                         let roomId = $(this).find(':selected').val()
+                        if (!roomId || roomId === '__None') return
                         let endDateTime = moment($('input[name="end"]').val())
                         let startDateTime = moment($('input[name="start"]').val())
                         htmx.ajax('GET',
@@ -595,10 +620,9 @@
                 })
             }
             initializeSelect()
-            $('.js-example-basic-single').each(function () {
+            $('.meeting-room-select').each(function () {
                 let roomId = $(this).find(':selected').val()
-                // let event = new Event('change')
-                // document.querySelector('#'+ $(this).attr('id')).dispatchEvent(event)
+                if (!roomId || roomId === '__None') return
                 let endDateTime = moment($('input[name="end"]').val())
                 let startDateTime = moment($('input[name="start"]').val())
                 htmx.ajax('GET',
@@ -618,6 +642,126 @@
             })
             document.addEventListener('activateSelect2js', function () {
                 initializeSelect()
+            })
+        })
+    </script>
+    <script>
+        $(document).ready(function () {
+            const ioCodeUrl = {{ url_for('room.get_iocodes_by_cost_center')|tojson|safe }}
+
+            function initializeRefreshmentSelects() {
+                $('#room_events > div').each(function () {
+                    const roomEvent = this
+                    $(roomEvent).find('.meeting-refreshment-fields select.js-example-basic-single').each(function () {
+                        if (!$(this).hasClass('select2-hidden-accessible')) {
+                            $(this).select2({width: '100%'})
+                        }
+                    })
+
+                    const costCenter = roomEvent.querySelector('select[name$="-cost_center"]')
+                    const ioCode = roomEvent.querySelector('select[name$="-iocode"]')
+                    if (!costCenter || !ioCode || costCenter.dataset.ioCodeReady) return
+
+                    costCenter.dataset.ioCodeReady = 'true'
+                    ioCode.dataset.allOptions = ioCode.innerHTML
+                    const blankOption = Array.from(ioCode.options).find(option => option.value === '')
+                    const blankText = blankOption ? blankOption.text : ''
+                    let ioCodeRequestToken = 0
+
+                    function restoreAllIocodes(selectedIocode) {
+                        ioCode.innerHTML = ioCode.dataset.allOptions
+                        const selectionIsAvailable = selectedIocode &&
+                            Array.from(ioCode.options).some(option => option.value === selectedIocode)
+                        ioCode.value = selectionIsAvailable ? selectedIocode : ''
+                        $(ioCode).trigger('change.select2')
+                    }
+
+                    function loadIocodes(preserveSelection) {
+                        const costCenterId = costCenter.value
+                        const selectedIocode = preserveSelection ? ioCode.value : ''
+                        const requestToken = ++ioCodeRequestToken
+
+                        if (!costCenterId || costCenterId === '__None') {
+                            restoreAllIocodes(selectedIocode)
+                            return
+                        }
+
+                        ioCode.innerHTML = ''
+                        ioCode.add(new Option(blankText, '', true, true))
+                        $(ioCode).trigger('change.select2')
+                        $.getJSON(ioCodeUrl, {cost_center_id: costCenterId})
+                            .done(function (codes) {
+                                if (requestToken !== ioCodeRequestToken) return
+                                ioCode.innerHTML = ''
+                                ioCode.add(new Option(blankText, '', false, false))
+                                codes.forEach(function (code) {
+                                    ioCode.add(new Option(code.text, code.id, false, code.id === selectedIocode))
+                                })
+                                const selectionIsAvailable = codes.some(code => code.id === selectedIocode)
+                                ioCode.value = selectionIsAvailable ? selectedIocode : ''
+                                $(ioCode).trigger('change.select2')
+                            })
+                            .fail(function () {
+                                if (requestToken === ioCodeRequestToken) restoreAllIocodes(selectedIocode)
+                            })
+                    }
+
+                    $(costCenter).on('change', function () {
+                        loadIocodes(false)
+                    })
+                    loadIocodes(true)
+                })
+            }
+
+            initializeRefreshmentSelects()
+            document.addEventListener('activateSelect2js', initializeRefreshmentSelects)
+
+            function updateRefreshmentRequirements(roomEvent) {
+                const checkbox = roomEvent.querySelector('input[name$="-is_refreshment"]')
+                const quantity = roomEvent.querySelector('input[name$="-refreshment"]')
+                const snack = roomEvent.querySelector('input[name$="-snack"]')
+                const lunch = roomEvent.querySelector('input[name$="-lunch"]')
+                const costCenter = roomEvent.querySelector('select[name$="-cost_center"]')
+                const ioCode = roomEvent.querySelector('select[name$="-iocode"]')
+                const productCode = roomEvent.querySelector('select[name$="-product_code"]')
+                const isRequired = checkbox && checkbox.checked
+
+                if (quantity) quantity.required = isRequired
+                if (snack) snack.required = Boolean(isRequired && lunch && !snack.checked && !lunch.checked)
+                if (lunch) lunch.required = false
+                if (costCenter) costCenter.required = Boolean(isRequired)
+                if (ioCode) ioCode.required = Boolean(isRequired)
+                if (productCode) productCode.required = Boolean(isRequired)
+            }
+
+            function syncRefreshmentFields(checkbox) {
+                const roomEvent = checkbox.closest('#room_events > div')
+                const fields = roomEvent && roomEvent.querySelector('.meeting-refreshment-fields')
+                if (fields) {
+                    fields.hidden = !checkbox.checked
+                    fields.querySelectorAll('input, select, textarea').forEach(function (field) {
+                        field.disabled = !checkbox.checked
+                        if (field.matches('select')) $(field).trigger('change.select2')
+                    })
+                }
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
+            }
+
+            $('#room_events').on('change', 'input[name$="-is_refreshment"]', function () {
+                syncRefreshmentFields(this)
+            })
+            $('#room_events').on('change', 'input[name$="-snack"], input[name$="-lunch"]', function () {
+                const roomEvent = this.closest('#room_events > div')
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
+            })
+            $('#room_events').on('change', 'select[name$="-cost_center"], select[name$="-iocode"], select[name$="-product_code"]', function () {
+                const roomEvent = this.closest('#room_events > div')
+                if (roomEvent) updateRefreshmentRequirements(roomEvent)
+            })
+
+
+            $('#room_events input[name$="-is_refreshment"]').each(function () {
+                syncRefreshmentFields(this)
             })
         })
     </script>

@@ -1,13 +1,14 @@
 import pytz
 from flask_wtf import FlaskForm
 from wtforms import FieldList, FormField
-from wtforms.validators import DataRequired, Optional
+from wtforms.validators import DataRequired, Optional, ValidationError
 from wtforms_alchemy import model_form_factory, QuerySelectField, QuerySelectMultipleField
 
 from app.main import RoomEvent, RoomResource
 from app.meeting_planner.models import *
-
+from app.models import CostCenter, IOCode, ProductCode
 local_th = pytz.timezone('Asia/Bangkok')
+
 
 BaseModelForm = model_form_factory(FlaskForm)
 
@@ -16,6 +17,25 @@ class ModelForm(BaseModelForm):
     @classmethod
     def get_session(self):
         return db.session
+
+
+class QuerySelectFieldRequired(QuerySelectField):
+    def iter_choices(self):
+        for value, label, selected in super().iter_choices():
+            if value == '__None':
+                yield '', label, selected
+            else:
+                yield value, label, selected
+
+    def process_formdata(self, valuelist):
+        if valuelist and valuelist[0] == '':
+            valuelist = ['__None']
+        return super().process_formdata(valuelist)
+
+
+def _required_when_refreshment_requested(form, field):
+    if form.is_refreshment.data and not field.data:
+        raise ValidationError('This field is required when refreshments are requested.')
 
 
 class RoomEventForm(ModelForm):
@@ -27,8 +47,14 @@ class RoomEventForm(ModelForm):
             'title': {'validators': [Optional()]}
         }
 
-    room = QuerySelectField('ห้อง', query_factory=lambda: RoomResource.query.all(),
-                            allow_blank=True, blank_text='กรุณาเลือกห้อง')
+    room = QuerySelectFieldRequired('ห้อง', query_factory=lambda: RoomResource.query.all(),
+                            allow_blank=True, blank_text='กรุณาเลือกห้อง', render_kw={'required': True})
+    cost_center = QuerySelectFieldRequired(query_factory=lambda: CostCenter.query.all(), get_label='cost_center',
+                                   allow_blank=True, blank_text='กรุณาเลือกรหัสศูนย์ต้นทุน')
+    iocode = QuerySelectFieldRequired(query_factory=lambda: IOCode.query.all(), get_label='io_code',
+                              allow_blank=True, blank_text='กรุณาเลือกรหัสใบสั่งงานภายใน')
+    product_code = QuerySelectFieldRequired(query_factory=lambda: ProductCode.query.all(), get_label='product_code',
+                                    allow_blank=True, blank_text='กรุณาเลือกผลผลิต')
 
 
 class MeetingAgendaNoteForm(ModelForm):

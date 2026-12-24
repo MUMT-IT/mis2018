@@ -140,26 +140,41 @@ def create_meeting(meeting_id=None, poll_id=None):
         meeting_event.end = enddatetime
         db.session.add(meeting_event)
         db.session.commit()
-        if form.notify_participants.data and not meeting_id:
+        if form.notify_participants.data:
             scheme = 'http' if current_app.debug else 'https'
             meeting_invitation_link = url_for('meeting_planner.show_invitation_detail', _scheme=scheme,
                                               meeting_id=meeting_event.id, _external=True)
-            message = f'''
-            ขอเรียนเชิญเข้าร่วมประชุม{invitation.meeting.title}
-            ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
-            {invitation.meeting.rooms} 
+            if meeting_id:
+                title = f'MUMT-MIS: แจ้งแก้ไขข้อมูลการประชุม{invitation.meeting.title}'
+                message = f'''
+                    ขอแจ้งแก้ไขข้อมูลการประชุม{invitation.meeting.title}
+                    ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
+                    {invitation.meeting.rooms} 
 
-            ลิงค์การประชุมออนไลน์
-            {invitation.meeting.meeting_url or 'ไม่มี'}
+                    ลิงค์การประชุมออนไลน์
+                    {invitation.meeting.meeting_url or 'ไม่มี'}
 
-            กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
+                    กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
 
-            {meeting_invitation_link}
-            '''
+                    {meeting_invitation_link}
+                '''
+            else:
+                title = f'MUMT-MIS: เชิญเข้าร่วมประชุม{invitation.meeting.title}'
+                message = f'''
+                    ขอเรียนเชิญเข้าร่วมประชุม{invitation.meeting.title}
+                    ในวันที่ {form.start.data.strftime('%d/%m/%Y %H:%M')} - {form.end.data.strftime('%d/%m/%Y %H:%M')}
+                    {invitation.meeting.rooms} 
+    
+                    ลิงค์การประชุมออนไลน์
+                    {invitation.meeting.meeting_url or 'ไม่มี'}
+    
+                    กรุณาตอบรับการประชุมในลิงค์ด้านล่าง
+    
+                    {meeting_invitation_link}
+                '''
             if not current_app.debug:
                 send_mail([invitation.staff.email + '@mahidol.ac.th' for invitation in meeting_event.invitations],
-                          title=f'MUMT-MIS: เชิญเข้าร่วมประชุม{invitation.meeting.title}',
-                          message=message)
+                          title=title, message=message)
             else:
                 print(message)
         flash('บันทึกข้อมูลการประชุมแล้ว', 'success')
@@ -179,29 +194,7 @@ def add_room_event():
     form = MeetingEventForm()
     form.meeting_events.append_entry()
     event_form = form.meeting_events[-1]
-    template = u"""
-    <div id="{}">
-        <div class="field">
-            <label class="label">{}</label>
-            {}
-            <span id="availability-{}"></span>
-        </div>
-        <div class="field">
-            <label class="label">{}</label>
-            <div class="control">
-            {}
-            </div>
-        </div>
-    <div>
-    """
-    resp = template.format(event_form.name,
-                           event_form.room.label,
-                           event_form.room(class_="js-example-basic-single"),
-                           event_form.room.name,
-                           event_form.request.label,
-                           event_form.request(class_="input"),
-                           )
-    resp = make_response(resp)
+    resp = make_response(render_template('meeting_planner/meeting_room_event.html', event_form=event_form))
     resp.headers['HX-Trigger-After-Swap'] = 'activateSelect2js'
     return resp
 
@@ -214,28 +207,7 @@ def remove_room_event():
     form.meeting_events.pop_entry()
     resp = ''
     for event_form in form.meeting_events:
-        template = u"""
-        <div id="{}" hx-preserve>
-            <div class="field">
-                <label class="label">{}</label>
-                {}
-                <span id="availability-{}"></span>
-            </div>
-            <div class="field">
-                <label class="label">{}</label>
-                <div class="control">
-                {}
-                </div>
-            </div>
-        </div>
-        """.format(event_form.name,
-                   event_form.room.label,
-                   event_form.room(class_="js-example-basic-single"),
-                   event_form.room.name,
-                   event_form.request.label,
-                   event_form.request(class_="input")
-                   )
-        resp += template
+        resp += render_template('meeting_planner/meeting_room_event.html', event_form=event_form)
     if len(form.meeting_events.entries) == 0:
         resp = '<p>ไม่มีการใช้ห้องสำหรับกิจกรรม</p>'
     resp = make_response(resp)

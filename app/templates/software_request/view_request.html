@@ -3,15 +3,98 @@
 {% block head %}
     {{ super() }}
     <link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/bulma-checkradio@2.1.3/dist/css/bulma-checkradio.min.css">
+    <style>
+        .software-request-view { background: #f6f8fc; min-height: calc(100vh - 4rem); }
+        .software-request-view > .container { max-width: 1180px; }
+        .software-request-view .columns.is-centered > .column.is-9 { flex: none; width: 100%; }
+        .software-request-heading {
+            align-items: center; background: linear-gradient(110deg, #edf6ff 0%, #f7fbff 58%, #fff 100%);
+            border: 1px solid #cfe2f5; border-left: 5px solid #4a8bc5;
+            border-radius: 18px; box-shadow: 0 10px 28px rgba(49, 104, 157, .09);
+            margin: 0 0 1.5rem !important; padding: .9rem 1.15rem;
+        }
+        .software-request-heading .title { color: #263b56; font-size: clamp(1.35rem, 2.4vw, 1.85rem); line-height: 1.35; margin: 0; }
+        .software-request-heading .tag { border-radius: 999px; font-weight: 700; padding-inline: .9rem; }
+        .software-request-view .column.is-9 > h5.title {
+            color: #344b69;
+            font-size: 1.2rem; line-height: 1.4; margin: 1.6rem 0 .75rem !important;
+            padding: .15rem 0;
+        }
+        .software-progress-card {
+            background: linear-gradient(145deg, #fff, #fbfdff);
+            border: 1px solid #dce6f2;
+            border-left: 4px solid #37689f;
+            border-radius: 16px;
+            box-shadow: 0 10px 28px rgba(31, 55, 90, .07);
+            margin-bottom: 1.6rem;
+            padding: 1.5rem 1.6rem;
+        }
+        .software-progress-card > .title { color: #263b56; margin-bottom: 1.2rem; }
+        .container .box:not(.software-progress-card) {
+            border: 1px solid #dce6f2;
+            border-radius: 15px;
+            box-shadow: 0 8px 24px rgba(31, 55, 90, .055);
+            padding: 1.2rem 1.5rem;
+        }
+        .software-request-view .box:not(.software-progress-card) .field.is-horizontal {
+            align-items: flex-start; border-bottom: 1px solid #edf1f6;
+            gap: 1.25rem; margin: 0; padding: .7rem .25rem;
+        }
+        .software-request-view .box:not(.software-progress-card) .field.is-horizontal:last-child { border-bottom: 0; }
+        .software-request-view .box:not(.software-progress-card) .field-label { flex: 0 0 15rem; margin-right: 0; }
+        .software-request-view .box:not(.software-progress-card) .field-label .label {
+            color: #536780; font-size: .9rem; font-weight: 650; line-height: 1.5; margin: .2rem 0 0;
+        }
+        .software-request-view .box:not(.software-progress-card) .field-body { min-width: 0; }
+        .software-request-view .box:not(.software-progress-card) .control { color: #344b63; line-height: 1.65; overflow-wrap: anywhere; }
+        .software-request-view .box:not(.software-progress-card) .table thead th {
+            background: #f3f6fa; color: #52647c; font-size: .82rem; white-space: nowrap;
+        }
+        .software-progress-grid {
+            display: grid;
+            gap: 1rem;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        .software-progress-item { background: #f7f9fc; border: 1px solid #e7edf5; border-radius: 11px; min-width: 0; padding: .85rem 1rem; }
+        .software-progress-label {
+            color: #718096;
+            font-size: .82rem;
+            margin-bottom: .25rem;
+        }
+        .software-progress-value {
+            color: #243b53;
+            font-weight: 600;
+            overflow-wrap: anywhere;
+        }
+        .software-progress-next-step {
+            background: #f2f6fc;
+            border: 1px solid #e0e8f2;
+            border-radius: 9px;
+            margin-top: 1rem;
+            padding: .85rem 1rem;
+        }
+        @media screen and (max-width: 768px) {
+            .software-request-heading { align-items: flex-start; gap: .5rem; padding: .85rem; }
+            .software-request-heading .title { font-size: 1.25rem; }
+            .container .box:not(.software-progress-card) { padding: 1rem; }
+            .software-progress-card { padding: 1.1rem; }
+            .software-request-view .box:not(.software-progress-card) .field.is-horizontal { display: block; }
+            .software-request-view .box:not(.software-progress-card) .field-label { margin: 0 0 .3rem; }
+            .software-progress-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media screen and (max-width: 480px) {
+            .software-progress-grid { grid-template-columns: 1fr; }
+        }
+    </style>
 {% endblock %}
 {% include "nav.html" %}
 {% block page_content %}
-    <section class="section" id="app">
+    <section class="section software-request-view" id="app">
         {% include "messages.html" %}
         <div class="container">
             <div class="columns is-centered">
                 <div class="column is-9">
-                    <div class="columns is-vcentered is-mobile is-flex">
+                    <div class="columns is-vcentered is-mobile is-flex software-request-heading">
                         <div class="column has-text-left">
                             <h1 class="title">รายละเอียดขอรับบริการพัฒนา Software</h1>
                         </div>
@@ -21,6 +104,39 @@
                                     {{ detail.status }}
                                 </span>
                             </h1>
+                        </div>
+                    </div>
+                    <div class="box software-progress-card" aria-labelledby="software-progress-title">
+                        <h2 id="software-progress-title" class="title is-5">ภาพรวมความคืบหน้า</h2>
+                        <div class="software-progress-grid">
+                            <div class="software-progress-item">
+                                <p class="software-progress-label">ขั้นตอนปัจจุบัน</p>
+                                <p class="software-progress-value">{{ progress_summary.stage }}</p>
+                            </div>
+                            <div class="software-progress-item">
+                                <p class="software-progress-label">กำลังรอ</p>
+                                <p class="software-progress-value">{{ progress_summary.waiting_for }}</p>
+                            </div>
+                            <div class="software-progress-item">
+                                <p class="software-progress-label">ผู้รับผิดชอบ</p>
+                                <p class="software-progress-value">{{ progress_summary.responsible }}</p>
+                            </div>
+                            <div class="software-progress-item">
+                                <p class="software-progress-label">กำหนดเสร็จเร็วที่สุด</p>
+                                <p class="software-progress-value">
+                                    {% if progress_summary.due_date %}
+                                        {{ progress_summary.due_date|localdate }}
+                                        {% if progress_summary.is_overdue %}
+                                            <span class="tag is-danger is-light is-rounded">เลยกำหนด</span>
+                                        {% endif %}
+                                    {% else %}
+                                        ยังไม่ได้กำหนด
+                                    {% endif %}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="software-progress-next-step">
+                            <strong>ขั้นตอนถัดไป:</strong> {{ progress_summary.next_step }}
                         </div>
                     </div>
                     <h5 class="title is-size-4">ข้อมูลผู้แจ้ง</h5>
