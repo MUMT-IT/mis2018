@@ -3,11 +3,69 @@
 {% block head %}
     {{ super() }}
     <link href="https://cdn.jsdelivr.net/gh/octoshrimpy/bulma-o-steps@master/bulma-steps.css" rel="stylesheet"/>
+    <style>
+        #app, #app .column, #app form, #app form > .box, #seminar-suggest-list {
+            min-width: 0;
+            max-width: 100%;
+            box-sizing: border-box;
+        }
+        #seminar-suggest-list .suggest-box {
+            box-sizing: border-box;
+            width: 100%;
+            max-width: 100%;
+            min-width: 0;
+            max-height: 280px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: .65rem;
+            margin: .4rem 0 .75rem;
+            border: 1px solid #e6e6e6;
+            border-radius: 6px;
+        }
+        #seminar-suggest-list .suggest-heading {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+            background: white;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: .5rem;
+            margin-bottom: .35rem;
+        }
+        #seminar-suggest-list .suggest-results,
+        #seminar-suggest-list .suggest-results .button,
+        #seminar-suggest-list .suggest-results strong,
+        #seminar-suggest-list .suggest-results span {
+            box-sizing: border-box;
+            min-width: 0;
+            max-width: 100%;
+        }
+        #seminar-suggest-list .suggest-results .button {
+            display: flex;
+            width: 100%;
+            min-height: 3.2em;
+            height: auto;
+            padding: .4rem .6rem;
+            margin: 0;
+            white-space: normal;
+            line-height: 1.3;
+            flex-direction: column;
+            align-items: flex-start;
+            border-bottom: 1px solid #eee;
+        }
+        #seminar-suggest-list .suggest-results strong,
+        #seminar-suggest-list .suggest-results span {
+            display: block;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+    </style>
 {% endblock %}
 {% block page_content %}
     <section class="section">
-        <div class="container" id="app"
-             data-create-record-url="{{ url_for('staff.seminar_create_record', seminar_id=0) }}">
+        <div class="container" id="app">
             {% include "messages.html" %}
             <div class="columns">
                 <div class="column has-text-centered">
@@ -38,55 +96,33 @@
                     </ul>
                 </div>
             </div>
-            <div class="columns">
-                <div class="column is-offset-1">
-                    <div class="field">
-                        <label class="label">ค้นหาการอบรมที่มีอยู่ (หากไม่พบกรุณาระบุรายละเอียดด้านล่าง)</label>
-                        <style>
-                            #seminar-suggest-list .suggest-box{max-height:280px;overflow-y:auto;border:1px solid #e6e6e6;border-radius:6px}
-                            #seminar-suggest-list .suggest-empty{font-weight:700;color:#363636;padding:10px 12px}
-                            #seminar-suggest-list .suggest-box .button{min-height:3.2em;height:auto;white-space:normal;line-height:1.3}
-                            #seminar-suggest-list .suggest-box .button strong,
-                            #seminar-suggest-list .suggest-box .button span{display:block;word-break:break-word}
-                        </style>
-                        <div class="control">
-                            <input class="input"
-                                   type="text"
-                                   name="q"
-                                   autocomplete="off"
-                                   placeholder="พิมพ์ชื่อการอบรมเพื่อค้นหา..."
-                                   hx-get="{{ url_for('staff.seminar_suggest') }}"
-                                   hx-trigger="keyup changed delay:300ms"
-                                   hx-target="#seminar-suggest-list">
-                        </div>
-                    </div>
-                    <div id="seminar-suggest-list"></div>
-                </div>
-            </div>
             <hr>
             <div class="columns">
-                <div class="column is-offset-1">
+                <div class="column">
                     <label class="label">ข้อมูลรายละเอียดกิจกรรม</label>
                     <b-notification type="is-warning is-light" aria-close-label="Close notification" role="alert">
                         หากวันอบรมอยู่ในช่วง2ปีงบฯ ให้บันทึกครั้งเดียว
                     </b-notification>
                     <form method="post" enctype="multipart/form-data">
                         {{ form.hidden_tag() }}
-                        <input type="hidden" name="selected_seminar_id" id="selected-seminar-id" value="">
                         <div class="box">
+                            <div class="field">
+                                <label class="label" for="{{ form.topic.id }}">หัวข้อการอบรม สัมมนา</label>
+                                <div class="control">
+                                    <textarea class="textarea" name="{{ form.topic.name }}"
+                                              id="{{ form.topic.id }}" rows="2" autocomplete="off" required
+                                              placeholder="พิมพ์เพื่อค้นหารายการเดิม หรือระบุหัวข้อใหม่"
+                                              hx-get="{{ url_for('staff.seminar_suggest') }}"
+                                              hx-trigger="input changed delay:300ms, click"
+                                              hx-target="#seminar-suggest-list">{{ form.topic.data or '' }}</textarea>
+                                </div>
+                                <p class="help">เลือกรายการที่มีอยู่เพื่อทำรายการผู้เข้าร่วม หรือกรอกข้อมูลด้านล่างเพื่อสร้างรายการใหม่</p>
+                            </div>
+                            <div id="seminar-suggest-list" aria-live="polite"></div>
                             <div class="field">
                                 <label class="label">{{ form.topic_type.label }}</label>
                                 <div class="select">
                                     {{ form.topic_type() }}
-                                </div>
-                            </div>
-                            <div class="field">
-                                <label class="label">{{ form.topic.label }}</label>
-                                <div class="control">
-                                    <textarea class="textarea"
-                                              name="{{ form.topic.name }}"
-                                              id="{{ form.topic.id }}"
-                                              rows="2">{{ form.topic.data or '' }}</textarea>
                                 </div>
                             </div>
                             <b-field label="เวลาเริ่มต้นการจัดอบรม">
@@ -158,28 +194,6 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="modal" id="new-seminar-confirm-modal" role="dialog" aria-modal="true">
-                            <div class="modal-background" data-close-seminar-confirm></div>
-                            <div class="modal-card">
-                                <header class="modal-card-head">
-                                    <p class="modal-card-title">ยืนยันสร้างรายการอบรมใหม่</p>
-                                    <button class="delete" type="button" aria-label="close" data-close-seminar-confirm></button>
-                                </header>
-                                <section class="modal-card-body">
-                                    คุณได้ทำการแก้ไขข้อมูลจากรายการอบรมเดิม ระบบจะดำเนินการสร้างรายการอบรมใหม่
-                                    <label class="checkbox mt-4" style="display:block">
-                                        <input type="checkbox" id="confirm-new-seminar-checkbox">
-                                        ยืนยันสร้างรายการใหม่จากข้อมูลที่แก้ไข
-                                    </label>
-                                </section>
-                                <footer class="modal-card-foot">
-                                    <button type="button" class="button" data-close-seminar-confirm>กลับไปตรวจสอบ</button>
-                                    <button type="button" class="button is-success" id="confirm-new-seminar-submit" disabled>
-                                        ยืนยันและสร้างรายการใหม่
-                                    </button>
-                                </footer>
-                            </div>
-                        </div>
                     </form>
                 </div>
             </div>
@@ -235,61 +249,36 @@
                 }
             }
         });
-        const seminarForm = document.querySelector('#app form');
-        const selectedSeminarIdInput = document.querySelector('#selected-seminar-id');
-        const confirmModal = document.querySelector('#new-seminar-confirm-modal');
-        const confirmCheckbox = document.querySelector('#confirm-new-seminar-checkbox');
-        const confirmSubmitButton = document.querySelector('#confirm-new-seminar-submit');
-        let selectedSeminarSnapshot = null;
-        let submitAfterConfirmation = false;
-
-        function readSeminarFormValues() {
-            return {
-                topic_type: seminarForm.elements.namedItem('topic_type').value,
-                topic: seminarForm.elements.namedItem('topic').value,
-                start_datetime: seminarForm.elements.namedItem('start_datetime').value,
-                end_datetime: seminarForm.elements.namedItem('end_datetime').value,
-                organize_by: seminarForm.elements.namedItem('organize_by').value,
-                location: seminarForm.elements.namedItem('location').value,
-                is_online: seminarForm.elements.namedItem('is_online').checked
-            };
+        const seminarTopic = document.getElementById('{{ form.topic.id }}');
+        let seminarSuggestionsClosed = false;
+        function validateSeminarTopic() {
+            seminarTopic.setCustomValidity(seminarTopic.value.trim() ? '' : 'กรุณากรอกหัวข้อการอบรม');
         }
-
-        seminarForm.addEventListener('submit', event => {
-            if (submitAfterConfirmation) {
-                submitAfterConfirmation = false;
-                return;
+        validateSeminarTopic();
+        seminarTopic.addEventListener('input', () => {
+            seminarSuggestionsClosed = false;
+            validateSeminarTopic();
+        });
+        seminarTopic.addEventListener('click', () => { seminarSuggestionsClosed = false; });
+        document.addEventListener('htmx:beforeSwap', event => {
+            if (event.detail.target.id === 'seminar-suggest-list' && seminarSuggestionsClosed) {
+                event.detail.shouldSwap = false;
             }
-            if (!selectedSeminarIdInput.value || !selectedSeminarSnapshot) {
-                return;
+        });
+        function closeSeminarSuggestions() {
+            seminarSuggestionsClosed = true;
+            if (window.htmx) {
+                htmx.trigger(seminarTopic, 'htmx:abort');
             }
-            if (JSON.stringify(readSeminarFormValues()) !== JSON.stringify(selectedSeminarSnapshot)) {
+            document.getElementById('seminar-suggest-list').replaceChildren();
+            seminarTopic.focus();
+        }
+        document.getElementById('app').addEventListener('keydown', event => {
+            if (event.key === 'Escape' && document.getElementById('seminar-suggest-list').hasChildNodes()) {
                 event.preventDefault();
-                confirmCheckbox.checked = false;
-                confirmSubmitButton.disabled = true;
-                confirmModal.classList.add('is-active');
+                closeSeminarSuggestions();
             }
         });
-
-        confirmCheckbox.addEventListener('change', () => {
-            confirmSubmitButton.disabled = !confirmCheckbox.checked;
-        });
-        confirmSubmitButton.addEventListener('click', () => {
-            if (!confirmCheckbox.checked) {
-                return;
-            }
-            confirmModal.classList.remove('is-active');
-            submitAfterConfirmation = true;
-            seminarForm.requestSubmit();
-        });
-        document.querySelectorAll('[data-close-seminar-confirm]').forEach(element => {
-            element.addEventListener('click', () => confirmModal.classList.remove('is-active'));
-        });
-
-        function applySeminarSuggestion(data) {
-            if (!data) {
-                return;
-            }
             /* Previous behavior, retained in case the existing-seminar form
                preview needs to be restored:
             const selectedSeminarId = document.querySelector('#selected-seminar-id');
@@ -311,10 +300,5 @@
             document.getElementById("seminar-suggest-list").innerHTML = "";
             vm.$nextTick(() => { selectedSeminarSnapshot = readSeminarFormValues(); });
             */
-
-            const createRecordUrl = document.getElementById('app').dataset.createRecordUrl;
-            window.location.href = createRecordUrl.replace(/\/0(?=$|[?#])/, `/${data.id}`);
-        }
-        window.applySeminarSuggestion = applySeminarSuggestion;
     </script>
 {% endblock %}
