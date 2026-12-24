@@ -23,6 +23,7 @@ from flask import (
 from flask_login import login_required, current_user
 from flask_admin.helpers import is_safe_url
 from app.linebot_compat import LineBotApiError, TextSendMessage
+from markupsafe import escape
 from psycopg2.extras import DateTimeRange
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
@@ -2625,19 +2626,27 @@ def check_room_availability():
     else:
         overlaps = None
     if overlaps:
-        temp = '<span class="tag is-warning">{} วันที่ {} {} - {} {} {}</span>'
+        temp = (
+            '<li class="overlap-item">'
+            '<div class="overlap-item-header">'
+            '<strong class="overlap-room">ห้อง {}</strong>'
+            '<span class="overlap-period">{} {} – {} {}</span>'
+            '</div>'
+            '<div class="overlap-item-title">{}</div>'
+            '</li>'
+        )
         template = '<span class="tag is-danger">ห้องไม่ว่าง</span>'
-        template += '<span id="overlaps" hx-swap-oob="true" class="tags">'
-        template += ''.join([temp.format(booked_room.number,
+        template += '<ul id="overlaps" hx-swap-oob="true" class="reserve-status-box overlap-list">'
+        template += ''.join([temp.format(escape(booked_room.number),
                                          localtz.localize(evt.datetime.lower).strftime('%d/%m/%Y'),
                                          localtz.localize(evt.datetime.lower).strftime('%H:%M'),
                                          localtz.localize(evt.datetime.upper).strftime('%d/%m/%Y'),
                                          localtz.localize(evt.datetime.upper).strftime('%H:%M'),
-                                         evt.title) for booked_room, evt in overlaps])
-        template += '</span>'
+                                         escape(evt.title)) for booked_room, evt in overlaps])
+        template += '</ul>'
     else:
         template = '<span class="tag is-success">ห้องว่าง</span>'
-        template += '<span id="overlaps" hx-swap-oob="true" class="tags"></span>'
+        template += '<ul id="overlaps" hx-swap-oob="true" class="reserve-status-box overlap-list"></ul>'
     resp = make_response(template)
     return resp
 
@@ -2645,7 +2654,7 @@ def check_room_availability():
 @room.route('/api/room-availability/clear')
 @login_required
 def clear_status():
-    template = '<span id="overlaps" hx-swap-oob="true" class="tags"></span>'
+    template = '<ul id="overlaps" hx-swap-oob="true" class="reserve-status-box overlap-list"></ul>'
     resp = make_response(template)
     return resp
 

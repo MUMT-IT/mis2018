@@ -237,6 +237,51 @@
             padding: 0.9rem 1rem;
         }
 
+        .overlap-list {
+            list-style: none;
+            display: grid;
+            gap: 0.55rem;
+            margin: 0;
+            padding: 0.9rem 1rem;
+        }
+
+        .overlap-item {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid rgba(18, 39, 84, 0.1);
+            border-left: 4px solid #e4bb45;
+            border-radius: 13px;
+            padding: 0.7rem 0.85rem;
+            box-shadow: 0 3px 10px rgba(18, 39, 84, 0.045);
+        }
+
+        .overlap-item-header {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.2rem 0.8rem;
+        }
+
+        .overlap-room {
+            color: var(--theme-navy);
+            font-size: 0.88rem;
+        }
+
+        .overlap-period {
+            color: var(--theme-muted);
+            font-size: 0.78rem;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .overlap-item-title {
+            color: var(--theme-text);
+            font-size: 0.88rem;
+            font-weight: 600;
+            line-height: 1.45;
+            margin-top: 0.35rem;
+            overflow-wrap: anywhere;
+        }
+
         .reserve-equipment-list {
             display: flex;
             flex-wrap: wrap;
@@ -417,7 +462,7 @@
                                 </div>
                                 <div class="reserve-field-card">
                                     <label class="label">รายการจองที่ทับซ้อน</label>
-                                    <div id="overlaps" class="reserve-status-box tags"></div>
+                                    <ul id="overlaps" class="reserve-status-box overlap-list"></ul>
                                 </div>
                                 <div class="reserve-field-card">
                                     <label class="label">จำนวนผู้ใช้งาน</label>
