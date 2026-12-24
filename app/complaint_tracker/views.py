@@ -4083,78 +4083,52 @@ def get_bar_chart_for_record_complaint():
     return data_table.ToJSon(columns_order=['month'] + statuses)
 
 
-@complaint_tracker.route('/api/admin/intake-closed-chart')
+@complaint_tracker.route('/api/admin/open-backlog-age-chart')
 @login_required
-def get_intake_closed_chart_for_record_complaint():
+def get_open_backlog_age_chart_for_record_complaint():
     code = request.args.get('code')
     selected_fiscal_year = _selected_complaint_fiscal_year()
     start_fiscal_date, end_fiscal_date = _fiscal_date_range(selected_fiscal_year)
-    received_month_expr = func.date_trunc(
-        'month',
-        func.timezone('Asia/Bangkok', ComplaintRecord.created_at)
-    )
-    closed_month_expr = func.date_trunc(
-        'month',
-        func.timezone('Asia/Bangkok', ComplaintRecordStatusAssociation.updated_at)
-    )
+    today = datetime.now(localtz).date()
 
-    received_query = db.session.query(
-        received_month_expr.label('month_start'),
-        func.count(ComplaintRecord.id).label('heads')
-    ).filter(
-        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date)
-    )
-    received_query = _apply_topic_code_filter(received_query, code)
-    received_rows = received_query.group_by('month_start').all()
-
-    closed_query = db.session.query(
-        closed_month_expr.label('month_start'),
-        func.count(func.distinct(ComplaintRecordStatusAssociation.record_id)).label('heads')
-    ).join(
-        ComplaintRecord,
-        ComplaintRecord.id == ComplaintRecordStatusAssociation.record_id
-    ).join(
+    query = db.session.query(ComplaintRecord.created_at).outerjoin(
         ComplaintStatus,
-        ComplaintStatus.id == ComplaintRecordStatusAssociation.status_id
+        ComplaintRecord.status_id == ComplaintStatus.id
     ).filter(
-        ComplaintStatus.code == 'completed',
-        ComplaintRecordStatusAssociation.updated_at.between(start_fiscal_date, end_fiscal_date)
+        ComplaintRecord.created_at.between(start_fiscal_date, end_fiscal_date),
+        or_(
+            ComplaintStatus.code.is_(None),
+            and_(ComplaintStatus.code != 'completed', ComplaintStatus.code != 'cancelled')
+        )
     )
-    closed_query = _apply_topic_code_filter(closed_query, code)
-    closed_rows = closed_query.group_by('month_start').all()
+    query = _apply_topic_code_filter(query, code)
 
-    received_counts = {
-        (row.month_start.year, row.month_start.month): row.heads
-        for row in received_rows
-    }
-    closed_counts = {
-        (row.month_start.year, row.month_start.month): row.heads
-        for row in closed_rows
-    }
-    month_names = {
-        1: 'ม.ค.', 2: 'ก.พ.', 3: 'มี.ค.', 4: 'เม.ย.', 5: 'พ.ค.', 6: 'มิ.ย.',
-        7: 'ก.ค.', 8: 'ส.ค.', 9: 'ก.ย.', 10: 'ต.ค.', 11: 'พ.ย.', 12: 'ธ.ค.'
-    }
-    fiscal_months = (
-        [date(selected_fiscal_year - 1, month, 1) for month in (10, 11, 12)]
-        + [date(selected_fiscal_year, month, 1) for month in range(1, 10)]
-    )
-    count_data = [
-        {
-            'month': f"{month_names[month.month]} {month.year + 543}",
-            'received': received_counts.get((month.year, month.month), 0),
-            'closed': closed_counts.get((month.year, month.month), 0)
-        }
-        for month in fiscal_months
-    ]
+    counts = {30: 0, 60: 0, 90: 0}
+    for (created_at,) in query.yield_per(500):
+        if not created_at:
+            continue
+        created_at = (
+            created_at.astimezone(localtz)
+            if created_at.tzinfo
+            else localtz.localize(created_at)
+        )
+        age_days = max((today - created_at.date()).days, 0)
+        for threshold in counts:
+            if age_days > threshold:
+                counts[threshold] += 1
 
     data_table = gviz_api.DataTable({
-        'month': ('string', 'เดือน'),
-        'received': ('number', 'รับเรื่องใหม่'),
-        'closed': ('number', 'ปิดเรื่องแล้ว')
+        'age_group': ('string', 'อายุงานค้าง'),
+        'over_30': ('number', 'เกิน 30 วัน'),
+        'over_60': ('number', 'เกิน 60 วัน'),
+        'over_90': ('number', 'เกิน 90 วัน'),
     })
-    data_table.LoadData(count_data)
-    return data_table.ToJSon(columns_order=('month', 'received', 'closed'))
+    data_table.LoadData([
+        {'age_group': 'เกิน 30 วัน', 'over_30': counts[30], 'over_60': None, 'over_90': None},
+        {'age_group': 'เกิน 60 วัน', 'over_30': None, 'over_60': counts[60], 'over_90': None},
+        {'age_group': 'เกิน 90 วัน', 'over_30': None, 'over_60': None, 'over_90': counts[90]},
+    ])
+    return data_table.ToJSon(columns_order=('age_group', 'over_30', 'over_60', 'over_90'))
 
 
 @complaint_tracker.route('/api/admin/tag-bar-chart')
