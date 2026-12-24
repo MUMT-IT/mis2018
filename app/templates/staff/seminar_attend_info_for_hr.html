@@ -133,7 +133,7 @@
                         <th>ประเภทการเข้าร่วม</th>
                         <th>วันและเวลา</th>
                         <th>รายละเอียดเพิ่มเติม</th>
-                        <th>Actions</th>
+                        <th>ลบผู้เข้าร่วม</th>
                         </thead>
                         <tbody>
                         {% for attend in attends %}
@@ -163,12 +163,13 @@
                                 </a>
                             </td>
                             <td>
-                                <a class="button is-danger is-light"href="{{ url_for('staff.delete_participant',
-                                    attend_id=attend.id) }}">
+                                <button type="button" class="button is-danger is-light"
+                                        data-delete-url="{{ url_for('staff.delete_participant', attend_id=attend.id) }}"
+                                        @click="confirmAttendDelete({{ attend.id }}, $event.currentTarget.dataset.deleteUrl)">
                                     <span class="icon">
                                         <i class="fas fa-user-minus"></i>
                                     </span>
-                                </a>
+                                </button>
                             </td>
                         </tr>
                         {% endfor %}
@@ -236,6 +237,16 @@
                 let end = new moment(dates[1]).format("DD/MM/YYYY")
                 return start + ' - ' + end
             },
+            confirmAttendDelete(attend_id, deleteUrl) {
+                this.$buefy.dialog.confirm({
+                    title: 'ยืนยันลบผู้เข้าร่วม',
+                    message: 'ต้องการลบผู้เข้าร่วมนี้ออกจากรายการอบรมใช่หรือไม่ หากยกเลิกแล้วจะ<b>ไม่สามารถแก้ไข</b>ได้',
+                    confirmText: 'ยืนยันลบ',
+                    type: 'is-danger',
+                    hasIcon: true,
+                    onConfirm: () => window.location.assign(deleteUrl)
+                })
+            }
         }
     });
 </script>
