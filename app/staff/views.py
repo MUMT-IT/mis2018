@@ -8405,6 +8405,31 @@ def seminar_suggest():
     """, suggestions=suggestions)
 
 
+@staff.route('/seminar/suggest-topic')
+@login_required
+@hr_permission.require()
+def seminar_suggest_topic():
+    search_term = (request.args.get('term') or '').strip()
+    if not search_term:
+        return jsonify({'results': []})
+    seminars = StaffSeminar.query.filter(StaffSeminar.cancelled_at.is_(None),
+                                         StaffSeminar.topic.ilike(f'%{search_term}%')
+                                ).order_by(StaffSeminar.start_datetime.desc(), StaffSeminar.id.desc()).limit(20).all()
+    results = []
+    for seminar in seminars:
+        label = seminar.topic or ''
+        date_range = []
+        if seminar.start_datetime:
+            date_range.append(seminar.start_datetime.strftime('%d/%m/%Y'))
+        if seminar.end_datetime:
+            date_range.append(seminar.end_datetime.strftime('%d/%m/%Y'))
+        if date_range:
+            label = '{}: {}'.format(label, ' - '.join(date_range))
+        results.append({'id': seminar.id, 'text': label})
+
+    return jsonify({'results': results})
+
+
 @staff.route('/seminar/add-attend/for-hr/<int:seminar_id>')
 @login_required
 @hr_permission.union(secretary_permission).union(event_staff_permission).require()
@@ -8427,6 +8452,33 @@ def seminar_attend_info_for_hr(seminar_id):
 def show_seminar_info_each_person_for_hr(record_id):
     attend = StaffSeminarAttend.query.get(record_id)
     return render_template('staff/seminar_each_record_for_hr.html', attend=attend)
+
+
+@staff.route('/seminar/change_seminar/<int:attend_id>', methods=['GET', 'POST'])
+@hr_permission.require()
+@login_required
+def change_seminar_topic_for_hr(attend_id):
+    attend = StaffSeminarAttend.query.get_or_404(attend_id)
+    if request.method == 'POST':
+        seminar_id = request.form.get('seminar_id', type=int)
+        seminar = StaffSeminar.query.get(seminar_id) if seminar_id else None
+        if not seminar or (seminar.cancelled_at is not None and seminar.id != attend.seminar_id):
+            flash('กรุณาเลือกรายการอบรมที่ยังใช้งานอยู่', 'danger')
+            return render_template('staff/modal/seminar_change_topic_for_hr.html',
+                                   attend=attend)
+        attend.seminar_id = seminar.id
+        db.session.add(attend)
+        db.session.commit()
+        flash('แก้ไขหัวข้ออบรมของ {} เรียบร้อยแล้ว'.format(attend.staff.personal_info), 'success')
+        if request.headers.get('HX-Request'):
+            resp = make_response()
+            resp.headers['HX-Redirect'] = url_for(
+                'staff.seminar_attend_info_for_hr', seminar_id=attend.seminar_id
+            )
+            return resp
+        return redirect(url_for('staff.seminar_attend_info_for_hr', seminar_id=attend.seminar_id))
+    return render_template('staff/modal/seminar_change_topic_for_hr.html',
+                           attend=attend)
 
 
 @staff.route('/seminar/add-attend/<int:seminar_id>', methods=['GET', 'POST'])

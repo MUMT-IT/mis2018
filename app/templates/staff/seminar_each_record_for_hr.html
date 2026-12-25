@@ -45,6 +45,14 @@
                             </td>
                             <td>
                                 <p class="is-size-5"><strong>{{ attend.seminar.topic }}</strong></p>
+                                <a hx-get="{{ url_for('staff.change_seminar_topic_for_hr', attend_id=attend.id) }}"
+                                   hx-target="#change-topic-modal-container-{{ attend.id }}" hx-swap="innerHTML">
+                                    <span class="is-flex is-align-items-center" style="gap: 1rem">
+                                        <span class="history-icon"><i class="fas fa-pencil"></i></span>
+                                        <span class="history-title is-block">เปลี่ยนหัวข้อ</span>
+                                    </span>
+                                </a>
+                                <div id="change-topic-modal-container-{{ attend.id }}"></div>
                             </td>
                         </tr>
                         <tr>
