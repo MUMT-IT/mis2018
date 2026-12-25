@@ -133,6 +133,7 @@
                         <th>ประเภทการเข้าร่วม</th>
                         <th>วันและเวลา</th>
                         <th>รายละเอียดเพิ่มเติม</th>
+                        <th>เปลี่ยนหัวข้ออบรมรายบุคคล</th>
                         <th>ลบผู้เข้าร่วม</th>
                         </thead>
                         <tbody>
@@ -161,6 +162,16 @@
                                         </span>
                                         <span>เพิ่มเติม</span>
                                 </a>
+                            </td>
+                            <td>
+                                <a hx-get="{{ url_for('staff.change_seminar_topic_for_hr', attend_id=attend.id) }}"
+                                   hx-target="#change-topic-modal-container-{{ attend.id }}" hx-swap="innerHTML">
+                                    <span class="is-flex is-align-items-center" style="gap: 1rem">
+                                        <span class="history-icon"><i class="fas fa-pencil"></i></span>
+                                        <span class="history-title is-block">แก้หัวข้อ</span>
+                                    </span>
+                                </a>
+                                <div id="change-topic-modal-container-{{ attend.id }}"></div>
                             </td>
                             <td>
                                 <button type="button" class="button is-danger is-light"

@@ -1,0 +1,86 @@
+<div class="modal is-active animate__animated" id="change-topic-form-container-{{ attend.id }}">
+    <div class="modal-background" onclick="this.parentElement.remove()"></div>
+    <div class="modal-card">
+        <header class="modal-card-head">
+            <p class="modal-card-title">เปลี่ยนหัวข้อการอบรม</p>
+            <button type="button" class="delete" aria-label="close"
+                    onclick="this.closest('.modal').remove()"></button>
+        </header>
+        <section class="modal-card-body">
+            {% include "messages.html" %}
+            <form id="change-topic-form-{{ attend.id }}"
+                  hx-post="{{ url_for('staff.change_seminar_topic_for_hr', attend_id=attend.id) }}"
+                  hx-target="#change-topic-form-container-{{ attend.id }}" hx-swap="outerHTML"
+                  hx-indicator="#save-topic-btn-{{ attend.id }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                    <label class="label" for="seminar-id-{{ attend.id }}">ค้นหาและเลือกรายการอบรม</label>
+                    <div class="control">
+                        <select id="seminar-id-{{ attend.id }}" name="seminar_id" class="seminar-topic-select"
+                                style="width: 100%" required>
+                            {% if attend.seminar %}
+                                <option value="{{ attend.seminar.id }}" selected>
+                                    {{ attend.seminar.topic }}{% if attend.seminar.start_datetime %} — {{ attend.seminar.start_datetime.strftime('%d/%m/%Y') }}{% endif %}
+                                </option>
+                            {% endif %}
+                        </select>
+                    </div>
+                </div>
+                <div class="field has-text-centered mt-4">
+                    <button class="button is-success is-outlined" type="submit" id="save-topic-btn-{{ attend.id }}">
+                        <span class="icon"><i class="fa-solid fa-paper-plane"></i></span>
+                        <span>บันทึก</span>
+                    </button>
+                </div>
+            </form>
+        </section>
+    </div>
+</div>
+<script>
+    (function () {
+        const attendId = {{ attend.id }};
+        const select = $(`#seminar-id-${attendId}`);
+        const modal = $(`#change-topic-form-container-${attendId}`);
+        const cssUrl = 'https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css';
+        const jsUrl = 'https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js';
+
+        if (!document.querySelector(`link[href="${cssUrl}"]`)) {
+            const link = document.createElement('link');
+            link.rel = 'stylesheet';
+            link.href = cssUrl;
+            document.head.appendChild(link);
+        }
+
+        function initSeminarSelect() {
+            if (!select.length || select.hasClass('select2-hidden-accessible')) return;
+            select.select2({
+                width: '100%',
+                placeholder: 'พิมพ์ค้นหารายการอบรม',
+                minimumInputLength: 1,
+                dropdownParent: modal,
+                ajax: {
+                    url: '{{ url_for("staff.seminar_suggest_topic") }}',
+                    dataType: 'json',
+                    delay: 250,
+                    data: params => ({term: params.term}),
+                    processResults: response => response,
+                    cache: true
+                }
+            });
+        }
+
+        if ($.fn.select2) {
+            initSeminarSelect();
+            return;
+        }
+
+        let script = document.getElementById('seminar-topic-select2-js');
+        if (!script) {
+            script = document.createElement('script');
+            script.id = 'seminar-topic-select2-js';
+            script.src = jsUrl;
+            document.body.appendChild(script);
+        }
+        script.addEventListener('load', initSeminarSelect, {once: true});
+    })();
+</script>
