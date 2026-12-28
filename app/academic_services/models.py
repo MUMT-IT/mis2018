@@ -359,7 +359,7 @@ class ServiceCustomerAddress(db.Model):
 class ServiceCustomerType(db.Model):
     __tablename__ = 'service_customer_types'
     id = db.Column('id', db.Integer(), primary_key=True, autoincrement=True)
-    no = db.Column('no', db.String())
+    no = db.Column('no', db.Integer())
     type = db.Column('type', db.String())
 
     def __str__(self):
