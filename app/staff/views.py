@@ -9509,7 +9509,7 @@ def download_seminar_request_docx(record_id):
         '{{ seminar_attend.seminar.organize_by }}': attend.seminar.organize_by or '-',
         '{{ seminar_attend.seminar.topic }}': attend.seminar.topic or '-',
         '{{ seminar_start_date_thai }}': thai_date(start_date),
-        '{{ seminar_attend.start_datetime|localtime }}': start_time,
+        '{{ seminar_attend.start_datetime|localtime }}': f'{start_time} ',
         '{{ seminar_end_date_thai }}': thai_date(end_date),
         '{{ seminar_attend.end_datetime|localtime  }}': end_time,
         '{{ seminar_attend.seminar.location }}': attend.seminar.location or '-',
