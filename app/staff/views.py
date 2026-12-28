@@ -9466,23 +9466,14 @@ def download_seminar_request_docx(record_id):
         return value.strftime('%H:%M') if value else ''
 
     cost_items = []
-    for label, amount in (
-        ('ค่าลงทะเบียน', attend.registration_fee), ('ค่าที่พัก', attend.accommodation_cost),
-        ('ค่าน้ำมัน', attend.fuel_cost), ('ค่ารถไฟ', attend.train_ticket_cost),
-        ('ค่าแท็กซี่', attend.taxi_cost), ('ค่าตั๋วเครื่องบิน', attend.flight_ticket_cost),
-        ('ค่าธรรมเนียมการโอน', attend.transaction_fee),
-    ):
-        if amount:
-            cost_items.append(f'{label} {amount:,.2f} บาท')
     if attend.budget:
         total_budget = attend.budget * len(attendee_names)
         cost_items.append(
             f'จำนวน {len(attendee_names)} คน รวมทั้งสิ้น {total_budget:,.2f} บาท'
             if len(attendee_names) > 1 else f'รวมทั้งสิ้น {attend.budget:,.2f} บาท'
         )
-    if attend.deduct_transfer:
-        _, fiscal_end = get_fiscal_date(attend.start_datetime)
-        cost_items.append(f'ใช้วิธีการตัดโอนเงินรายได้คณะฯ ประจำปีงบประมาณ {fiscal_end.year + 543}')
+    # The template already renders each expense and the transfer method from
+    # their dedicated placeholders; keep only the overall budget here.
     costs_text = ' '.join(cost_items) if cost_items else ''
     objective_names = ', '.join(attend.objective_list) or '-'
     mission_names = ', '.join(attend.mission_list) or '-'
