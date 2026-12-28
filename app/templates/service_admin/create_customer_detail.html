@@ -30,11 +30,11 @@
                             </div>
                             <div class="field">
                                 <label id="cus-name-label" class="label">
-                                    {% if customer.type and customer.type.type == 'บุคคล' %}
+                                    {% if customer.type and customer.type.no == 1 %}
                                         ชื่อ-นามสกุล
-                                    {% elif customer.type and customer.type.type == 'บริษัทเอกชน' %}
+                                    {% elif customer.type and customer.type.no == 2 %}
                                         ชื่อบริษัท
-                                    {% elif customer.type and customer.type.type == 'หน่วยงานรัฐ' %}
+                                    {% elif customer.type and customer.type.no == 3 %}
                                         ชื่อหน่วยงาน
                                     {% else %}
                                         ชื่อ-นามสกุล/ชื่อบริษัท/ชื่อหน่วยงาน

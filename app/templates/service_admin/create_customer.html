@@ -384,8 +384,9 @@
     <script>
         function updateRequiredDocuments() {
             const typeSelect = document.querySelector('[name="type"]');
-            const selectedType = typeSelect?.options[typeSelect.selectedIndex]?.textContent.trim();
-            const isPrivateCompany = selectedType === 'บริษัทเอกชน';
+            const customerTypeNoById = {{ customer_type_no_by_id|tojson }};
+            const selectedTypeNo = customerTypeNoById[typeSelect?.value];
+            const isPrivateCompany = selectedTypeNo === 2;
 
             document.querySelectorAll('.required-document').forEach(function (documentField) {
                 const isPrivateOnly = documentField.dataset.privateOnly === 'true';
