@@ -4,7 +4,9 @@
     <link href="https://cdn.jsdelivr.net/gh/octoshrimpy/bulma-o-steps@master/bulma-steps.css" rel="stylesheet"/>
 {% endblock %}
 {% block page_content %}
-    {% include "nav.html" %}
+    {% if is_admin == 'true' %}
+        {% include "nav.html" %}
+    {% endif %}
     <section class="section" id="invoice">
         <div class="container">
             <div class="columns is-flex is-align-items-stretch">
