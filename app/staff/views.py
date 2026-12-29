@@ -7891,8 +7891,9 @@ def seminar_attend_info_for_hr(seminar_id):
         upload_file_url = upload_file.get('embedLink')
     else:
         upload_file_url = None
+    is_hr = True if hr_permission.can() else False
     return render_template('staff/seminar_attend_info_for_hr.html', seminar=seminar, attends=attends,
-                           upload_file_url=upload_file_url)
+                           upload_file_url=upload_file_url, is_hr=is_hr)
 
 
 @staff.route('/seminar/info/<int:record_id>/for-hr')
@@ -9617,6 +9618,7 @@ def download_seminar_request_docx(record_id):
 @login_required
 def edit_seminar_info(seminar_id):
     seminar = StaffSeminar.query.get(seminar_id)
+    return_to = request.form.get('return_to') or request.args.get('return_to')
     if request.method == 'POST':
         form = request.form
         start_datetime = datetime.strptime(form.get('start_datetime'), '%d/%m/%Y %H:%M')
@@ -9632,9 +9634,13 @@ def edit_seminar_info(seminar_id):
         db.session.add(seminar)
         db.session.commit()
         flash('การแก้ไขถูกบันทึกเรียบร้อย', 'success')
+        if return_to == 'hr':
+            return redirect(url_for('staff.seminar_attend_info_for_hr', seminar_id=seminar_id))
         return redirect(url_for('staff.seminar_records'))
 
-    return render_template('staff/seminar_edit_seminar_info.html', seminar=seminar)
+    return render_template(
+        'staff/seminar_edit_seminar_info.html', seminar=seminar, return_to=return_to
+    )
 
 
 @staff.route('/seminar/cancel-seminar/<int:seminar_id>', methods=['GET', 'POST'])
