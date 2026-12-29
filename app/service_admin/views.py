@@ -81,15 +81,14 @@ CUSTOMER_DOCUMENT_DEFINITIONS = (
 )
 
 
-def _customer_type_name(customer_type):
-    return getattr(customer_type, 'type', None) if customer_type else None
-
-
 def _required_customer_documents(customer_type):
-    type_name = _customer_type_name(customer_type)
-    if type_name == 'บริษัทเอกชน':
+    if getattr(customer_type, 'no', None) == 2:
         return tuple(item for item in CUSTOMER_DOCUMENT_DEFINITIONS if item['private_only'])
     return CUSTOMER_DOCUMENT_DEFINITIONS[:1]
+
+
+def _customer_type_no_by_id():
+    return {str(customer_type.id): customer_type.no for customer_type in ServiceCustomerType.query.all()}
 
 
 def _required_document_attachments(customer):
@@ -879,7 +878,7 @@ def _build_service_admin_weekly_overdue_invoice_snapshot():
             'customer_id': customer.id,
             'customer_name': customer_name,
             'email': customer_email,
-            'customer_type': getattr(getattr(customer, 'customer_info', None), 'type', None).type if getattr(getattr(customer, 'customer_info', None), 'type', None) else None,
+            'customer_type_no': getattr(getattr(customer, 'customer_info', None), 'type', None).no if getattr(getattr(customer, 'customer_info', None), 'type', None) else None,
             'invoices': [],
         })
         customer_group['invoices'].append({
@@ -980,7 +979,7 @@ def _build_service_admin_finance_overdue_reminder_content(snapshot):
 
 def _build_service_admin_weekly_overdue_invoice_message(snapshot, customer_group):
     invoice_index_url = snapshot['invoice_index_url']
-    title_prefix = 'คุณ' if customer_group.get('customer_type') == 'บุคคล' else ''
+    title_prefix = 'คุณ' if customer_group.get('customer_type_no') == 1 else ''
     lines = [
         f"เรียน {title_prefix}{customer_group['customer_name']}",
         '',
@@ -2992,7 +2991,6 @@ def create_request_id(sub_lab_id):
 
 
 @service_admin.route('/customer/invoice/overdue/view/<int:invoice_id>')
-@login_required
 def view_overdue_invoice(invoice_id):
     is_admin = request.args.get('is_admin', 'false')
     customer_id = request.args.get('customer_id', type=int)
@@ -3062,6 +3060,7 @@ def create_customer_for_admin(customer_id=None):
     source = request.args.get('source', 'academic_service')
     is_admin = request.args.get('is_admin', 'true')
     user_type = session.get('user_type')
+    customer_type_no_by_id = _customer_type_no_by_id()
     customer = None
     if customer_id:
         customer = ServiceCustomerInfo.query.get(customer_id)
@@ -3108,6 +3107,7 @@ def create_customer_for_admin(customer_id=None):
                 'service_admin/create_customer.html', customer_id=customer_id,
                 form=form, account=account, tab=tab, user_type=user_type, source=source,
                 is_admin=is_admin,
+                customer_type_no_by_id=customer_type_no_by_id,
                 document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
                 required_document_attachments=_required_document_attachments(customer)
             )
@@ -3317,6 +3317,7 @@ def create_customer_for_admin(customer_id=None):
         'service_admin/create_customer.html', customer_id=customer_id,
         form=form, account=account, tab=tab, user_type=user_type, source=source,
         is_admin=is_admin,
+        customer_type_no_by_id=customer_type_no_by_id,
         document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
         required_document_attachments=_required_document_attachments(customer) if customer else {}
     )
@@ -3327,6 +3328,7 @@ def create_customer_for_user():
     email = request.args.get('email')
     is_admin = request.args.get('is_admin', 'false')
     user_type = session.get('user_type')
+    customer_type_no_by_id = _customer_type_no_by_id()
     customer = None
     if email:
         account = ServiceCustomerAccount.query.filter_by(email=email).first()
@@ -3374,6 +3376,7 @@ def create_customer_for_user():
                 customer_id=customer.id if customer else None, source='registration',
                 form=form, account=account,
                 is_admin=is_admin, user_type=user_type,
+                customer_type_no_by_id=customer_type_no_by_id,
                 document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
                 required_document_attachments=_required_document_attachments(customer)
             )
@@ -3600,6 +3603,7 @@ def create_customer_for_user():
         customer_id=customer.id if customer else None, source='registration',
         form=form, account=account,
         is_admin=is_admin, user_type=user_type, document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
+        customer_type_no_by_id=customer_type_no_by_id,
         required_document_attachments=_required_document_attachments(customer) if customer else {}
     )
 
@@ -3684,7 +3688,7 @@ def approve_document_customer(customer_id):
     db.session.add(customer)
     db.session.commit()
     flash('อนุมัติเรียบร้อยแล้ว', 'success')
-    title_prefix = 'คุณ' if customer.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if customer.type.no == 1 else ''
     title = f'''แจ้งผลการตรวจสอบข้อมูลการลงทะเบียน'''
     message = f'''เรียน {title_prefix}{customer.cus_name}\n\n'''
     message += f'''ตามที่ท่านได้ลงทะเบียนขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\nขณะนี้ทางเจ้าหน้าที่ได้ตรวจสอบข้อมูลการลง'''
@@ -3714,7 +3718,7 @@ def disapprove_document_customer(customer_id):
     token = serializer.dumps({'email': customer.accounts[0].email})
     link = url_for("service_admin.verify_customer_token", token=token, _external=True, _scheme=scheme,
                    is_seven_days='true')
-    title_prefix = 'คุณ' if customer.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if customer.type.no == 1 else ''
     title = f'''แจ้งผลการตรวจสอบข้อมูลการลงทะเบียน'''
     message = f'''เรียน {title_prefix}{customer.cus_name}\n\n'''
     message += f'''ตามที่ท่านได้ลงทะเบียนขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\nขณะนี้ทางเจ้าหน้าที่ได้ตรวจสอบข้อมูลการลง'''
@@ -3766,7 +3770,7 @@ def send_email_customer():
     token = serializer.dumps({'email': customer.email})
     link = url_for("service_admin.verify_customer_token", token=token, _external=True, _scheme=scheme,
                    is_seven_days='false')
-    title_prefix = 'คุณ' if customer.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if customer.type.no == 1 else ''
     title = f'''แจ้งขอแก้ไขข้อมูลผู้รับบริการ'''
     message = f'''เรียน {title_prefix}{customer.cus_name}\n\n'''
     message += f'''ตามที่ท่านได้แจ้งความประสงค์ขอแก้ไขข้อมูลการลงทะเบียนผู้รับบริการกับคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -7233,7 +7237,7 @@ def sample_verification(sample_id):
             db.session.commit()
             scheme = 'http' if current_app.debug else 'https'
             # contact_email = sample.request.customer.contact_email if sample.request.customer.contact_email else sample.request.customer.email
-            title_prefix = 'คุณ' if sample.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if sample.request.customer.customer_info.type.no == 1 else ''
             # link = url_for("academic_services.request_index", menu='request', _external=True, _scheme=scheme)
             title = f'''แจ้งตรวจรับตัวอย่างจากคำขอรับบริการ'''
             message = f'''เรียน {title_prefix}{sample.request.customer.customer_name}\n\n'''
@@ -7274,7 +7278,7 @@ def reject_sample(sample_id):
         db.session.add(sample)
         db.session.commit()
         scheme = 'http' if current_app.debug else 'https'
-        title_prefix = 'คุณ' if sample.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if sample.request.customer.customer_info.type.no == 1 else ''
         link = url_for("academic_services.reject_sample_appointment_page", menu='sample', tab='schedule',
                        sample_id=sample_id, _external=True, _scheme=scheme)
         title = f'''แจ้งปฏิเสธรับตัวอย่างจากคำขอรับบริการ'''
@@ -7961,7 +7965,7 @@ def approve_invoice(invoice_id):
     invoice_url = url_for("service_admin.view_invoice", invoice_id=invoice.id, menu=menu, _external=True,
                           tab=tab, _scheme=scheme)
     customer_name = invoice.customer_name.replace(' ', '_')
-    title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.no == 1 else ''
     if admin == 'assistant':
         invoice_for_central_admin_url = url_for("service_admin.view_invoice_for_central_admin", invoice_id=invoice.id,
                                                 menu=menu, _external=True,
@@ -8134,7 +8138,7 @@ def upload_invoice_file(invoice_id):
             db.session.add(invoice)
             db.session.commit()
             scheme = 'http' if current_app.debug else 'https'
-            title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.no == 1 else ''
             org = Org.query.filter_by(name='หน่วยการเงินและบัญชี').first()
             staff = StaffAccount.get_account_by_email(org.head)
             invoice_url = url_for("academic_services.view_invoice", invoice_id=invoice.id, menu='invoice',
@@ -8576,7 +8580,7 @@ def add_payment():
                 scheme = 'http' if current_app.debug else 'https'
                 org = Org.query.filter_by(name='หน่วยการเงินและบัญชี').first()
                 staff = StaffAccount.get_account_by_email(org.head)
-                title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+                title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.no == 1 else ''
                 link = url_for("service_admin.view_invoice_for_finance", invoice_id=invoice_id, _external=True,
                                _scheme=scheme)
                 customer_name = invoice.customer_name.replace(' ', '_')
@@ -8729,7 +8733,7 @@ def quotation_index():
 #                 for field_name in row['field_name'].split(','):
 #                     quote_column_names[row['field_group']].add(field_name.strip())
 #             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-#             if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+#             if service_request.customer.customer_info.type.no == 3:
 #                 quote_prices[key] = row['government_price']
 #             else:
 #                 quote_prices[key] = row['other_price']
@@ -8923,7 +8927,7 @@ def generate_bacteria_disinfection_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
 
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9028,7 +9032,7 @@ def generate_bacteria_sterility_test_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
 
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9112,7 +9116,7 @@ def generate_bacteria_antimicrobial_activity_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
 
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9214,7 +9218,7 @@ def generate_virus_disinfection_quotation():
             for field_name in row['field_name'].split(','):
                 quote_column_names[row['field_group']].add(field_name.strip())
             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9309,7 +9313,7 @@ def generate_virus_air_disinfection_quotation():
             for field_name in row['field_name'].split(','):
                 quote_column_names[row['field_group']].add(field_name.strip())
             key = ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9407,7 +9411,7 @@ def generate_heavy_metal_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9494,7 +9498,7 @@ def generate_food_safety_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9590,7 +9594,7 @@ def generate_protein_identification_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9678,7 +9682,7 @@ def generate_sds_page_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9791,7 +9795,7 @@ def generate_quantitative_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -9894,7 +9898,7 @@ def generate_metabolomic_quotation():
                 if pandas.notna(value) and str(value).strip()
             )
             key = _build_metabolomic_quote_key(field_name, row_price_text)
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -10022,7 +10026,7 @@ def generate_endotoxin_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -10106,7 +10110,7 @@ def generate_toxicology_quotation():
                 quote_column_names[row['field_group']].add(field_name.strip())
             sorted_field_group = ''.join(sorted(row['field_group'])).replace(' ', '')
             key = sorted_field_group + ''.join(sorted(row[4:].str.cat())).replace(' ', '')
-            if service_request.customer.customer_info.type.type == 'หน่วยงานรัฐ':
+            if service_request.customer.customer_info.type.no == 3:
                 quote_prices[key] = row['government_price']
             else:
                 quote_prices[key] = row['other_price']
@@ -10344,7 +10348,7 @@ def approval_quotation_for_supervisor(quotation_id):
                     quotation_link = url_for("academic_services.view_quotation", quotation_id=quotation_id, menu=menu,
                                              tab='pending', _external=True, _scheme=scheme)
                     total_items = len(quotation.quotation_items)
-                    title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+                    title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.no == 1 else ''
                     title = f'''แจ้งออกใบเสนอราคา'''
                     customer_name = quotation.customer_name.replace(' ', '_')
                     message = f'''เรียน {title_prefix}{quotation.customer_name}\n\n'''
@@ -10422,7 +10426,7 @@ def disapprove_quotation(quotation_id):
                 .filter(ServiceSubLab.code == quotation.request.sub_lab.code)
                 .all()
             )
-            title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.no == 1 else ''
             customer_name = quotation.customer_name.replace(' ', '_')
             if admins:
                 title = f'''รายการไม่อนุมัติใบเสนอราคา'''
@@ -10903,7 +10907,7 @@ def add_tracking_number(result_id):
         db.session.add(result)
         db.session.commit()
         customer_name = result.request.customer.customer_name.replace(' ', '_')
-        title_prefix = 'คุณ' if result.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if result.request.customer.customer_info.type.no == 1 else ''
         title = f'''แจ้งจัดส่งรายงานผลการทดสอบ'''
         message = f'''เรียน {title_prefix}{result.request.customer.customer_name}\n\n'''
         message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -10997,7 +11001,7 @@ def create_draft_result(result_id=None):
                                      _external=True, _scheme=scheme)
                 customer_name = result.request.customer.customer_name.replace(' ', '_')
                 # contact_email = result.request.customer.contact_email if result.request.customer.contact_email else result.request.customer.email
-                title_prefix = 'คุณ' if result.request.customer.customer_info.type.type == 'บุคคล' else ''
+                title_prefix = 'คุณ' if result.request.customer.customer_info.type.no == 1 else ''
                 title = f'''แจ้งออกรายงานผลการทดสอบฉบับร่างของใบคำขอรับบริการ'''
                 message = f'''เรียน {title_prefix}{result.request.customer.customer_name}\n\n'''
                 message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11067,7 +11071,7 @@ def edit_draft_result(result_item_id):
             result_url = url_for('academic_services.view_result_item', result_id=result_item.result_id,
                                  result_item_id=result_item_id, menu='report', tab=tab, _external=True,
                                  _scheme=scheme)
-            title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.no == 1 else ''
             title = f'''แจ้งแก้ไขรายงานผลการทดสอบฉบับร่างของใบคำขอรับบริการ'''
             message = f'''เรียน {title_prefix}{result_item.result.request.customer.customer_name}\n\n'''
             message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11134,7 +11138,7 @@ def edit_final_result(result_item_id):
             result_url = url_for('academic_services.view_final_result_item', result_id=result_item.result_id,
                                  result_item_id=result_item_id, menu='report', tab=tab, _external=True,
                                  _scheme=scheme)
-            title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.no == 1 else ''
             title = f'''แจ้งแก้ไขรายงานผลการทดสอบฉบับจริงของใบคำขอรับบริการ'''
             message = f'''เรียน {title_prefix}{result_item.result.request.customer.customer_name}\n\n'''
             message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11204,7 +11208,7 @@ def create_final_result(result_id=None):
                                  _scheme=scheme)
             customer_name = result.request.customer.customer_name.replace(' ', '_')
             # contact_email = result.request.customer.contact_email if result.request.customer.contact_email else result.request.customer.email
-            title_prefix = 'คุณ' if result.request.customer.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if result.request.customer.customer_info.type.no == 1 else ''
             title = f'''แจ้งออกรายงานผลการทดสอบฉบับจริงของใบคำขอรับบริการ'''
             message = f'''เรียน {title_prefix}{result.request.customer.customer_name}\n\n'''
             message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11295,7 +11299,7 @@ def approve_final_result_reversion(result_item_id):
         scheme = 'http' if current_app.debug else 'https'
         result_url = url_for('academic_services.view_final_result_item', result_id=result_item.result_id,
                              result_item_id=result_item_id, menu='report', tab=tab, _external=True, _scheme=scheme)
-        title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.no == 1 else ''
         title = f'''แจ้งอนุมัติการขอแก้ไขรายงานผลการทดสอบฉบับจริงของใบคำขอรับบริการ'''
         message = f'''เรียน {title_prefix}{result_item.result.request.customer.customer_name}\n\n'''
         message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11335,7 +11339,7 @@ def unapprove_final_result_reversion(result_item_id):
         scheme = 'http' if current_app.debug else 'https'
         result_url = url_for('academic_services.view_final_result_item', result_id=result_item.result_id,
                              result_item_id=result_item_id, menu='report', tab=tab, _external=True, _scheme=scheme)
-        title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if result_item.result.request.customer.customer_info.type.no == 1 else ''
         title = f'''แจ้งไม่อนุมัติการขอแก้ไขรายงานผลการทดสอบฉบับจริงของใบคำขอรับบริการ'''
         message = f'''เรียน {title_prefix}{result_item.result.request.customer.customer_name}\n\n'''
         message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''
@@ -11576,7 +11580,7 @@ def cancel_payment(invoice_id):
                                   _external=True, _scheme=scheme)
     customer_name = invoice.quotation.request.customer.customer_name.replace(' ', '_')
     # contact_email = invoice.quotation.request.customer.contact_email if invoice.quotation.request.customer.contact_email else invoice.quotation.request.customer.email
-    title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if invoice.quotation.request.customer.customer_info.type.no == 1 else ''
     title = f'''แจ้งยกเลิกการชำระเงินของใบแจ้งหนี้'''
     message = f'''เรียน {title_prefix}{invoice.quotation.request.customer.customer_name}\n\n'''
     message += f'''ตามที่ท่านได้ขอรับบริการตรวจวิเคราะห์จากคณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล\n'''

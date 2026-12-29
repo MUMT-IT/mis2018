@@ -4,7 +4,9 @@
     <link href="https://cdn.jsdelivr.net/gh/octoshrimpy/bulma-o-steps@master/bulma-steps.css" rel="stylesheet"/>
 {% endblock %}
 {% block page_content %}
-    {% include "nav.html" %}
+    {% if is_admin == 'true' %}
+        {% include "nav.html" %}
+    {% endif %}
     <section class="section" id="invoice">
         <div class="container">
             <div class="columns is-flex is-align-items-stretch">
@@ -19,7 +21,7 @@
                     </a>
                 </div>
             </div>
-            {% if is_admin %}
+            {% if is_admin == 'true' %}
                 <div class="columns is-flex is-align-items-stretch">
                     <div class="column">
                         <ul class="steps">
@@ -105,12 +107,6 @@
                             <p class="subtitle is-6 mb-1 has-text-weight-semibold">เลขที่</p>
                             <div style="margin-left: 1.75rem;">
                                 {{ invoice.invoice_no }}
-                            </div>
-                        </div>
-                        <div class="mb-4 is-flex is-align-items-center">
-                            <p class="subtitle is-6 mb-1 has-text-weight-semibold">วันที่ร่าง</p>
-                            <div style="margin-left: 1.75rem;">
-                                {{ invoice.created_at.strftime('%d/%m/%Y') }}
                             </div>
                         </div>
                         <div class="mb-4 is-flex is-align-items-center">

@@ -36,7 +36,7 @@ from flask_mail import Message
 from app.models import Holidays, Org
 from app.service_admin.views import (get_central_admin_academic_service, _required_customer_documents,
                                      _required_document_attachments, _get_customer_statuses,
-                                     CUSTOMER_DOCUMENT_DEFINITIONS)
+                                     _customer_type_no_by_id, CUSTOMER_DOCUMENT_DEFINITIONS)
 
 localtz = timezone('Asia/Bangkok')
 
@@ -1253,7 +1253,7 @@ def send_email(quotation_id):
     scheme = 'http' if current_app.debug else 'https'
     url = url_for('academic_services.verify_email', token=token, _external=True, _scheme=scheme, tab=tab,
                        menu=menu, quotation_id=quotation_id)
-    title_prefix = 'คุณ' if current_user.customer_info.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if current_user.customer_info.type.no == 1 else ''
     customer_name = current_user.customer_name.replace(' ', '_')
     title = f'''แจ้งยืนยันอีเมลงานบริการตรวจวิเคราะห์ คณะเทคนิคการแพทย์ มหาวิทยาลัยมหิดล'''
     message = f'''เรียน {title_prefix}{current_user.customer_name}\n\n'''
@@ -1324,6 +1324,7 @@ def customer_account():
     customer_status = None
     menu = request.args.get('menu')
     account = ServiceCustomerAccount.query.get(current_user.id)
+    customer_type_no_by_id = _customer_type_no_by_id()
     if current_user.customer_info:
         customer = ServiceCustomerInfo.query.get(current_user.customer_info_id)
         if customer:
@@ -1368,6 +1369,7 @@ def customer_account():
                 flash(error, 'danger')
             return render_template('academic_services/customer_account.html', menu=menu, form=form,
                                    customer_status=customer_status,
+                                   customer_type_no_by_id=customer_type_no_by_id,
                                    document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
                                    required_document_attachments=_required_document_attachments(
                                        customer) if customer else {}
@@ -1432,6 +1434,7 @@ def customer_account():
         flash('กรุณากรอกข้อมูลลูกค้าและข้อมูลผู้ประสานงานให้ครบถ้วนก่อนดำเนินการต่อ', 'warning')
     return render_template('academic_services/customer_account.html', menu=menu, form=form,
                            account=account, customer_status=customer_status,
+                           customer_type_no_by_id=customer_type_no_by_id,
                            document_definitions=CUSTOMER_DOCUMENT_DEFINITIONS,
                            required_document_attachments=_required_document_attachments(customer) if customer else {}
                            )
@@ -1530,7 +1533,7 @@ def edit_customer_account(customer_id=None):
             account.customer_info = customer
             db.session.add(account)
         db.session.add(customer)
-        if customer.type and customer.type.type == 'บุคคล' and customer_id is None:
+        if customer.type and customer.type.no == 1 and customer_id is None:
             contact = ServiceCustomerContact(contact_name=customer.cus_name, phone_number=customer.phone_number,
                                              email=current_user.email, adder_id=current_user.id)
             db.session.add(contact)
@@ -1540,7 +1543,8 @@ def edit_customer_account(customer_id=None):
         resp.headers['HX-Refresh'] = 'true'
         return resp
     return render_template('academic_services/modal/edit_customer_modal.html', form=form, menu=menu,
-                           customer_id=customer_id, customer=customer)
+                           customer_id=customer_id, customer=customer,
+                           customer_type_no_by_id=_customer_type_no_by_id())
 
 
 @academic_services.route('/edit_password', methods=['GET', 'POST'])
@@ -8983,7 +8987,7 @@ def request_quotation(request_id):
         .filter(ServiceSubLab.code == service_request.sub_lab.code)
         .all()
     )
-    title_prefix = 'คุณ' if current_user.customer_info.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if current_user.customer_info.type.no == 1 else ''
     link = url_for("service_admin.generate_quotation", request_id=request_id, menu='quotation',
                    code=service_request.sub_lab.code, _external=True, _scheme=scheme)
     customer_name = service_request.customer.customer_name.replace(' ', '_')
@@ -9379,7 +9383,7 @@ def confirm_quotation(quotation_id):
     )
     link = url_for('service_admin.view_quotation', menu='quotation', tab='all', quotation_id=quotation_id,
                    _external=True, _scheme=scheme)
-    title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+    title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.no == 1 else ''
     customer_name = quotation.customer_name.replace(' ', '_')
     if admins:
         title = f'''รายการยืนยันใบเสนอราคา'''
@@ -9430,7 +9434,7 @@ def reject_quotation(quotation_id):
             .filter(ServiceSubLab.code == quotation.request.sub_lab.code)
             .all()
         )
-        title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if quotation.request.customer.customer_info.type.no == 1 else ''
         customer_name = quotation.customer_name.replace(' ', '_')
         if admins:
             title = f'''รายการปฏิเสธใบเสนอราคา'''
@@ -9765,7 +9769,7 @@ def edit_sample_appointment(sample_id):
         db.session.add(sample)
         db.session.commit()
         scheme = 'http' if current_app.debug else 'https'
-        title_prefix = 'คุณ' if sample.request.customer.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if sample.request.customer.customer_info.type.no == 1 else ''
         link = url_for("service_admin.sample_verification", sample_id=sample.id, menu=menu, tab='delivery',
                        _external=True, _scheme=scheme)
         customer_name = sample.request.customer.customer_name.replace(' ', '_')
@@ -10035,7 +10039,7 @@ def add_payment():
                     scheme = 'http' if current_app.debug else 'https'
                     org = Org.query.filter_by(name='หน่วยการเงินและบัญชี').first()
                     staff = StaffAccount.get_account_by_email(org.head)
-                    title_prefix = 'คุณ' if current_user.customer_info.type.type == 'บุคคล' else ''
+                    title_prefix = 'คุณ' if current_user.customer_info.type.no == 1 else ''
                     link = url_for("service_admin.view_invoice_for_finance", invoice_id=invoice_id, _external=True,
                                    _scheme=scheme)
                     customer_name = invoice.customer_name.replace(' ', '_')
@@ -10295,7 +10299,7 @@ def edit_result_item(result_item_id):
                 .filter(ServiceSubLab.code == result_item.result.request.sub_lab.code)
                 .all()
             )
-            title_prefix = 'คุณ' if current_user.customer_info.type.type == 'บุคคล' else ''
+            title_prefix = 'คุณ' if current_user.customer_info.type.no == 1 else ''
             link = url_for("service_admin.edit_draft_result", result_item_id=result_item_id, menu='test_item',
                            tab='edit', _external=True, _scheme=scheme)
             customer_name = result_item.result.request.customer.customer_name.replace(' ', '_')
@@ -10439,7 +10443,7 @@ def confirm_result_item(result_item_id):
             .filter(ServiceSubLab.code == result_item.result.request.sub_lab.code)
             .all()
         )
-        title_prefix = 'คุณ' if current_user.customer_info.type.type == 'บุคคล' else ''
+        title_prefix = 'คุณ' if current_user.customer_info.type.no == 1 else ''
         link = url_for("service_admin.create_final_result", result_id=result_item.result_id, menu='test_item',
                        tab='all', _external=True, _scheme=scheme)
         customer_name = result_item.result.request.customer.customer_name.replace(' ', '_')

@@ -4119,16 +4119,14 @@ def get_open_backlog_age_chart_for_record_complaint():
 
     data_table = gviz_api.DataTable({
         'age_group': ('string', 'อายุงานค้าง'),
-        'over_30': ('number', 'เกิน 30 วัน'),
-        'over_60': ('number', 'เกิน 60 วัน'),
-        'over_90': ('number', 'เกิน 90 วัน'),
+        'count': ('number', 'จำนวนงานค้าง'),
     })
     data_table.LoadData([
-        {'age_group': 'เกิน 30 วัน', 'over_30': counts[30], 'over_60': None, 'over_90': None},
-        {'age_group': 'เกิน 60 วัน', 'over_30': None, 'over_60': counts[60], 'over_90': None},
-        {'age_group': 'เกิน 90 วัน', 'over_30': None, 'over_60': None, 'over_90': counts[90]},
+        {'age_group': 'เกิน 30 วัน', 'count': counts[30]},
+        {'age_group': 'เกิน 60 วัน', 'count': counts[60]},
+        {'age_group': 'เกิน 90 วัน', 'count': counts[90]},
     ])
-    return data_table.ToJSon(columns_order=('age_group', 'over_30', 'over_60', 'over_90'))
+    return data_table.ToJSon(columns_order=('age_group', 'count'))
 
 
 @complaint_tracker.route('/api/admin/tag-bar-chart')

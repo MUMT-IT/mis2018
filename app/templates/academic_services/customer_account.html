@@ -37,7 +37,7 @@
                             </div>
                             <div class="field">
                                 <label id="cus-name-label" class="label">
-                                    ชื่อ-นามสกุล/ชื่อบริษัท/ชื่อหน่วยงาน
+                                    ชื่อ-นามสกุล/ชื่อบริษัท/ห้าง/ร้าน/ชื่อหน่วยงาน
                                     <span class="has-text-danger">*</span>
                                 </label>
                                 <div class="control has-icons-left is-expanded">
@@ -275,11 +275,13 @@
         function updateLabel() {
             const typeSelect = document.querySelector('[name="type"]');
             const label = document.getElementById("cus-name-label");
-            if (typeSelect.value === "1") {
+            const customerTypeNoById = {{ customer_type_no_by_id|tojson }};
+            const selectedTypeNo = customerTypeNoById[typeSelect?.value];
+            if (selectedTypeNo === 1) {
                 label.innerHTML = '<label class="label">ชื่อ-นามสกุล<span class="has-text-danger ml-1">*</span></label>';
-            } else if (typeSelect.value === "2") {
-                label.innerHTML = '<label class="label">ชื่อบริษัท<span class="has-text-danger ml-1">*</span></label>';
-            } else if (typeSelect.value === "3") {
+            } else if (selectedTypeNo === 2) {
+                label.innerHTML = '<label class="label">ชื่อบริษัท/ห้าง/ร้าน<span class="has-text-danger ml-1">*</span></label>';
+            } else if (selectedTypeNo === 3) {
                 label.innerHTML = '<label class="label">ชื่อหน่วยงาน<span class="has-text-danger ml-1">*</span></label>';
             } else {
                 label.innerHTML = '<label class="label">ชื่อ-นามสกุล/ชื่อบริษัท/ชื่อหน่วยงาน<span class="has-text-danger ml-1">*</span></label>'
@@ -293,8 +295,9 @@
     <script>
         function updateRequiredDocuments() {
             const typeSelect = document.querySelector('[name="type"]');
-            const selectedType = typeSelect?.options[typeSelect.selectedIndex]?.textContent.trim();
-            const isPrivateCompany = selectedType === 'บริษัทเอกชน';
+            const customerTypeNoById = {{ customer_type_no_by_id|tojson }};
+            const selectedTypeNo = customerTypeNoById[typeSelect?.value];
+            const isPrivateCompany = selectedTypeNo === 2;
 
             document.querySelectorAll('.required-document').forEach(function (documentField) {
                 const isPrivateOnly = documentField.dataset.privateOnly === 'true';
@@ -346,7 +349,9 @@
             const contactEmail = document.getElementById("contact_email");
             if (!typeSelect) return;
 
-            if (typeSelect.value === "1") {
+            const customerTypeNoById = {{ customer_type_no_by_id|tojson }};
+            const selectedTypeNo = customerTypeNoById[typeSelect.value];
+            if (selectedTypeNo === 1) {
                 if (cusName && contactName) contactName.value = cusName.value;
                 if (cusPhone && contactPhone) contactPhone.value = cusPhone.value;
                 if (cusEmail && contactEmail) contactEmail.value = cusEmail.value;

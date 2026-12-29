@@ -57,9 +57,9 @@
                             </p>
                             <p>
                                 <label class="label">
-                                    {% if sample.request.customer.customer_info.type.type == 'หน่วยงานรัฐ' %}
+                                    {% if sample.request.customer.customer_info.type.no == 3 %}
                                         หน่วยงานผู้ขอ
-                                    {% elif sample.request.customer.customer_info.type.type == 'บริษัทเอกชน' %}
+                                    {% elif sample.request.customer.customer_info.type.no == 2 %}
                                         บริษัทผู้ขอ
                                     {% else %}
                                         ชื่อผู้ขอ

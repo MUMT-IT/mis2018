@@ -367,6 +367,25 @@
             max-width: 100%;
             overflow-x: auto;
         }
+        .complaint-summary .overdue-chart-legend {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: .75rem 1.5rem;
+            margin: .25rem 0 .5rem;
+        }
+        .complaint-summary .overdue-chart-legend-item {
+            display: inline-flex;
+            align-items: center;
+            gap: .45rem;
+            color: #334155;
+            font-size: .9rem;
+        }
+        .complaint-summary .overdue-chart-swatch {
+            width: 1.4rem;
+            height: .8rem;
+            border-radius: 2px;
+        }
         .complaint-summary .summary-calendar-card { display: block; }
         .complaint-summary .summary-calendar-card .subtitle { margin-bottom: 1.25rem; }
         .complaint-summary .summary-calendar {
@@ -671,6 +690,11 @@
                         </div>
                         <div class="summary-chart-card">
                             <h2 class="subtitle">จำนวนงานค้างเกิน 30, 60 และ 90 วัน</h2>
+                            <div class="overdue-chart-legend" aria-label="คำอธิบายสีกราฟ">
+                                <span class="overdue-chart-legend-item"><span class="overdue-chart-swatch" style="background:#2563eb"></span>เกิน 30 วัน</span>
+                                <span class="overdue-chart-legend-item"><span class="overdue-chart-swatch" style="background:#f59e0b"></span>เกิน 60 วัน</span>
+                                <span class="overdue-chart-legend-item"><span class="overdue-chart-swatch" style="background:#dc2626"></span>เกิน 90 วัน</span>
+                            </div>
                             <div id="open_backlog_age_chart" class="summary-chart"></div>
                         </div>
                     </div>
@@ -965,22 +989,40 @@
                     async: false
                 }).responseText;
                 var data = new google.visualization.DataTable(jsonData);
+                var colors = ['#2563eb', '#f59e0b', '#dc2626'];
+                var maxCount = 0;
+                for (var i = 0; i < data.getNumberOfRows(); i++) {
+                    maxCount = Math.max(maxCount, data.getValue(i, 1));
+                }
+                var axisMax = Math.max(5, Math.ceil(maxCount / 5) * 5);
+                var chartData = new google.visualization.DataTable();
+                chartData.addColumn('string', 'อายุงานค้าง');
+                chartData.addColumn('number', 'จำนวนงานค้าง');
+                chartData.addColumn({type: 'string', role: 'style'});
+
+                for (var row = 0; row < data.getNumberOfRows(); row++) {
+                    chartData.addRow([
+                        data.getValue(row, 0),
+                        data.getValue(row, 1),
+                        'color: ' + colors[row]
+                    ]);
+                }
+
                 var chart = new google.visualization.ColumnChart(
                     document.getElementById('open_backlog_age_chart')
                 );
-
-                chart.draw(data, {
+                chart.draw(chartData, {
                     height: 360,
-                    legend: { position: 'top' },
-                    series: {
-                        0: { color: '#2563eb' },
-                        1: { color: '#f59e0b' },
-                        2: { color: '#dc2626' }
+                    legend: {position: 'none'},
+                    chartArea: {left: 60, top: 30, width: '85%', height: '68%'},
+                    hAxis: {title: 'อายุงานค้าง'},
+                    vAxis: {
+                        title: 'จำนวนงานค้าง',
+                        minValue: 0,
+                        viewWindow: {min: 0, max: axisMax},
+                        format: '0'
                     },
-                    chartArea: { left: 60, top: 45, width: '85%', height: '70%' },
-                    hAxis: { title: 'อายุงานค้าง' },
-                    vAxis: { title: 'จำนวนงานค้าง', minValue: 0, format: '0' },
-                    bar: { groupWidth: '45%' }
+                    bar: {groupWidth: '30%'}
                 });
             }
         </script>
