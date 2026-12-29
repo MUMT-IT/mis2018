@@ -1543,7 +1543,8 @@ def edit_customer_account(customer_id=None):
         resp.headers['HX-Refresh'] = 'true'
         return resp
     return render_template('academic_services/modal/edit_customer_modal.html', form=form, menu=menu,
-                           customer_id=customer_id, customer=customer)
+                           customer_id=customer_id, customer=customer,
+                           customer_type_no_by_id=_customer_type_no_by_id())
 
 
 @academic_services.route('/edit_password', methods=['GET', 'POST'])
