@@ -47,10 +47,10 @@
                         </tr>
                         <tr>
                             <td>
-                                <label class="label">ด้าน</label>
+                                <label class="label">หน่วยงานที่จัด</label>
                             </td>
                             <td>
-                                {{ seminar.mission }}
+                                {{ seminar.organize_by }}
                             </td>
                         </tr>
                         <tr>
@@ -93,6 +93,13 @@
                             </span>
                             <span>จัดทำบันทึกขออนุมัติ</span>
                         </a>
+                        {% if is_hr %}
+                        <a href="{{ url_for('staff.edit_seminar_info', seminar_id=seminar.id, return_to='hr') }}"
+                               class="button is-light">
+                            <span><i class="fas fa-pencil-alt"></i></span>
+                            <span>แก้ไขข้อมูลอบรม</span>
+                        </a>
+                        {% endif %}
                     </div>
                 </div>
                 <div class="box">

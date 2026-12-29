@@ -8443,8 +8443,9 @@ def seminar_attend_info_for_hr(seminar_id):
         upload_file_url = upload_file.get('embedLink')
     else:
         upload_file_url = None
+    is_hr = True if hr_permission.can() else False
     return render_template('staff/seminar_attend_info_for_hr.html', seminar=seminar, attends=attends,
-                           upload_file_url=upload_file_url)
+                           upload_file_url=upload_file_url, is_hr=is_hr)
 
 
 @staff.route('/seminar/info/<int:record_id>/for-hr')
@@ -10018,23 +10019,14 @@ def download_seminar_request_docx(record_id):
         return value.strftime('%H:%M') if value else ''
 
     cost_items = []
-    for label, amount in (
-        ('ค่าลงทะเบียน', attend.registration_fee), ('ค่าที่พัก', attend.accommodation_cost),
-        ('ค่าน้ำมัน', attend.fuel_cost), ('ค่ารถไฟ', attend.train_ticket_cost),
-        ('ค่าแท็กซี่', attend.taxi_cost), ('ค่าตั๋วเครื่องบิน', attend.flight_ticket_cost),
-        ('ค่าธรรมเนียมการโอน', attend.transaction_fee),
-    ):
-        if amount:
-            cost_items.append(f'{label} {amount:,.2f} บาท')
     if attend.budget:
         total_budget = attend.budget * len(attendee_names)
         cost_items.append(
             f'จำนวน {len(attendee_names)} คน รวมทั้งสิ้น {total_budget:,.2f} บาท'
             if len(attendee_names) > 1 else f'รวมทั้งสิ้น {attend.budget:,.2f} บาท'
         )
-    if attend.deduct_transfer:
-        _, fiscal_end = get_fiscal_date(attend.start_datetime)
-        cost_items.append(f'ใช้วิธีการตัดโอนเงินรายได้คณะฯ ประจำปีงบประมาณ {fiscal_end.year + 543}')
+    # The template already renders each expense and the transfer method from
+    # their dedicated placeholders; keep only the overall budget here.
     costs_text = ' '.join(cost_items) if cost_items else ''
     objective_names = ', '.join(attend.objective_list) or '-'
     mission_names = ', '.join(attend.mission_list) or '-'
@@ -10070,7 +10062,7 @@ def download_seminar_request_docx(record_id):
         '{{ seminar_attend.seminar.organize_by }}': attend.seminar.organize_by or '-',
         '{{ seminar_attend.seminar.topic }}': attend.seminar.topic or '-',
         '{{ seminar_start_date_thai }}': thai_date(start_date),
-        '{{ seminar_attend.start_datetime|localtime }}': start_time,
+        '{{ seminar_attend.start_datetime|localtime }}': f'{start_time} ',
         '{{ seminar_end_date_thai }}': thai_date(end_date),
         '{{ seminar_attend.end_datetime|localtime  }}': end_time,
         '{{ seminar_attend.seminar.location }}': attend.seminar.location or '-',
@@ -10178,6 +10170,7 @@ def download_seminar_request_docx(record_id):
 @login_required
 def edit_seminar_info(seminar_id):
     seminar = StaffSeminar.query.get(seminar_id)
+    return_to = request.form.get('return_to') or request.args.get('return_to')
     if request.method == 'POST':
         form = request.form
         start_datetime = datetime.strptime(form.get('start_datetime'), '%d/%m/%Y %H:%M')
@@ -10193,9 +10186,13 @@ def edit_seminar_info(seminar_id):
         db.session.add(seminar)
         db.session.commit()
         flash('การแก้ไขถูกบันทึกเรียบร้อย', 'success')
+        if return_to == 'hr':
+            return redirect(url_for('staff.seminar_attend_info_for_hr', seminar_id=seminar_id))
         return redirect(url_for('staff.seminar_records'))
 
-    return render_template('staff/seminar_edit_seminar_info.html', seminar=seminar)
+    return render_template(
+        'staff/seminar_edit_seminar_info.html', seminar=seminar, return_to=return_to
+    )
 
 
 @staff.route('/seminar/cancel-seminar/<int:seminar_id>', methods=['GET', 'POST'])

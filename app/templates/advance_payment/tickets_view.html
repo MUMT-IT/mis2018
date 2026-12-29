@@ -56,6 +56,7 @@
                   <tr>
                     <th class="small fw-bold text-secondary">เลขที่ใบยืม</th>
                     <th class="small fw-bold text-secondary">ชื่อผู้ยืม</th>
+                    <th class="small fw-bold text-secondary">สังกัด</th>
                     <th class="small fw-bold text-secondary text-center">วันที่ครบกำหนด</th>
                     <th class="small fw-bold text-secondary text-end">ยอดคงค้างสุทธิ</th>
                     <th class="small fw-bold text-secondary text-center">สัญญา</th>
@@ -66,6 +67,7 @@
                     <tr>
                       <td class="fw-semibold">{{ borrowing_ticket.number or '-' }}</td>
                       <td>{{ borrowing_ticket.borrower_name or '-' }}</td>
+                      <td>{{ borrowing_ticket.search_org_name or '-' }}</td>
                       <td class="text-center text-danger fw-bold">{{ borrowing_ticket.due_date.strftime('%d/%m/%Y') }}</td>
                       <td class="text-end fw-bold text-danger">{{ "{:,.2f}".format(remaining_by_ticket.get(borrowing_ticket.id, 0)|float) }}</td>
                       <td class="text-center">
@@ -73,7 +75,7 @@
                       </td>
                     </tr>
                   {% else %}
-                    <tr><td colspan="5" class="text-center text-muted py-3">ไม่พบรายการที่เลยกำหนดและมียอดคงค้าง</td></tr>
+                    <tr><td colspan="6" class="text-center text-muted py-3">ไม่พบรายการที่เลยกำหนดและมียอดคงค้าง</td></tr>
                   {% endfor %}
                 </tbody>
               </table>
@@ -308,6 +310,7 @@
               <tr>
                 <th>เลขที่ใบยืม</th>
                 <th>ชื่อผู้ยืม</th>
+                <th>สังกัด</th>
                 <th class="text-center">วันที่อนุมัติ</th>
                 <th class="text-center">วันที่ครบกำหนด</th>
                 <th class="text-end">ยอดที่ยืม</th>
@@ -320,6 +323,7 @@
                 <tr>
                   <td class="fw-semibold">{{ borrowing_ticket.number or '-' }}</td>
                   <td>{{ borrowing_ticket.borrower_name or '-' }}</td>
+                  <td>{{ borrowing_ticket.search_org_name or '-' }}</td>
                   <td class="text-center">{{ borrowing_ticket.approved_at.strftime('%d/%m/%Y') if borrowing_ticket.approved_at else '-' }}</td>
                   <td class="text-center {% if borrowing_ticket.due_date and borrowing_ticket.due_date < today_date %}text-danger fw-bold{% endif %}">
                     {{ borrowing_ticket.due_date.strftime('%d/%m/%Y') if borrowing_ticket.due_date else '-' }}
@@ -333,7 +337,7 @@
                   </td>
                 </tr>
               {% else %}
-                <tr><td colspan="7" class="text-center text-muted py-3">ไม่พบข้อมูลยอดคงค้าง</td></tr>
+                <tr><td colspan="8" class="text-center text-muted py-3">ไม่พบข้อมูลยอดคงค้าง</td></tr>
               {% endfor %}
             </tbody>
           </table>
@@ -368,6 +372,7 @@
         <th scope="col" class="small fw-bold text-secondary">เลขที่ บย. / โครงการ</th>
         {% if dashboard_role == "Finance" %}
           <th scope="col" class="small fw-bold text-secondary">ผู้ยืม</th>
+          <th scope="col" class="small fw-bold text-secondary">สังกัด</th>
         {% endif %}
         <th scope="col" class="small fw-bold text-secondary text-end">ยอดเงินยืม</th>
         <th scope="col" class="small fw-bold text-secondary text-center">สถานะสัญญา</th>
@@ -414,6 +419,7 @@
                   <small class="text-muted">{{ borrowing_ticket.borrower_email }}</small>
                 {% endif %}
               </td>
+              <td>{{ borrowing_ticket.search_org_name or '-' }}</td>
             {% endif %}
 
             <!-- ยอดเงินยืม -->
@@ -470,7 +476,7 @@
         {% endfor %}
       {% else %}
         <tr id="noDataRow">
-          <td colspan="7" class="text-center py-5 text-muted">
+          <td colspan="8" class="text-center py-5 text-muted">
             <i class="bi bi-folder-x fs-2 d-block mb-2"></i>
             ไม่มีรายการสัญญาเงินยืมในระบบ
           </td>
@@ -738,7 +744,7 @@
         const tbody = document.getElementById("ticketsTableBody");
         noResultsEl = document.createElement("tr");
         noResultsEl.id = "noResultsRow";
-        noResultsEl.innerHTML = `<td colspan="7" class="text-center py-4 text-muted"><i class="bi bi-exclamation-circle me-1"></i> ไม่พบข้อมูลสัญญาเงินยืมที่ตรงกับการค้นหา</td>`;
+        noResultsEl.innerHTML = `<td colspan="8" class="text-center py-4 text-muted"><i class="bi bi-exclamation-circle me-1"></i> ไม่พบข้อมูลสัญญาเงินยืมที่ตรงกับการค้นหา</td>`;
         tbody.appendChild(noResultsEl);
       } else {
         noResultsEl.style.display = "";
