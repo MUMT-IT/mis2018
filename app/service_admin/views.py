@@ -2991,7 +2991,6 @@ def create_request_id(sub_lab_id):
 
 
 @service_admin.route('/customer/invoice/overdue/view/<int:invoice_id>')
-@login_required
 def view_overdue_invoice(invoice_id):
     is_admin = request.args.get('is_admin', 'false')
     customer_id = request.args.get('customer_id', type=int)
