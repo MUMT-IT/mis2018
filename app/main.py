@@ -2249,6 +2249,9 @@ register_procurement_commands(app)
 from app.room_scheduler.commands import register_commands as register_room_scheduler_commands
 
 register_room_scheduler_commands(app)
+from app.typhoon_commands import register_commands as register_typhoon_commands
+
+register_typhoon_commands(app)
 
 from app.software_request.models import *
 
