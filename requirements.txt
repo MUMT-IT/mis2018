@@ -115,7 +115,7 @@ pydyf==0.12.1
 tinycss2==1.5.1
 typing_extensions==4.14.1
 typing-inspection==0.4.2
-tzdata==2022.7
+tzdata==2025.2
 tzlocal==5.0.1
 uharfbuzz==0.37.3
 uritemplate==3.0.1
