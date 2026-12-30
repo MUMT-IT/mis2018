@@ -46,6 +46,22 @@ celery.conf.update(
     result_serializer='json',
     task_track_started=True,
     result_expires=3600,
+    broker_connection_retry=True,
+    broker_connection_retry_on_startup=True,
+    broker_transport_options={
+        'max_retries': 5,
+        'health_check_interval': 30,
+        'socket_connect_timeout': 5,
+        'socket_keepalive': True,
+        'retry_on_timeout': True,
+    },
+    redis_backend_health_check_interval=30,
+    redis_socket_connect_timeout=5,
+    redis_socket_timeout=5,
+    result_backend_always_retry=True,
+    result_backend_max_retries=5,
+    result_backend_base_sleep_between_retries_ms=100,
+    result_backend_max_sleep_between_retries_ms=1000,
 )
 
 # Import tasks so the worker registers them when this module is loaded.

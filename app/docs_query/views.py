@@ -1555,17 +1555,34 @@ def search_task_status(task_id):
     """Return completed semantic results, or keep the HTMX poll active."""
     from celery.result import AsyncResult
     from app.celery_app import celery
+    from redis.exceptions import RedisError
 
-    task = AsyncResult(task_id, app=celery)
-    if task.state in {'PENDING', 'RECEIVED', 'STARTED', 'RETRY'}:
+    try:
+        task = AsyncResult(task_id, app=celery)
+        task_state = task.state
+        if task_state == 'PROGRESS':
+            task_payload = task.info
+        elif task_state == 'SUCCESS':
+            task_payload = task.result
+        else:
+            task_payload = None
+    except RedisError:
+        current_app.logger.warning(
+            'Temporary Redis failure while polling Docs Query task %s; browser will retry.',
+            task_id,
+            exc_info=True,
+        )
         return '', 204
-    if task.state == 'PROGRESS':
+
+    if task_state in {'PENDING', 'RECEIVED', 'STARTED', 'RETRY'}:
+        return '', 204
+    if task_state == 'PROGRESS':
         if request.args.get('stage') == 'documents':
             return '', 204
-        result_payload = task.info
+        result_payload = task_payload
         search_pending = True
-    elif task.state == 'SUCCESS':
-        result_payload = task.result
+    elif task_state == 'SUCCESS':
+        result_payload = task_payload
         search_pending = False
     else:
         result_payload = None
@@ -1575,7 +1592,7 @@ def search_task_status(task_id):
         current_app.logger.error(
             'Asynchronous Docs Query search failed task_id=%s state=%s',
             task_id,
-            task.state,
+            task_state,
         )
         failed_template = (
             'docs_query/samaritan_results.html'
