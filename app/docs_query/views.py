@@ -436,6 +436,7 @@ def _search_snippet(text, query, radius=180):
 
 def _format_search_result(chunk, similarity=None, query=None):
     return {
+        'chunk_id': chunk.id,
         'document': chunk.document,
         'chunk_index': chunk.chunk_index,
         'text': chunk.text,
@@ -569,6 +570,42 @@ def _keyword_search_faqs(query, limit=5):
         .limit(limit)
         .all()
     ]
+
+
+def _load_async_search_results(result_payload, query):
+    chunk_entries = result_payload.get('chunks') or []
+    chunk_ids = [entry['id'] for entry in chunk_entries]
+    chunk_by_id = {
+        chunk.id: chunk
+        for chunk in DocsQueryChunk.query.options(
+            joinedload(DocsQueryChunk.document)
+        ).filter(DocsQueryChunk.id.in_(chunk_ids)).all()
+    } if chunk_ids else {}
+    search_results = [
+        _format_search_result(
+            chunk_by_id[entry['id']],
+            similarity=entry.get('similarity'),
+            query=query,
+        )
+        for entry in chunk_entries
+        if entry['id'] in chunk_by_id
+    ]
+
+    faq_entries = result_payload.get('faqs') or []
+    faq_ids = [entry['id'] for entry in faq_entries]
+    faq_by_id = {
+        faq.id: faq
+        for faq in DocsQueryFaq.query.options(
+            joinedload(DocsQueryFaq.creator),
+            joinedload(DocsQueryFaq.editor),
+        ).filter(DocsQueryFaq.id.in_(faq_ids)).all()
+    } if faq_ids else {}
+    faq_results = [
+        {'faq': faq_by_id[entry['id']], 'similarity': entry.get('similarity')}
+        for entry in faq_entries
+        if entry['id'] in faq_by_id
+    ]
+    return search_results, faq_results
 
 
 def _semantic_search_faqs(query, limit=5):
@@ -1411,6 +1448,7 @@ def index():
     answer = None
     search_id = None
     search_error = None
+    search_task_id = None
     if request.method == 'POST':
         query = (request.form.get('query') or '').strip()
         if not query:
@@ -1419,23 +1457,16 @@ def index():
         else:
             started_at = time.perf_counter()
             try:
-                search_results, search_method = search_chunks(query, return_metadata=True)
-                faq_results = search_faqs(query)
-                if faq_results:
-                    search_method = 'faq+{}'.format(search_method)
+                # Return fast local keyword matches first. Embedding and model calls
+                # run in Celery so Heroku's web request does not wait on inference.
+                search_results = _keyword_search_chunks(query)
+                faq_results = _keyword_search_faqs(query)
                 related_documents = _build_related_documents(search_results)
-                related_document_ids = {
-                    related['document'].id for related in related_documents
-                }
-                summary_results = [
-                    result for result in search_results
-                    if result['document'].id in related_document_ids
-                ]
                 search = _record_search(
                     query,
                     len(search_results) + len(faq_results),
                     len(related_documents),
-                    search_method,
+                    'keyword',
                     round((time.perf_counter() - started_at) * 1000),
                 )
                 if search:
@@ -1446,50 +1477,34 @@ def index():
                             search_id=search.id,
                             file_id=related['document'].drive_file_id,
                         )
-                if not search_results and not faq_results:
-                    flash('ไม่พบเอกสารที่ตรงกับคำค้น', 'info')
-                elif search_results:
-                    if _is_question_query(query):
-                        try:
-                            generated_short_answer = _call_typhoon_short_answer(query, search_results)
-                            if generated_short_answer.strip() != 'ไม่พบข้อมูลที่ตอบคำถามได้อย่างชัดเจน':
-                                short_answer = generated_short_answer
-                        except Exception:
-                            current_app.logger.warning(
-                                'Could not generate Docs Query short answer.',
-                                exc_info=True,
-                            )
-                    if summary_results:
-                        # Temporarily disabled while the related-document summary is reviewed.
-                        # answer = _call_typhoon_document_answer(query, summary_results)
-                        answer = None
-                _update_search_response_time(
-                    search,
-                    round((time.perf_counter() - started_at) * 1000),
-                )
+                from app.tasks import docs_query_search
+                task = docs_query_search.delay(query, search.id if search else None)
+                search_task_id = task.id
             except Exception as exc:
                 db.session.rollback()
-                search_error = 'การค้นหาเอกสารหรือการสร้างคำตอบล้มเหลว: {}'.format(exc)
-                flash('การค้นหาเอกสารหรือการสร้างคำตอบล้มเหลว: {}'.format(exc), 'danger')
+                current_app.logger.exception('Could not enqueue asynchronous Docs Query search.')
+                search_error = 'ระบบค้นหา AI ยังไม่พร้อมใช้งาน กรุณาลองใหม่อีกครั้ง'
         if request.headers.get('HX-Request') == 'true':
-            if request.form.get('samaritan') == '1':
-                return render_template(
-                    'docs_query/samaritan_results.html',
-                    query=query,
-                    related_documents=related_documents,
-                    faq_results=faq_results,
-                    short_answer=short_answer,
-                    answer=answer,
-                    search_error=search_error,
-                )
+            results_template = (
+                'docs_query/samaritan_results.html'
+                if request.form.get('samaritan') == '1'
+                else 'docs_query/search_results.html'
+            )
             return render_template(
-                'docs_query/search_results.html',
+                results_template,
                 query=query,
                 related_documents=related_documents,
                 faq_results=faq_results,
                 short_answer=short_answer,
                 answer=answer,
                 search_error=search_error,
+                search_pending=bool(search_task_id),
+                search_task_id=search_task_id,
+                search_id=search_id,
+                samaritan=request.form.get('samaritan') == '1',
+                related_search_pending=bool(search_task_id),
+                ai_summary_pending=False,
+                search_progress_stage=None,
             )
 
     try:
@@ -1524,9 +1539,95 @@ def index():
         short_answer=short_answer,
         answer=answer,
         search_id=search_id,
+        search_task_id=search_task_id,
+        related_search_pending=bool(search_task_id),
+        ai_summary_pending=False,
+        search_progress_stage=None,
         statistics=statistics,
         recent_documents=recent_documents,
         can_manage_documents=admin_permission.can(),
+    )
+
+
+@docs_query.get('/search-task/<task_id>')
+@login_required
+def search_task_status(task_id):
+    """Return completed semantic results, or keep the HTMX poll active."""
+    from celery.result import AsyncResult
+    from app.celery_app import celery
+
+    task = AsyncResult(task_id, app=celery)
+    if task.state in {'PENDING', 'RECEIVED', 'STARTED', 'RETRY'}:
+        return '', 204
+    if task.state == 'PROGRESS':
+        if request.args.get('stage') == 'documents':
+            return '', 204
+        result_payload = task.info
+        search_pending = True
+    elif task.state == 'SUCCESS':
+        result_payload = task.result
+        search_pending = False
+    else:
+        result_payload = None
+        search_pending = False
+
+    if not isinstance(result_payload, dict):
+        current_app.logger.error(
+            'Asynchronous Docs Query search failed task_id=%s state=%s',
+            task_id,
+            task.state,
+        )
+        failed_template = (
+            'docs_query/samaritan_results.html'
+            if request.args.get('samaritan') == '1'
+            else 'docs_query/search_results.html'
+        )
+        return render_template(
+            failed_template,
+            query=request.args.get('query', ''),
+            related_documents=[],
+            faq_results=[],
+            short_answer=None,
+            answer=None,
+            search_error='การค้นหาความหมายยังไม่สำเร็จ กรุณาลองค้นหาอีกครั้ง',
+            search_pending=False,
+            related_search_pending=False,
+            ai_summary_pending=False,
+        )
+
+    query = result_payload.get('query', '')
+    search_results, faq_results = _load_async_search_results(result_payload, query)
+    related_documents = _build_related_documents(search_results)
+    search_id = request.args.get('search_id', type=int)
+    if search_id:
+        for related in related_documents:
+            related['click_url'] = url_for(
+                'docs_query.track_document_click',
+                search_id=search_id,
+                file_id=related['document'].drive_file_id,
+            )
+    template_name = (
+        'docs_query/samaritan_results.html'
+        if request.args.get('samaritan') == '1'
+        else 'docs_query/search_results.html'
+    )
+    return render_template(
+        template_name,
+        query=query,
+        related_documents=related_documents,
+        faq_results=faq_results,
+        short_answer=result_payload.get('short_answer'),
+        answer=None,
+        search_error=None,
+        search_pending=search_pending,
+        search_task_id=task_id if search_pending else None,
+        search_progress_stage='documents' if search_pending else None,
+        search_id=search_id,
+        samaritan=request.args.get('samaritan') == '1',
+        related_search_pending=False,
+        ai_summary_pending=bool(
+            search_pending and search_results and _is_question_query(query)
+        ),
     )
 
 

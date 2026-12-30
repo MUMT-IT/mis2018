@@ -1,0 +1,6 @@
+<div class="is-sr-only"
+     hx-get="{{ url_for('docs_query.search_task_status', task_id=search_task_id, search_id=search_id, samaritan='1' if samaritan else None, stage=search_progress_stage) }}"
+     hx-trigger="load, every 2s"
+     hx-target="#{{ search_target_id }}"
+     hx-swap="innerHTML"
+     aria-hidden="true"></div>
