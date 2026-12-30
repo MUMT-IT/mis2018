@@ -12,26 +12,32 @@ default_broker_url = managed_redis_url or 'redis://localhost:6379/0'
 default_result_backend = managed_redis_url or 'redis://localhost:6379/1'
 
 
-def _require_tls_certificate_verification(redis_url):
-    """Set Celery's required SSL option for Heroku's rediss:// URLs."""
+def _configure_redis_tls(redis_url, heroku_key_value_store=False):
+    """Configure TLS for Redis URLs, accommodating Heroku KVS's self-signed cert."""
     parsed = urlsplit(redis_url)
     if parsed.scheme != 'rediss':
         return redis_url
 
     query = parse_qsl(parsed.query, keep_blank_values=True)
     if not any(key == 'ssl_cert_reqs' for key, _value in query):
-        query.append(('ssl_cert_reqs', 'CERT_REQUIRED'))
+        # Heroku KVS presents a self-signed certificate chain. Its docs require
+        # TLS but advise clients to disable certificate verification for KVS.
+        cert_reqs = 'CERT_NONE' if heroku_key_value_store else 'CERT_REQUIRED'
+        query.append(('ssl_cert_reqs', cert_reqs))
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
 
 
+broker_url = os.getenv('CELERY_BROKER_URL', default_broker_url)
+result_backend_url = os.getenv('CELERY_RESULT_BACKEND', default_result_backend)
+broker_uses_heroku_kvs = bool(managed_redis_url and broker_url == managed_redis_url)
+backend_uses_heroku_kvs = bool(
+    managed_redis_url and result_backend_url == managed_redis_url
+)
+
 celery = Celery(
     'my_mis2018',
-    broker=_require_tls_certificate_verification(
-        os.getenv('CELERY_BROKER_URL', default_broker_url)
-    ),
-    backend=_require_tls_certificate_verification(
-        os.getenv('CELERY_RESULT_BACKEND', default_result_backend)
-    ),
+    broker=_configure_redis_tls(broker_url, broker_uses_heroku_kvs),
+    backend=_configure_redis_tls(result_backend_url, backend_uses_heroku_kvs),
 )
 celery.conf.update(
     accept_content=['json'],
